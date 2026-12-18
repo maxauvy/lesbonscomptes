@@ -132,6 +132,37 @@ input[type=file] { padding: .5rem; }
 .balance .sub { color: var(--muted); font-size: .9rem; margin: .7rem 0 0; padding-top: .7rem; border-top: 1px solid var(--line); }
 .balance .sub + .sub { border-top: 0; padding-top: 0; margin-top: .2rem; }
 .sub.warn { color: var(--bad); }
+/* Solde décomposé par statut */
+.stbar-cap { margin: 1.1rem 0 .4rem; font-size: .85rem; color: var(--muted); text-align: left; }
+.stbar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; margin: 0 0 .5rem; background: var(--line); }
+.stbar span { display: block; min-width: 4px; }
+.st-accepted { background: var(--ok); }
+.st-review { background: repeating-linear-gradient(135deg, var(--wait) 0 3px, var(--wait-bg) 3px 6px); }
+.st-waiting { background: var(--muted); opacity: .45; }
+.st-contested { background: var(--bad); }
+.stlegend { list-style: none; padding: 0; margin: .9rem 0 0; text-align: left; font-size: .9rem; }
+.stlegend li { display: flex; align-items: center; gap: .55rem; padding: .35rem 0; }
+.stlegend li + li { border-top: 1px solid var(--line); }
+.stlegend .sw { width: .7rem; height: .7rem; border-radius: 3px; flex-shrink: 0; }
+.stlegend .st-label { flex: 1; }
+.whatif { display: flex; flex-direction: column; gap: .1rem; margin-top: .8rem; padding: .7rem .8rem; border-radius: var(--r-md); background: var(--paper); text-align: left; font-size: .9rem; }
+.whatif strong { font-weight: 700; }
+/* Liste d'actions de l'accueil */
+.act { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--lift); padding: .9rem 1rem; }
+.act-review { border: 2px solid var(--wait); padding: calc(.9rem - 2px) calc(1rem - 2px); }
+.act-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.act-head h2 { margin: 0; font-size: 1.02rem; }
+.act-sub { color: var(--muted); font-size: .86rem; margin: .25rem 0 .6rem; }
+.act .list.flat { box-shadow: none; border: 1px solid var(--line); margin-bottom: .2rem; }
+.act > .btn { margin-top: .5rem; width: 100%; }
+.act-waiting { padding: 0; }
+.act-link { all: unset; box-sizing: border-box; display: block; width: 100%; padding: .9rem 1rem; cursor: pointer; border-radius: var(--r-lg); }
+.act-link:focus-visible { outline: 2px solid var(--me); outline-offset: 2px; }
+.act-link .act-sub { margin-bottom: 0; }
+.count { min-width: 1.6rem; text-align: center; border-radius: 99px; font-size: .8rem; font-weight: 700; padding: .1rem .45rem; }
+.count.review { background: var(--wait-bg); color: var(--wait); }
+.count.waiting { background: var(--paper); color: var(--muted); }
+.count.contested { background: var(--bad-bg); color: var(--bad); }
 
 /* -- listes d'écritures */
 .list { list-style: none; padding: 0; margin: 0; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--lift); overflow: hidden; }

@@ -138,6 +138,31 @@ export function describeNet(net, members) {
     : { settled: false, cents: -net, debtor: p1, creditor: p2 };
 }
 
+/**
+ * Écritures regroupées par statut, du point de vue de l'utilisateur `userId`.
+ *  - accepted  : validées par l'autre parent (comptent dans le solde)
+ *  - toReview  : écrites par l'autre, en attente de la validation de `userId`
+ *  - waiting   : écrites par `userId`, en attente de l'autre
+ *  - contested : contestées (ne comptent dans aucun solde)
+ * Chaque groupe : { count, cents (somme des montants), net (effet sur le
+ * solde, même convention que `confirmedNet`), oldest (created_at le plus ancien) }.
+ * @param items `buildState(...).items`
+ */
+export function statusGroups(items, userId) {
+  const empty = () => ({ count: 0, cents: 0, net: 0, oldest: null });
+  const g = { accepted: empty(), toReview: empty(), waiting: empty(), contested: empty() };
+  for (const it of items) {
+    const key = it.status === 'accepted' ? 'accepted' : it.status === 'contested' ? 'contested'
+      : it.author === userId ? 'waiting' : 'toReview';
+    const x = g[key];
+    x.count += 1;
+    x.cents += it.amount_cents;
+    x.net += it.authorSlot === 1 ? it.valueCents : -it.valueCents;
+    if (!x.oldest || it.created_at < x.oldest) x.oldest = it.created_at;
+  }
+  return g;
+}
+
 /** Ce que doit l'utilisateur courant : > 0 il doit, < 0 on lui doit. */
 export function netForUser(net, members, userId) {
   const me = members.find((m) => m.user_id === userId);

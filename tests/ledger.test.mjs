@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest, discussionDigest, buildThreads, currentEntryId } from '../ledger.js';
+import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest, discussionDigest, buildThreads, currentEntryId, statusGroups } from '../ledger.js';
 
 const A = 'user-a', B = 'user-b';
 const members = [
@@ -335,4 +335,20 @@ test('import : questions ignorées si la fonctionnalité n’est pas activée', 
   const r = csvToEntries('Type;Description;Note\nQuestion;Test;\n', { ...OPTS, threads: null });
   assert.equal(r.threads.length, 0);
   assert.match(r.skipped[0].reason, /pas encore activées/);
+});
+
+test('statusGroups : groupes vus par chaque parent, cohérents avec les soldes', () => {
+  const entries = [exp('g1', A, 10000), exp('g2', B, 4000), exp('g3', A, 2000), exp('g4', B, 3000), exp('g5', B, 1700)];
+  const reviews = [rev('q1', 'g1', B, 'accepted'), rev('q2', 'g2', A, 'accepted'), rev('q3', 'g5', A, 'contested')];
+  const s = buildState(entries, reviews, members);
+  const ga = statusGroups(s.items, A);
+  assert.deepEqual([ga.accepted.count, ga.accepted.cents, ga.accepted.net], [2, 14000, s.confirmedNet]);
+  assert.deepEqual([ga.toReview.count, ga.toReview.cents, ga.toReview.net], [1, 3000, -1500]);  // g4 de Bob
+  assert.deepEqual([ga.waiting.count, ga.waiting.cents, ga.waiting.net], [1, 2000, 1000]);      // g3 d'Alice
+  assert.deepEqual([ga.contested.count, ga.contested.cents], [1, 1700]);
+  assert.equal(ga.accepted.net + ga.toReview.net + ga.waiting.net, s.projectedNet);
+  assert.equal(ga.toReview.oldest, entries[3].created_at);
+  const gb = statusGroups(s.items, B);                                                          // vue de Bob : inversée
+  assert.deepEqual([gb.toReview.count, gb.waiting.count], [1, 1]);
+  assert.equal(gb.toReview.net, ga.waiting.net);
 });
