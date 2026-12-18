@@ -2,5 +2,5 @@
 // Ces deux valeurs sont PUBLIQUES par conception : la sécurité repose sur les
 // règles de la base (schema.sql), pas sur le secret de ces valeurs.
 // N'utilisez JAMAIS ici la clé "service_role" / "secret".
-export const SUPABASE_URL = 'https://VOTRE-PROJET.supabase.co';
-export const SUPABASE_ANON_KEY = 'VOTRE-CLE-PUBLIQUE (anon ou publishable)';
+export const SUPABASE_URL = 'https://zrwgvuxdbtermhkasnfy.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_ltE4Y1YEjpVpueRsozb96Q_Ay1OZrvq';
