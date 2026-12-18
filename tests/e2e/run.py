@@ -61,7 +61,7 @@ with sync_playwright() as p:
     assert 'Alice devra 17,25' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('text=Dernières écritures'); page.wait_for_selector('.item')
-    assert 'En attente de Alice' in txt(); shot('08-home-bob')
+    assert 'En attente' in txt(); shot('08-home-bob')
     # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
     assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s; shot('09-detail-own')

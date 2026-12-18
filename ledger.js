@@ -105,6 +105,29 @@ export function buildState(entries, reviews, members) {
   };
 }
 
+/**
+ * Dépenses par catégorie, réparties selon le parent qui a payé.
+ * Compte les dépenses validées et en attente (les contestées et les
+ * remboursements sont exclus). `from` / `to` : bornes AAAA-MM-JJ incluses.
+ * @param items  `buildState(...).items`
+ * @returns {{ rows: [{ category, total, bySlot: {1, 2} }], total, bySlot: {1, 2} }}
+ *          rows triées du plus gros total au plus petit.
+ */
+export function spendByCategory(items, { from = null, to = null } = {}) {
+  const map = new Map();
+  const bySlot = { 1: 0, 2: 0 };
+  for (const it of items) {
+    if (it.kind !== 'expense' || it.status === 'contested') continue;
+    if ((from && it.spent_on < from) || (to && it.spent_on > to)) continue;
+    const slot = it.authorSlot === 2 ? 2 : 1;
+    if (!map.has(it.category)) map.set(it.category, { category: it.category, total: 0, bySlot: { 1: 0, 2: 0 } });
+    const row = map.get(it.category);
+    row.total += it.amount_cents; row.bySlot[slot] += it.amount_cents; bySlot[slot] += it.amount_cents;
+  }
+  const rows = [...map.values()].sort((a, b) => b.total - a.total || a.category.localeCompare(b.category, 'fr'));
+  return { rows, total: bySlot[1] + bySlot[2], bySlot };
+}
+
 /** Traduit un solde net (slot2 doit au slot1) en phrase exploitable. */
 export function describeNet(net, members) {
   const p1 = members.find((m) => m.slot === 1);
@@ -120,6 +143,158 @@ export function netForUser(net, members, userId) {
   const me = members.find((m) => m.user_id === userId);
   if (!me) return 0;
   return me.slot === 1 ? -net : net;
+}
+
+// ---------------------------------------------------------------------
+// Import CSV.
+// Accepte le fichier produit par « Exporter en CSV » (séparateur « ; »,
+// virgule décimale) et des fichiers simples faits à la main (séparateur
+// « ; », « , » ou tabulation ; dates AAAA-MM-JJ ou JJ/MM/AAAA).
+// Règle de sécurité inchangée : chacun n'importe QUE ce que lui-même a payé
+// ou versé (la base refuserait de toute façon un autre auteur). Les lignes
+// payées par l'autre parent sont donc écartées, et tout ce qui est importé
+// arrive « en attente » de validation par l'autre parent.
+// ---------------------------------------------------------------------
+
+export const IMPORT_MAX_ROWS = 2000;
+
+/** Découpe un texte CSV en lignes de cellules (guillemets, "" et sauts de ligne gérés). */
+export function parseCsv(text) {
+  const s = String(text ?? '').replace(/^﻿/, '');
+  const firstLine = s.split(/\r?\n/, 1)[0] ?? '';
+  const count = (ch) => firstLine.split(ch).length - 1;
+  const sep = [';', '\t', ','].reduce((best, ch) => (count(ch) > count(best) ? ch : best), ';');
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) {
+      if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"' && cell === '') quoted = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x.trim() !== ''));
+}
+
+const norm = (v) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase().replace(/[’']/g, ' ').replace(/[^a-z0-9%€]+/g, ' ').trim();
+
+const HEADERS = [
+  ['date', (k) => k === 'date' || k.startsWith('date ')],
+  ['kind', (k) => k === 'type'],
+  ['payer', (k) => k.startsWith('paye') || k.startsWith('verse') || k === 'payeur' || k === 'auteur'],
+  ['description', (k) => k === 'description' || k === 'libelle'],
+  ['category', (k) => k.startsWith('categorie')],
+  ['amount', (k) => k.startsWith('montant')],
+  ['share', (k) => k.startsWith('part de l auteur') || k.startsWith('ma part') || k === 'part' || k === 'part %'],
+  ['note', (k) => k === 'note' || k === 'notes' || k === 'commentaire'],
+];
+
+function parseDay(v) {
+  const s = String(v ?? '').trim();
+  let y, m, d;
+  let r = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (r) [, y, m, d] = r.map(Number);
+  else if ((r = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s))) [, d, m, y] = r.map(Number);
+  else return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d || y < 2000) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+// Annule la protection anti-formule ajoutée par l'export ('=…, '+…, '-…, '@…).
+const unprotect = (v) => String(v ?? '').replace(/^'(?=[=+\-@\t\r])/, '').trim();
+
+export const dupKey = (e) => [e.kind, e.spent_on, e.amount_cents, norm(e.description)].join('|');
+
+/**
+ * Transforme un CSV en écritures prêtes à envoyer (sans id ni foyer).
+ * @param text      contenu du fichier
+ * @param myName    prénom de l'utilisateur courant (colonne « Payé/versé par »)
+ * @param otherName prénom de l'autre parent
+ * @param today     date du jour AAAA-MM-JJ (les dates futures sont refusées)
+ * @param existing  écritures déjà présentes de l'utilisateur (doublons écartés)
+ * @returns {{ entries, skipped: [{line, reason}], errors: [{line, reason}], warnings: [{line, reason}] }}
+ */
+export function csvToEntries(text, { myName, otherName, today, existing = [] }) {
+  const out = { entries: [], skipped: [], errors: [], warnings: [] };
+  const rows = parseCsv(text);
+  if (!rows.length) { out.errors.push({ line: 0, reason: 'Fichier vide.' }); return out; }
+  const col = {};
+  rows[0].forEach((h, i) => {
+    const k = norm(h);
+    const hit = HEADERS.find(([name, test]) => col[name] == null && test(k));
+    if (hit) col[hit[0]] = i;
+  });
+  for (const req of ['date', 'amount']) {
+    if (col[req] == null) {
+      out.errors.push({ line: 1, reason: `Colonne « ${req === 'date' ? 'Date' : 'Montant'} » introuvable dans l’en-tête.` });
+      return out;
+    }
+  }
+  if (rows.length - 1 > IMPORT_MAX_ROWS) {
+    out.errors.push({ line: 0, reason: `Trop de lignes (${rows.length - 1}, maximum ${IMPORT_MAX_ROWS}).` });
+    return out;
+  }
+  const seen = new Set(existing.map(dupKey));
+  const me = norm(myName), them = norm(otherName);
+  const catOf = new Map(CATEGORIES.map((c) => [norm(c), c]));
+
+  rows.slice(1).forEach((r, idx) => {
+    const line = idx + 2;
+    const get = (name) => (col[name] == null ? '' : unprotect(r[col[name]]));
+    const fail = (reason) => out.errors.push({ line, reason });
+
+    const t = norm(get('kind'));
+    const kind = (t === '' || t.startsWith('depense') || t === 'expense') ? 'expense'
+      : (t.startsWith('rembours') || t.startsWith('virement') || t === 'settlement') ? 'settlement' : null;
+    if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense ou Remboursement).`);
+
+    const payer = norm(get('payer'));
+    if (payer && payer !== 'moi' && payer !== me) {
+      if (payer === them) return out.skipped.push({ line, reason: `Payée par ${otherName} : c’est à ${otherName} de l’importer.` });
+      return fail(`Payeur inconnu « ${get('payer')} » (attendu : ${myName} ou ${otherName}).`);
+    }
+
+    const spent_on = parseDay(get('date'));
+    if (!spent_on) return fail(`Date invalide « ${get('date')} » (ex. 2026-11-30 ou 30/11/2026).`);
+    if (today && spent_on > today) return fail(`Date dans le futur (${spent_on}).`);
+
+    const amount_cents = parseEuros(get('amount'));
+    if (!amount_cents) return fail(`Montant invalide « ${get('amount')} » (ex. 42,50).`);
+
+    const description = get('description');
+    if (description.length > 200) return fail('Description trop longue (200 caractères maximum).');
+    const note = get('note');
+    if (note.length > 500) return fail('Note trop longue (500 caractères maximum).');
+
+    const e = { kind, amount_cents, spent_on, note: note || null };
+    if (kind === 'expense') {
+      if (!description) return fail('Description manquante.');
+      const rawShare = get('share').replace(/[\s%]/g, '').replace(',', '.');
+      const share = rawShare === '' ? 50 : Number(rawShare);
+      if (!Number.isFinite(share) || share < 0 || share > 100) return fail(`Part invalide « ${get('share')} » (entre 0 et 100).`);
+      let category = catOf.get(norm(get('category')));
+      if (!category) {
+        category = 'Autre';
+        if (get('category')) out.warnings.push({ line, reason: `Catégorie « ${get('category')} » inconnue : classée en « Autre ».` });
+      }
+      Object.assign(e, { description, category, author_share_pct: Math.round(share) });
+    } else {
+      e.description = description || null;
+    }
+
+    if (seen.has(dupKey(e))) return out.skipped.push({ line, reason: 'Déjà présente dans le journal.' });
+    out.entries.push({ line, entry: e });
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------------

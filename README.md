@@ -10,7 +10,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
 - **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**. Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
-- Export CSV, et deux **empreintes** (journal, discussions) à comparer de temps en temps entre les deux parents (voir plus bas).
+- Export et import CSV, et deux **empreintes** (journal, discussions) à comparer de temps en temps entre les deux parents (voir plus bas).
 
 ## Avant de commencer : qui contrôle quoi ?
 
@@ -74,6 +74,16 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 
 ## Mettre à jour une installation existante
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
+
+## Importer un CSV
+
+**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note`. Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
+
+- Chacun n'importe que **ce que lui-même a payé ou versé** : si une colonne « Payé/versé par » est présente, les lignes de l'autre parent sont ignorées (c'est à lui de les importer). Tout arrive **en attente** de validation par l'autre.
+- Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une ligne identique à une écriture déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien.
+- Rien ne s'efface : une écriture importée par erreur s'annule une par une.
+
+**Données de démonstration** : `demo/demo-parent-1.csv` (à importer par le parent qui a créé le foyer) et `demo/demo-parent-2.csv` (par l'autre), environ 4 mois de frais fictifs. Le journal étant définitif, **ne les importez pas dans votre vrai foyer** : utilisez un projet Supabase séparé pour une démo.
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 

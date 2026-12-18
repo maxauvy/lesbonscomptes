@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet, netForUser,
-  otherOwesCents, journalDigest, discussionDigest, buildThreads,
+  otherOwesCents, journalDigest, discussionDigest, buildThreads, csvToEntries, spendByCategory,
 } from './ledger.js';
 
 const root = document.getElementById('app');
@@ -86,7 +86,7 @@ const LS = {
 };
 const S = {
   sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
-  view: null, digest: null, tab: 'home', filter: 'todo', sheet: null, flash: null, busy: false,
+  view: null, digest: null, tab: 'home', filter: 'todo', period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
   threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
@@ -442,14 +442,21 @@ function viewWaiting() {
 }
 
 // ---------------------------------------------------------------- vue principale
+function avatar(m, cls = '') {
+  const initial = (m?.display_name || '?').trim().charAt(0).toUpperCase();
+  return h('span', { class: `av p${m?.slot || 0} ${cls}`, 'aria-hidden': 'true' }, initial);
+}
+const memberOf = (userId) => S.members.find((m) => m.user_id === userId);
 function nameOf(userId) { return S.members.find((m) => m.user_id === userId)?.display_name || '?'; }
 const other = () => S.members.find((m) => m.user_id !== S.user.id);
 const isMine = (e) => e.author === S.user.id;
 
-function statusChip(it) {
+function statusChip(it, short = false) {
   if (it.status === 'accepted') return h('span', { class: 'chip ok' }, it.kind === 'settlement' ? 'Reçu' : 'Validé');
   if (it.status === 'contested') return h('span', { class: 'chip bad' }, 'Contesté');
-  return h('span', { class: 'chip wait' }, isMine(it) ? `En attente de ${other().display_name}` : 'À valider');
+  if (!isMine(it)) return h('span', { class: 'chip wait' }, 'À valider');
+  const full = `En attente de ${other().display_name}`;
+  return h('span', { class: 'chip wait', title: full, 'aria-label': full }, short ? 'En attente' : full);
 }
 function itemTitle(it) {
   return it.kind === 'settlement'
@@ -458,16 +465,17 @@ function itemTitle(it) {
 }
 function itemRow(it) {
   const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
-  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : `${it.category} · payé par ${nameOf(it.author)}`)
+  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.category)
     + (talks ? ` · ${talks} question${talks > 1 ? 's' : ''} en cours` : '');
   return h('li', { class: `item ${it.status}` },
     h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
+      avatar(memberOf(it.author), it.kind === 'settlement' ? 'transfer' : ''),
       h('div', { class: 'item-main' },
         h('span', { class: 'item-title' }, itemTitle(it)),
         h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · ${detail}`)),
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
-        statusChip(it))));
+        statusChip(it, true))));
 }
 
 function balanceCard() {
@@ -479,11 +487,67 @@ function balanceCard() {
     ? `Vous devez ${formatEuros(d.cents)} à ${d.creditor.display_name}`
     : `${d.debtor.display_name} vous doit ${formatEuros(d.cents)}`);
   const mine = netForUser(v.confirmedNet, S.members, S.user.id);
+  const flow = conf.settled
+    ? h('div', { class: 'flow even', 'aria-hidden': 'true' }, avatar(S.members[0], 'lg'), h('span', { class: 'flow-eq' }, '='), avatar(S.members[1], 'lg'))
+    : h('div', { class: 'flow', 'aria-hidden': 'true' },
+      h('span', { class: 'flow-who' }, avatar(conf.debtor, 'lg'), h('span', {}, conf.debtor.user_id === me.user_id ? 'Vous' : conf.debtor.display_name)),
+      h('span', { class: 'flow-line' }, h('span', { class: 'flow-amount' }, formatEuros(conf.cents))),
+      h('span', { class: 'flow-who' }, avatar(conf.creditor, 'lg'), h('span', {}, conf.creditor.user_id === me.user_id ? 'Vous' : conf.creditor.display_name)));
   return h('section', { class: `balance ${conf.settled ? 'even' : mine > 0 ? 'owe' : 'owed'}` },
-    h('p', { class: 'cap' }, 'Solde confirmé'),
+    flow,
     h('p', { class: 'big' }, sentence(conf)),
-    (v.projectedNet !== v.confirmedNet) ? h('p', { class: 'sub' }, `Avec les écritures en attente : ${sentence(proj).replace(/^./, (c) => c.toLowerCase())}`) : null,
+    h('p', { class: 'cap' }, 'Solde des écritures validées par vous deux'),
+    (v.projectedNet !== v.confirmedNet) ? h('p', { class: 'sub' }, `Avec les écritures en attente : ${sentence(proj).replace(/^V/, 'v')}`) : null,
     v.contestedCount ? h('p', { class: 'sub warn' }, `${v.contestedCount} écriture(s) contestée(s), exclue(s) du calcul`) : null);
+}
+
+// -- dépenses par catégorie (barres horizontales empilées par payeur)
+const PERIODS = [['month', 'Ce mois'], ['year', 'Cette année'], ['all', 'Tout']];
+function periodRange(k) {
+  const t = todayLocal();
+  if (k === 'month') return { from: `${t.slice(0, 7)}-01`, to: t };
+  if (k === 'year') return { from: `${t.slice(0, 4)}-01-01`, to: t };
+  return {};
+}
+// Garde ouvertes les catégories dépliées malgré les rafraîchissements.
+const keepOpen = (key) => (ev) => { if (ev.target.open) S.openChart.add(key); else S.openChart.delete(key); };
+function categoryChart() {
+  const data = spendByCategory(S.view.items, periodRange(S.period));
+  const [p1, p2] = [S.members.find((m) => m.slot === 1), S.members.find((m) => m.slot === 2)];
+  const max = Math.max(1, ...data.rows.map((r) => r.total));
+  const pct = (c, of) => Math.round((c / of) * 100);
+  const seg = (slot, cents) => (cents ? h('span', { class: `seg-bar c${slot}`, 'data-w': (cents / max) * 100 }) : null);
+  const rows = data.rows.map((r) => h('li', {},
+    h('details', { class: 'cat', open: S.openChart.has(r.category), ontoggle: keepOpen(r.category) },
+      h('summary', {},
+        h('span', { class: 'cat-head' }, h('span', { class: 'cat-name' }, r.category), h('span', { class: 'amount' }, formatEuros(r.total))),
+        h('span', { class: 'bar', role: 'img', 'aria-label': `${r.category} : ${p1.display_name} ${formatEuros(r.bySlot[1])}, ${p2.display_name} ${formatEuros(r.bySlot[2])}` },
+          seg(1, r.bySlot[1]), seg(2, r.bySlot[2]))),
+      h('p', { class: 'cat-split' },
+        `${p1.display_name} ${formatEuros(r.bySlot[1])} (${pct(r.bySlot[1], r.total)}\u00a0%) · ${p2.display_name} ${formatEuros(r.bySlot[2])} (${pct(r.bySlot[2], r.total)}\u00a0%)`))));
+  const node = h('section', { class: 'panel chart' },
+    h('h2', {}, 'Dépenses par catégorie'),
+    h('div', { class: 'seg small-seg', role: 'tablist' }, PERIODS.map(([k, label]) =>
+      h('button', { type: 'button', class: S.period === k ? 'on' : '', 'aria-pressed': S.period === k, onclick: () => { S.period = k; render(); } }, label))),
+    data.rows.length ? [
+      h('p', { class: 'chart-total' }, h('span', { class: 'amount' }, formatEuros(data.total)),
+        h('span', { class: 'muted' }, ` dépensés, dont ${p1.display_name} ${pct(data.bySlot[1], data.total)}\u00a0% et ${p2.display_name} ${pct(data.bySlot[2], data.total)}\u00a0%`)),
+      h('div', { class: 'legend' },
+        h('span', {}, h('i', { class: 'sw c1' }), p1.display_name),
+        h('span', {}, h('i', { class: 'sw c2' }), p2.display_name)),
+      h('ul', { class: 'cats' }, rows),
+      h('p', { class: 'muted small' }, 'Dépenses validées et en attente, selon qui les a payées (les contestées sont exclues). Touchez une catégorie pour voir la répartition.'),
+      h('details', { class: 'table-view', open: S.openChart.has('#table'), ontoggle: keepOpen('#table') }, h('summary', {}, 'Voir en tableau'),
+        h('table', {},
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Catégorie'), h('th', { scope: 'col' }, p1.display_name), h('th', { scope: 'col' }, p2.display_name), h('th', { scope: 'col' }, 'Total'))),
+          h('tbody', {}, data.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.category),
+            h('td', {}, formatEuros(r.bySlot[1])), h('td', {}, formatEuros(r.bySlot[2])), h('td', {}, formatEuros(r.total))))),
+          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Total'),
+            h('td', {}, formatEuros(data.bySlot[1])), h('td', {}, formatEuros(data.bySlot[2])), h('td', {}, formatEuros(data.total)))))),
+    ] : h('p', { class: 'muted' }, 'Aucune dépense sur cette période.'));
+  // Largeurs posées via CSSOM (la CSP interdit les attributs style="…").
+  node.querySelectorAll('.seg-bar').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
+  return node;
 }
 
 function viewHome() {
@@ -492,7 +556,7 @@ function viewHome() {
   const mineContested = v.items.filter((i) => i.status === 'contested' && isMine(i));
   return h('div', { class: 'stack' },
     balanceCard(),
-    h('div', { class: 'row' },
+    h('div', { class: 'row actions' },
       btn('Ajouter une dépense', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'expense'; render(); }),
       btn('J’ai remboursé…', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'settlement'; render(); }, 'btn')),
     todo.length ? h('section', {}, h('h2', {}, `À valider par vous (${todo.length})`), h('ul', { class: 'list' }, todo.map(itemRow))) : null,
@@ -500,7 +564,8 @@ function viewHome() {
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
       h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Dernières écritures'),
-      v.items.length ? h('ul', { class: 'list' }, v.items.slice(0, 5).map(itemRow)) : h('p', { class: 'muted' }, 'Rien pour l’instant. Chacun enregistre ce que lui-même a payé ; l’autre valide.')));
+      v.items.length ? h('ul', { class: 'list' }, v.items.slice(0, 5).map(itemRow)) : h('p', { class: 'muted' }, 'Rien pour l’instant. Chacun enregistre ce que lui-même a payé ; l’autre valide.')),
+    v.items.some((i) => i.kind === 'expense') ? categoryChart() : null);
 }
 
 function viewJournal() {
@@ -637,6 +702,19 @@ function viewSettings() {
     const a = h('a', { href: URL.createObjectURL(blob), download: `lesbonscomptes-${todayLocal()}.csv` });
     document.body.append(a); a.click(); a.remove();
   };
+  const pickCsv = async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) return flash('err', 'Fichier trop volumineux (2 Mo maximum).');
+    let text;
+    try { text = await file.text(); } catch { return flash('err', 'Fichier illisible.'); }
+    const result = csvToEntries(text, {
+      myName: S.me.display_name, otherName: o.display_name, today: todayLocal(),
+      existing: S.view.items.filter(isMine),
+    });
+    S.sheet = { type: 'import', result, fileName: file.name }; render();
+  };
   return h('div', { class: 'stack' },
     h('section', { class: 'panel' }, h('h2', {}, 'Foyer'),
       h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email))),
@@ -650,6 +728,9 @@ function viewSettings() {
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
       h('div', { class: 'stack' },
         btn('Exporter en CSV', csv, 'btn'),
+        h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
+          h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
+        h('p', { class: 'muted small' }, `Import : uniquement vos propres dépenses et virements (colonnes Date, Type, Description, Catégorie, Montant, Part de l’auteur, Note ; même format que l’export). Les lignes payées par ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
         btn('Ajouter un autre appareil d’authentification', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
         btn('Se déconnecter', () => {
           if (S.queue.length && !confirm(`${S.queue.length} envoi(s) non transmis seront perdus. Se déconnecter quand même ?`)) return;
@@ -659,12 +740,48 @@ function viewSettings() {
 }
 
 // -- feuilles (détail / validation / annulation)
+function importSheet(wrap) {
+  const { result: r, fileName } = S.sheet;
+  const o = other();
+  const n = r.entries.length;
+  const total = r.entries.reduce((s, x) => s + x.entry.amount_cents, 0);
+  const listOf = (title, arr, cls) => (arr.length ? h('details', { open: cls === 'bad' }, h('summary', {}, `${title} (${arr.length})`),
+    h('ul', { class: `plain small ${cls || ''}` }, arr.slice(0, 50).map((x) => h('li', {}, x.line ? `Ligne ${x.line} : ${x.reason}` : x.reason)),
+      arr.length > 50 ? h('li', {}, `… et ${arr.length - 50} autre(s).`) : null)) : null);
+  const go = () => busy(async () => {
+    const hid = S.members[0].household_id;
+    for (const { entry } of r.entries) S.queue.push({ t: 'entry', row: { id: uuid(), household_id: hid, supersedes: null, ...entry } });
+    saveQueue();
+    await flushQueue();
+    await refreshData();
+    S.sheet = null; S.tab = 'journal'; S.filter = 'mine';
+    flash('ok', S.queue.length
+      ? `Import enregistré sur cet appareil : ${S.queue.length} envoi(s) partiront au retour de la connexion.`
+      : `${n} écriture(s) importée(s). ${o.display_name} doit maintenant les valider.`);
+  });
+  return wrap(h('h2', {}, 'Importer un CSV'),
+    h('p', { class: 'muted' }, fileName),
+    n ? h('p', {}, h('strong', {}, `${n} écriture(s) prête(s)`), ` pour un total de ${formatEuros(total)}. Elles seront « en attente » jusqu’à validation par ${o.display_name}.`)
+      : h('p', {}, 'Aucune écriture à importer.'),
+    n ? h('ul', { class: 'list' }, r.entries.slice(0, 5).map(({ entry: e }) => h('li', { class: 'item preview' },
+      h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, e.kind === 'settlement' ? `Virement à ${o.display_name}` : e.description),
+        h('span', { class: 'item-sub' }, `${fmtDay(e.spent_on)} · ${e.kind === 'settlement' ? (e.description || 'Remboursement') : `${e.category} · votre part ${e.author_share_pct} %`}`)),
+      h('span', { class: 'amount' }, formatEuros(e.amount_cents))))) : null,
+    n > 5 ? h('p', { class: 'muted small' }, `… et ${n - 5} autre(s).`) : null,
+    listOf('Erreurs : lignes non importées', r.errors, 'bad'),
+    listOf('Ignorées', r.skipped),
+    listOf('Avertissements', r.warnings),
+    n ? h('p', { class: 'muted small' }, 'Rien ne s’efface dans le journal : une écriture importée par erreur devra être annulée une par une (elle restera visible dans « Annulées »).') : null,
+    n ? btn(`Importer ${n} écriture(s)`, go) : null);
+}
+
 function sheetWrap(...kids) {
   const close = () => { S.sheet = null; render(); };
   return h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, ...kids, h('button', { type: 'button', class: 'btn link', onclick: close }, 'Fermer')));
 }
 function sheetView() {
+  if (S.sheet.type === 'import') return importSheet(sheetWrap);
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
   const it = S.view.items.find((x) => x.id === S.sheet.id) || S.view.voided.find((x) => x.id === S.sheet.id);
@@ -888,7 +1005,7 @@ function viewMain() {
   const tabs = [['home', 'Accueil', todo], ['journal', 'Journal'], ['questions', 'Questions', S.tview?.myTurnCount], ['add', 'Ajouter'], ['settings', 'Réglages']];
   const body = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings }[S.tab]();
   return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name)),
+    h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
     h('main', { class: 'content' }, body),
     h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n]) =>
       h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => { if (k !== 'add') S.draft = null; S.tab = k; render(); } },
@@ -910,6 +1027,7 @@ const SCREENS = {
 };
 function render() {
   const y = window.scrollY;
+  document.documentElement.dataset.me = S.me?.slot ? String(S.me.slot) : '';
   // Une réponse de l'autre parent peut arriver pendant qu'on écrit : le texte est
   // conservé dans S.compose (champs data-keep), on restaure ici focus et défilement.
   const a = document.activeElement;
@@ -926,6 +1044,7 @@ function render() {
       const sheet = node.querySelector('.sheet');
       const key = `${S.sheet.type}:${S.sheet.id ?? S.sheet.entryId ?? ''}`;
       sheet.dataset.key = key;
+      if (key === sheetKey) sheet.classList.add('no-anim');   // pas d'animation d'ouverture à chaque rafraîchissement
       if (key === sheetKey && !S.sheet.toBottom) sheet.scrollTop = sheetTop;
       else if (S.sheet.type === 'thread') sheet.scrollTop = sheet.scrollHeight;   // fil : derniers messages
       delete S.sheet.toBottom;
