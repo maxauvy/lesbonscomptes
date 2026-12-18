@@ -245,12 +245,36 @@ test('import : en-tête sans Date/Montant refusé, payeur inconnu signalé', () 
   assert.match(r.errors[0].reason, /Payeur inconnu/);
 });
 
-test('jeux de démo : toutes les lignes sont importables', () => {
-  for (const f of ['demo/demo-parent-1.csv', 'demo/demo-parent-2.csv']) {
-    const r = csvToEntries(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), OPTS);
-    assert.deepEqual([r.errors, r.skipped, r.warnings], [[], [], []], f);
-    assert.ok(r.entries.length >= 15, f);
-  }
+test('jeux de démo : parent 1, parent 2, puis parent 1 à nouveau importent tout', () => {
+  const read = (f) => readFileSync(new URL(`../demo/${f}`, import.meta.url), 'utf8');
+  const A = { myName: 'Alice', otherName: 'Bob', myId: 'A' }, B = { myName: 'Bob', otherName: 'Alice', myId: 'B' };
+  // Simule la base : ce qui a été importé jusque-là.
+  const items = [], threads = [];
+  const apply = (r, author) => {
+    const ids = r.entries.map(({ entry }) => { const id = `e${items.length}`; items.push({ id, author, ...entry }); return id; });
+    const tids = r.threads.map(({ thread }) => { const id = `t${threads.length}`; threads.push({ id, author, title: thread.title, entry_id: thread.entryId ?? ids[thread.entryIndex] ?? null, posts: [] }); return id; });
+    for (const { post } of r.posts) threads.find((t) => t.id === (post.threadId ?? tids[post.threadIndex])).posts.push({ author, kind: 'reply', body: post.body });
+  };
+  const run = (f, who) => csvToEntries(read(f), { ...OPTS, ...who, existing: items.filter((e) => e.author === who.myId), items, threads });
+
+  const r1 = run('demo-parent-1.csv', A);
+  assert.deepEqual([r1.errors, r1.warnings], [[], []]);
+  assert.deepEqual([r1.entries.length, r1.threads.length, r1.posts.length, r1.skipped.length], [20, 3, 0, 3]);   // réponses : questions de Bob pas encore là
+  apply(r1, 'A');
+
+  const r2 = run('demo-parent-2.csv', B);
+  assert.deepEqual([r2.errors, r2.warnings, r2.skipped], [[], [], []]);
+  assert.deepEqual([r2.entries.length, r2.threads.length, r2.posts.length], [18, 3, 3]);
+  apply(r2, 'B');
+  assert.ok(threads.find((t) => t.title.startsWith('Licence judo')).entry_id, 'question de Bob liée à la dépense d’Alice');
+
+  const r3 = run('demo-parent-1.csv', A);                        // 2e passage : seules les réponses restent
+  assert.deepEqual([r3.errors, r3.warnings], [[], []]);
+  assert.deepEqual([r3.entries.length, r3.threads.length, r3.posts.length], [0, 0, 3]);
+  apply(r3, 'A');
+  assert.equal(csvToEntries(read('demo-parent-1.csv'), { ...OPTS, ...A, existing: items.filter((e) => e.author === 'A'), items, threads }).posts.length, 0);
+  assert.equal(threads.length, 6);
+  assert.ok(threads.every((t) => t.posts.length === 1));
 });
 
 // ------------------------------------------------------------ dépenses par catégorie
@@ -270,4 +294,45 @@ test('spendByCategory : par catégorie et par payeur, contestées et virements e
   const dec = spendByCategory(items, { from: '2026-12-01', to: '2026-12-31' });
   assert.deepEqual(dec.rows.map((r) => [r.category, r.total]), [['École', 5000], ['Santé', 1000]]);
   assert.equal(spendByCategory([], {}).rows.length, 0);
+});
+
+test('import : questions, tâches et réponses', () => {
+  const csv = 'Type;Auteur;Date;Description;Montant;Note;Écriture\n'
+    + 'Dépense;Alice;2026-12-01;Cantine;20;;\n'
+    + 'Question;Alice;;Cantine : tarif réduit ?;;On y a droit ?;Cantine\n'          // lien vers l'écriture du même fichier
+    + 'Tâche;;2026-12-28;Prendre rdv dentiste;;Contrôle annuel;\n'                 // échéance future autorisée
+    + 'Question;;;Lunettes;;;Pharmacie\n'                                         // lien vers une écriture existante
+    + 'Question;;;Inconnue;;;Écriture fantôme\n'                                  // lien introuvable : avertissement
+    + 'Réponse;;;Cantine : tarif réduit ?;;Je regarde demain;\n'                  // réponse à une question du fichier
+    + 'Réponse;;;Sortie au zoo ?;;Oui pour moi;\n'                                // réponse à une question existante
+    + 'Réponse;;;Sortie au zoo ?;;Déjà dit;\n'                                    // doublon d'une réponse existante
+    + 'Réponse;;;Question absente;;Coucou;\n'                                     // question introuvable : ignorée
+    + 'Question;Bob;;Question de Bob;;;\n'                                        // écrite par l'autre : ignorée
+    + 'Question;;;Sortie au zoo ?;;;\n'                                           // déjà présente
+    + 'Réponse;;;Lunettes;;;\n'                                                   // message vide : erreur
+    + 'Tâche;;31/02/2026;Date fausse;;;';                                         // date invalide : erreur
+  const threads = [{ id: 'th-zoo', title: 'Sortie au zoo ?', posts: [{ author: 'me', kind: 'reply', body: 'Déjà dit' }] }];
+  const items = [{ id: 'e-pharma', description: 'Pharmacie' }];
+  const r = csvToEntries(csv, { ...OPTS, myId: 'me', items, threads });
+  assert.equal(r.entries.length, 1);
+  assert.deepEqual(r.threads.map((x) => x.thread), [
+    { kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, entryIndex: 0 },
+    { kind: 'task', title: 'Prendre rdv dentiste', body: 'Contrôle annuel', due_on: '2026-12-28' },
+    { kind: 'question', title: 'Lunettes', body: null, due_on: null, entryId: 'e-pharma' },
+    { kind: 'question', title: 'Inconnue', body: null, due_on: null },
+  ]);
+  assert.deepEqual(r.posts.map((x) => x.post), [
+    { threadIndex: 0, body: 'Je regarde demain' },
+    { threadId: 'th-zoo', body: 'Oui pour moi' },
+  ]);
+  assert.deepEqual(r.skipped.map((x) => x.line), [9, 10, 11, 12]);
+  assert.match(r.skipped[1].reason, /importez d’abord/);
+  assert.deepEqual(r.errors.map((x) => x.line), [13, 14]);
+  assert.deepEqual(r.warnings.map((x) => x.line), [6]);
+});
+
+test('import : questions ignorées si la fonctionnalité n’est pas activée', () => {
+  const r = csvToEntries('Type;Description;Note\nQuestion;Test;\n', { ...OPTS, threads: null });
+  assert.equal(r.threads.length, 0);
+  assert.match(r.skipped[0].reason, /pas encore activées/);
 });
