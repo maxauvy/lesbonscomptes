@@ -100,11 +100,11 @@ input[type=file] { padding: .5rem; }
 .content { padding: 0 1rem 1rem; }
 .tabbar {
   position: fixed; left: .75rem; right: .75rem; bottom: calc(.6rem + env(safe-area-inset-bottom)); max-width: 30rem; margin: 0 auto;
-  display: grid; grid-template-columns: repeat(5, 1fr); gap: .1rem; padding: .3rem;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: .2rem; padding: .3rem;
   background: var(--surface); border-radius: 999px; box-shadow: 0 10px 30px -10px rgba(31, 42, 48, .35); border: 1px solid var(--line);
 }
 .tabbar button {
-  font: inherit; font-size: .8rem; background: none; border: 0; padding: .7rem .1rem; color: var(--muted); cursor: pointer;
+  font: inherit; font-size: .9rem; background: none; border: 0; padding: .7rem .2rem; color: var(--muted); cursor: pointer;
   border-radius: 999px; min-height: 2.9rem; display: flex; align-items: center; justify-content: center; gap: .2rem; white-space: nowrap;
 }
 .tabbar button.on { color: var(--me-ink); background: var(--me); font-weight: 700; }
