@@ -135,9 +135,9 @@ with sync_playwright() as p:
     page.click('nav button:has-text("Questions")'); page.wait_for_selector('text=Aucune question en cours'); shot('21-questions-empty')
     page.click('button:has-text("Poser une question")'); page.wait_for_selector('.sheet input[name=t_title]')
     page.fill('input[name=t_title]', 'As-tu pris rdv chez le médecin ?'); page.fill('textarea[name=t_body]', 'Pour le vaccin de Léa'); shot('22-new-question')
-    page.click('.sheet button:has-text("Envoyer")'); page.wait_for_selector('.sheet .thread-body')
-    s = page.inner_text('.sheet'); assert 'En attente de la réponse de Alice' in s and 'Marquer comme répondue' in s, s
-    page.click('.sheet button:has-text("Fermer")'); assert 'En attente de Alice' in txt()
+    page.click('.sheet button:has-text("Envoyer")'); page.wait_for_selector('.sheet .bubble.opening')
+    s = page.inner_text('.sheet'); assert 'En attente de Alice' in s and 'Marquer comme répondue' in s, s
+    page.click('.sheet button.back'); assert 'Vous : Pour le vaccin de Léa' in txt(), txt()
 
     # --- Alice : badge, répond, ne peut pas clore ; pose une question sur une dépense de Bob
     relogin('a@ex.fr')
@@ -150,9 +150,9 @@ with sync_playwright() as p:
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); page.wait_for_timeout(400)
     assert page.input_value('textarea[name=reply]') == 'Oui, mardi 17h'
     assert page.evaluate("document.activeElement && document.activeElement.name") == 'reply'
-    page.click('.sheet form button:has-text("Envoyer")'); page.wait_for_selector('.msg.mine .bubble:has-text("mardi 17h")'); shot('23-thread-reply')
+    page.click('.sheet button.send'); page.wait_for_selector('.msg.mine .bubble:has-text("mardi 17h")'); shot('23-thread-reply')
     assert page.input_value('textarea[name=reply]') == ''
-    page.click('.sheet button:has-text("Fermer")'); assert 'En attente de Bob' in txt()
+    page.click('.sheet button.back'); assert 'Vous : Oui, mardi 17h' in txt(), txt()
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.locator('.item-btn', has_text='Pharmacie').click()
     page.click('.sheet button:has-text("Poser une question sur cette écriture")'); page.wait_for_selector('.sheet .callout:has-text("Pharmacie")')
     page.fill('input[name=t_title]', 'Remboursée par la mutuelle ?'); page.click('.sheet button:has-text("Envoyer")')
@@ -167,10 +167,10 @@ with sync_playwright() as p:
     page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet .chip:has-text("Réponse à valider")')
     page.click('.sheet button:has-text("Marquer comme répondue")'); page.wait_for_selector('.banner.ok')
     page.wait_for_selector('.sheet .event.resolved'); assert 'Rouvrir la question' in page.inner_text('.sheet'); shot('26-resolved')
-    page.click('.sheet button:has-text("Fermer")')
-    page.click('.item-btn:has-text("mutuelle")'); page.fill('textarea[name=reply]', 'Oui, 60 % remboursés'); page.click('.sheet form button:has-text("Envoyer")')
+    page.click('.sheet button.back')
+    page.click('.item-btn:has-text("mutuelle")'); page.fill('textarea[name=reply]', 'Oui, 60 % remboursés'); page.click('.sheet button.send')
     page.wait_for_selector('.msg.mine'); s = page.inner_text('.sheet'); assert 'Marquer comme' not in s
-    page.click('.sheet button:has-text("Fermer")'); page.click('.seg button:has-text("Closes")'); assert 'Répondue' in txt()
+    page.click('.sheet button.back'); page.click('.seg button:has-text("Closes")'); assert 'Répondue' in txt()
     page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
     print('Questions OK')
 

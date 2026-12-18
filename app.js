@@ -35,6 +35,23 @@ const fmtDay = (ymd) => {
   const [y, m, d] = String(ymd).split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 };
+const dayKey = (iso) => new Date(iso).toLocaleDateString('sv');
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+function fmtDayLabel(iso) {
+  const k = dayKey(iso);
+  const t = new Date(); const today = t.toLocaleDateString('sv');
+  t.setDate(t.getDate() - 1);
+  if (k === today) return 'Aujourd’hui';
+  if (k === t.toLocaleDateString('sv')) return 'Hier';
+  return new Date(iso).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+// Heure si aujourd'hui, sinon « hier » ou la date courte.
+function fmtWhen(iso) {
+  const l = fmtDayLabel(iso);
+  if (l === 'Aujourd’hui') return fmtTime(iso);
+  if (l === 'Hier') return 'Hier';
+  return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+}
 const fmtStamp = (iso) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 const ERR = {
@@ -892,16 +909,29 @@ function threadChip(t) {
 function linkedEntry(t) {
   return t.entryHead ? (S.view.items.find((x) => x.id === t.entryHead) || S.view.voided.find((x) => x.id === t.entryHead)) : null;
 }
+// Aperçu du dernier message, comme dans une boîte de réception.
+function threadPreview(t) {
+  const last = t.posts.at(-1);
+  if (!last) return t.body ? `${t.mine ? 'Vous' : nameOf(t.author)} : ${t.body}` : (t.mine ? 'Pas encore de réponse' : `${KIND[t.kind].one} de ${nameOf(t.author)}`);
+  const who = last.author === S.user.id ? 'Vous' : nameOf(last.author);
+  if (last.kind === 'reply') return `${who} : ${last.body}`;
+  return `${who} ${{ resolved: t.kind === 'task' ? 'a marqué la tâche comme faite' : 'a marqué la question comme répondue', withdrawn: 'a retiré la demande', reopened: 'a rouvert la demande' }[last.kind]}`;
+}
 function threadRow(t) {
   const e = linkedEntry(t);
-  const sub = [`${KIND[t.kind].one} de ${nameOf(t.author)}`,
-    t.replyCount ? `${t.replyCount} réponse${t.replyCount > 1 ? 's' : ''}` : 'sans réponse',
+  const tags = [t.kind === 'task' ? 'Tâche' : null,
     t.due_on && t.status === 'open' ? `pour le ${fmtDay(t.due_on)}` : null,
     e ? `sur « ${e.kind === 'settlement' ? 'Virement' : e.description} »` : null].filter(Boolean).join(' · ');
-  return h('li', { class: `item thread ${t.status}` },
-    h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
-      h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, t.title), h('span', { class: 'item-sub' }, sub)),
-      h('div', { class: 'item-side' }, threadChip(t), h('span', { class: 'item-sub' }, fmtStamp(t.lastActivity)))));
+  return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}` },
+    h('button', { class: 'item-btn', type: 'button', 'aria-label': `${t.title}${t.myTurn ? ' (à vous)' : ''}`, onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
+      avatar(memberOf(t.author)),
+      h('div', { class: 'item-main' },
+        h('span', { class: 'item-title' }, t.title),
+        h('span', { class: 'preview' }, threadPreview(t)),
+        tags ? h('span', { class: 'item-sub' }, tags) : null),
+      h('div', { class: 'item-side' },
+        h('span', { class: 'when' }, fmtWhen(t.lastActivity)),
+        t.myTurn ? h('span', { class: 'turn-dot', title: 'À vous' }) : t.status !== 'open' ? threadChip(t) : null)));
 }
 
 function viewQuestions() {
@@ -968,13 +998,8 @@ function threadSheet() {
   const K = KIND[t.kind];
   const key = `reply:${t.id}`;
   const e = linkedEntry(t);
-  const statusLine = (p) => {
-    const who = nameOf(p.author);
-    const what = { resolved: t.kind === 'task' ? 'a marqué la tâche comme faite' : 'a marqué la question comme répondue',
-      withdrawn: `a retiré la ${t.kind === 'task' ? 'tâche' : 'question'}`, reopened: `a rouvert la ${t.kind === 'task' ? 'tâche' : 'question'}` }[p.kind];
-    return h('li', { class: `event ${p.kind}` }, h('span', {}, `${who} ${what} · ${fmtStamp(p.created_at)}`),
-      p.body ? h('span', { class: 'event-body' }, `« ${p.body} »`) : null);
-  };
+  const noun = t.kind === 'task' ? 'tâche' : 'question';
+  const close = () => { S.sheet = null; render(); };
   const send = (kind) => {
     const body = draftOf(key).trim() || null;
     if (kind === 'reply' && !body) return flash('err', ERR.thread_posts_reply_needs_body);
@@ -985,30 +1010,76 @@ function threadSheet() {
       if (ok && kind !== 'reply') flash('ok', { resolved: `${K.one} marquée comme ${K.done.toLowerCase()}.`, withdrawn: `${K.one} retirée.`, reopened: `${K.one} rouverte.` }[kind]);
     });
   };
-  const askerActions = !t.mine ? null : t.status === 'open'
-    ? h('div', { class: 'stack' },
-      h('div', { class: 'row' },
-        btn(K.doneVerb, () => send('resolved'), t.askerTurn ? 'primary' : 'btn'),
-        btn(`Retirer la ${t.kind === 'task' ? 'tâche' : 'question'}`, () => send('withdrawn'), 'btn')),
-      h('p', { class: 'hint' }, 'Si un message est saisi ci-dessus, il accompagnera ce changement de statut.'))
-    : btn(`Rouvrir la ${t.kind === 'task' ? 'tâche' : 'question'}`, () => send('reopened'), 'btn');
-  return sheetWrap(
-    h('h2', {}, t.title),
-    h('div', { class: 'row-inline' }, h('span', { class: 'chip' }, K.one), threadChip(t)),
-    h('p', { class: 'muted small' }, `${K.one} de ${nameOf(t.author)} · ${fmtStamp(t.created_at)}${t.due_on ? ` · pour le ${fmtDay(t.due_on)}` : ''}`),
-    e ? h('button', { type: 'button', class: 'btn', onclick: () => { S.sheet = { type: 'detail', id: e.id }; render(); } },
-      `Écriture : ${itemTitle(e)} · ${formatEuros(e.amount_cents)}`) : null,
-    t.body ? h('p', { class: 'thread-body' }, t.body) : null,
-    t.posts.length ? h('ul', { class: 'chat' }, t.posts.map((p) => (p.kind === 'reply'
-      ? h('li', { class: `msg ${p.author === S.user.id ? 'mine' : 'theirs'}` },
-        h('span', { class: 'bubble' }, p.body),
-        h('span', { class: 'msg-meta' }, `${nameOf(p.author)} · ${fmtStamp(p.created_at)}`))
-      : statusLine(p)))) : h('p', { class: 'muted' }, t.mine ? `En attente de la réponse de ${other().display_name}.` : 'Pas encore de réponse.'),
-    h('form', { class: 'stack', onsubmit: (ev) => { ev.preventDefault(); send('reply'); } },
-      field(t.mine ? 'Votre message' : 'Votre réponse', h('textarea', { name: 'reply', rows: 3, maxlength: 2000, value: draftOf(key), ...keep(key) })),
-      h('button', { class: 'btn primary', disabled: S.busy }, 'Envoyer')),
-    askerActions,
-    !t.mine && t.status === 'open' ? h('p', { class: 'hint' }, `Seul(e) ${nameOf(t.author)} peut marquer cette ${t.kind === 'task' ? 'tâche comme faite' : 'question comme répondue'}.`) : null);
+
+  // Fil : la question elle-même est le premier message, puis réponses et changements de statut.
+  const stream = [{ ...t, kind: 'opening', body: t.body || null }, ...t.posts];
+  const nodes = [];
+  let prevDay = null;
+  stream.forEach((p, i) => {
+    const day = dayKey(p.created_at);
+    if (day !== prevDay) { nodes.push(h('li', { class: 'day' }, h('span', {}, fmtDayLabel(p.created_at)))); prevDay = day; }
+    if (p.kind !== 'reply' && p.kind !== 'opening') {
+      const who = p.author === S.user.id ? 'Vous avez' : `${nameOf(p.author)} a`;
+      const what = { resolved: `marqué la ${noun} comme ${K.done.toLowerCase()}`, withdrawn: `retiré la ${noun}`, reopened: `rouvert la ${noun}` }[p.kind];
+      nodes.push(h('li', { class: `event ${p.kind}` },
+        h('span', { class: 'event-pill' }, `${who} ${what} · ${fmtTime(p.created_at)}`),
+        p.body ? h('span', { class: 'event-body' }, `« ${p.body} »`) : null));
+      return;
+    }
+    // Regroupement : messages consécutifs d'une même personne à moins de 5 minutes d'intervalle.
+    const next = stream[i + 1];
+    const prev = stream[i - 1];
+    const near = (a, b) => a && b && (a.kind === 'reply' || a.kind === 'opening') && a.author === b.author
+      && dayKey(a.created_at) === dayKey(b.created_at) && Math.abs(new Date(a.created_at) - new Date(b.created_at)) < 5 * 60e3;
+    const first = !near(prev, p);
+    const last = !near(next, p);
+    const mine = p.author === S.user.id;
+    nodes.push(h('li', { class: `msg ${mine ? 'mine' : 'theirs'}${first ? ' first' : ''}${last ? ' last' : ''}` },
+      !mine ? (last ? avatar(memberOf(p.author), 'sm') : h('span', { class: 'av-space' })) : null,
+      h('div', { class: 'msg-col' },
+        h('div', { class: `bubble${p.kind === 'opening' ? ' opening' : ''}` },
+          p.kind === 'opening' ? [
+            h('span', { class: 'opening-tag' }, t.due_on ? `${K.one} · pour le ${fmtDay(t.due_on)}` : K.one),
+            h('strong', { class: 'opening-title' }, t.title),
+            p.body ? h('span', { class: 'opening-body' }, p.body) : null,
+          ] : p.body),
+        last ? h('span', { class: 'msg-meta' }, mine ? fmtTime(p.created_at) : `${nameOf(p.author)} · ${fmtTime(p.created_at)}`) : null)));
+  });
+
+  const statusBar = t.mine
+    ? h('div', { class: 'chat-actions' },
+      t.status === 'open'
+        ? [h('button', { type: 'button', class: `pill${t.askerTurn ? ' on' : ''}`, disabled: S.busy, onclick: () => send('resolved') }, `✓ ${K.doneVerb}`),
+          h('button', { type: 'button', class: 'pill', disabled: S.busy, onclick: () => send('withdrawn'), 'aria-label': `Retirer la ${noun}` }, 'Retirer')]
+        : h('button', { type: 'button', class: 'pill', disabled: S.busy, onclick: () => send('reopened') }, `Rouvrir la ${noun}`))
+    : (t.status === 'open' ? h('p', { class: 'chat-note' }, `Seul(e) ${nameOf(t.author)} peut marquer cette ${t.kind === 'task' ? 'tâche comme faite' : 'question comme répondue'}.`) : null);
+
+  const ta = h('textarea', { name: 'reply', rows: 1, maxlength: 2000, placeholder: 'Message', 'aria-label': t.mine ? 'Votre message' : 'Votre réponse',
+    value: draftOf(key), ...keep(key),
+    onkeydown: (ev) => {   // Entrée envoie sur ordinateur ; Maj+Entrée = retour à la ligne. Sur mobile, Entrée = retour à la ligne.
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && matchMedia('(pointer: fine)').matches) { ev.preventDefault(); send('reply'); }
+    } });
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`; };
+  ta.addEventListener('input', grow);
+  queueMicrotask(grow);
+
+  return h('div', { class: 'overlay chat-overlay', onclick: (ev) => { if (ev.target === ev.currentTarget) close(); },
+    onkeydown: (ev) => { if (ev.key === 'Escape') close(); } },
+  h('div', { class: 'sheet chat-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t.title },
+    h('header', { class: 'chat-head' },
+      h('button', { type: 'button', class: 'back', 'aria-label': 'Retour', onclick: close }, '‹'),
+      h('div', { class: 'chat-head-main' },
+        h('span', { class: 'chat-title' }, t.title),
+        h('span', { class: 'chat-sub' }, threadChip(t), ` ${K.one} de ${t.mine ? 'vous' : nameOf(t.author)}`)),
+      avatar(other())),
+    e ? h('button', { type: 'button', class: 'chat-entry', onclick: () => { S.sheet = { type: 'detail', id: e.id }; render(); } },
+      h('span', {}, `Écriture : ${itemTitle(e)}`), h('span', { class: 'amount' }, formatEuros(e.amount_cents))) : null,
+    h('ul', { class: 'chat', 'aria-live': 'polite' }, nodes),
+    h('div', { class: 'chat-foot' },
+      statusBar,
+      h('form', { class: 'composer', onsubmit: (ev) => { ev.preventDefault(); send('reply'); } },
+        ta,
+        h('button', { class: 'send', disabled: S.busy, 'aria-label': 'Envoyer' }, '↑')))));
 }
 
 function viewMain() {
