@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet, netForUser,
-  otherOwesCents, journalDigest, discussionDigest, buildThreads, csvToEntries, spendByCategory,
+  otherOwesCents, journalDigest, discussionDigest, buildThreads, csvToEntries, spendByCategory, statusGroups,
 } from './ledger.js';
 
 const root = document.getElementById('app');
@@ -495,14 +495,30 @@ function itemRow(it) {
         statusChip(it, true))));
 }
 
+// Phrase de solde du point de vue de l'utilisateur.
+function netSentence(net) {
+  const d = describeNet(net, S.members);
+  if (d.settled) return 'Vous êtes à jour';
+  return d.debtor.user_id === S.user.id
+    ? `Vous devez ${formatEuros(d.cents)} à ${d.creditor.display_name}`
+    : `${d.debtor.display_name} vous doit ${formatEuros(d.cents)}`;
+}
+// Effet d'un groupe d'écritures sur ce que l'utilisateur doit.
+function impactText(net) {
+  const mine = netForUser(net, S.members, S.user.id);       // > 0 : je devrai plus
+  if (!mine) return 'sans effet sur le solde';
+  const o = other().display_name;
+  return mine > 0 ? `vous devrez ${formatEuros(mine)} de plus à ${o}` : `${o} vous devra ${formatEuros(-mine)} de plus`;
+}
+const daysSince = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+const sinceText = (iso) => { const d = daysSince(iso); return d === 0 ? 'depuis aujourd’hui' : d === 1 ? 'depuis hier' : `depuis ${d} jours`; };
+
 function balanceCard() {
   const v = S.view;
   const me = S.me;
+  const g = statusGroups(v.items, S.user.id);
+  const o = other();
   const conf = describeNet(v.confirmedNet, S.members);
-  const proj = describeNet(v.projectedNet, S.members);
-  const sentence = (d) => (d.settled ? 'Vous êtes à jour' : d.debtor.user_id === me.user_id
-    ? `Vous devez ${formatEuros(d.cents)} à ${d.creditor.display_name}`
-    : `${d.debtor.display_name} vous doit ${formatEuros(d.cents)}`);
   const mine = netForUser(v.confirmedNet, S.members, S.user.id);
   const flow = conf.settled
     ? h('div', { class: 'flow even', 'aria-hidden': 'true' }, avatar(S.members[0], 'lg'), h('span', { class: 'flow-eq' }, '='), avatar(S.members[1], 'lg'))
@@ -510,12 +526,72 @@ function balanceCard() {
       h('span', { class: 'flow-who' }, avatar(conf.debtor, 'lg'), h('span', {}, conf.debtor.user_id === me.user_id ? 'Vous' : conf.debtor.display_name)),
       h('span', { class: 'flow-line' }, h('span', { class: 'flow-amount' }, formatEuros(conf.cents))),
       h('span', { class: 'flow-who' }, avatar(conf.creditor, 'lg'), h('span', {}, conf.creditor.user_id === me.user_id ? 'Vous' : conf.creditor.display_name)));
-  return h('section', { class: `balance ${conf.settled ? 'even' : mine > 0 ? 'owe' : 'owed'}` },
+  // Légende : toutes les écritures par statut. Barre : seulement ce qui reste
+  // ouvert (les validées s'accumulent et écraseraient le reste).
+  const parts = [
+    ['accepted', 'Validé par vous deux', g.accepted],
+    ['review', 'À valider par vous', g.toReview],
+    ['waiting', `En attente de ${o.display_name}`, g.waiting],
+    ['contested', 'Contesté, hors solde', g.contested],
+  ].filter(([, , x]) => x.count);
+  const open = parts.filter(([k]) => k !== 'accepted');
+  const openCents = open.reduce((t, [, , x]) => t + x.cents, 0);
+  const bar = openCents ? [h('p', { class: 'stbar-cap' }, `Pas encore validé : ${formatEuros(openCents)} d’écritures`),
+    h('div', { class: 'stbar', 'aria-hidden': 'true' },
+      open.map(([k, , x]) => h('span', { class: `st-${k}`, 'data-w': (x.cents / openCents) * 100 })))] : null;
+  const legend = parts.length ? h('ul', { class: 'stlegend' }, parts.map(([k, label, x]) => h('li', {},
+    h('i', { class: `sw st-${k}` }),
+    h('span', { class: 'st-label' }, label, h('span', { class: 'muted' }, ` · ${x.count}`)),
+    h('span', { class: 'amount' }, formatEuros(x.cents))))) : null;
+  const pending = g.toReview.count + g.waiting.count;
+  const node = h('section', { class: `balance ${conf.settled ? 'even' : mine > 0 ? 'owe' : 'owed'}` },
     flow,
-    h('p', { class: 'big' }, sentence(conf)),
-    h('p', { class: 'cap' }, 'Solde des écritures validées par vous deux'),
-    (v.projectedNet !== v.confirmedNet) ? h('p', { class: 'sub' }, `Avec les écritures en attente : ${sentence(proj).replace(/^V/, 'v')}`) : null,
-    v.contestedCount ? h('p', { class: 'sub warn' }, `${v.contestedCount} écriture(s) contestée(s), exclue(s) du calcul`) : null);
+    h('p', { class: 'big' }, netSentence(v.confirmedNet)),
+    h('p', { class: 'cap' }, 'Solde validé : seules les écritures acceptées par vous deux comptent'),
+    bar, legend,
+    pending && v.projectedNet !== v.confirmedNet
+      ? h('div', { class: 'whatif' }, h('span', { class: 'muted' }, pending > 1 ? `Si les ${pending} écritures en attente sont validées` : 'Si l’écriture en attente est validée'),
+        h('strong', {}, netSentence(v.projectedNet)))
+      : null);
+  node.querySelectorAll('.stbar span').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
+  return node;
+}
+
+// Liste d'actions de l'accueil : ce qui attend l'utilisateur, ce qui attend l'autre, les contestations.
+function actionCards() {
+  const v = S.view;
+  const o = other();
+  const g = statusGroups(v.items, S.user.id);
+  const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
+  const waiting = v.items.filter((i) => i.status === 'pending' && isMine(i));
+  const contested = v.items.filter((i) => i.status === 'contested');
+  const goJournal = (filter) => () => { S.tab = 'journal'; S.filter = filter; render(); };
+  const head = (title, n, cls) => h('div', { class: 'act-head' }, h('h2', {}, title), h('span', { class: `count ${cls}` }, String(n)));
+  const cards = [];
+  if (todo.length) {
+    cards.push(h('section', { class: 'act act-review' },
+      head('À valider par vous', todo.length, 'review'),
+      h('p', { class: 'act-sub' }, `${formatEuros(g.toReview.cents)} · si vous validez tout, ${impactText(g.toReview.net)}`),
+      h('ul', { class: 'list flat' }, todo.slice(0, 3).map(itemRow)),
+      todo.length > 3 ? btn(`Voir les ${todo.length}`, goJournal('todo'), 'btn') : null));
+  }
+  if (contested.length) {
+    const mineC = contested.filter(isMine).length;
+    cards.push(h('section', { class: 'act act-contested' },
+      head('Contestées', contested.length, 'contested'),
+      h('p', { class: 'act-sub' }, [
+        mineC ? `${mineC > 1 ? `${mineC} des vôtres` : 'La vôtre'} à corriger ou annuler` : null,
+        contested.length - mineC ? `${contested.length - mineC} en attente d’une correction de ${o.display_name}` : null,
+      ].filter(Boolean).join(' · ') + (contested.length > 1 ? '. Hors solde tant qu’elles ne sont pas réglées.' : '. Hors solde tant qu’elle n’est pas réglée.')),
+      h('ul', { class: 'list flat' }, contested.slice(0, 3).map(itemRow))));
+  }
+  if (waiting.length) {
+    cards.push(h('section', { class: 'act act-waiting' },
+      h('button', { type: 'button', class: 'act-link', onclick: goJournal('mine') },
+        head(`En attente de ${o.display_name}`, waiting.length, 'waiting'),
+        h('p', { class: 'act-sub' }, `${formatEuros(g.waiting.cents)} · ${sinceText(g.waiting.oldest)} · une fois validées, ${impactText(g.waiting.net)}`))));
+  }
+  return cards;
 }
 
 // -- dépenses par catégorie (barres horizontales empilées par payeur)
@@ -581,13 +657,10 @@ const addButtons = () => h('div', { class: 'row actions' },
 
 function viewHome() {
   const v = S.view;
-  const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
-  const mineContested = v.items.filter((i) => i.status === 'contested' && isMine(i));
   return h('div', { class: 'stack' },
     balanceCard(),
     addButtons(),
-    todo.length ? h('section', {}, h('h2', {}, `À valider par vous (${todo.length})`), h('ul', { class: 'list' }, todo.map(itemRow))) : null,
-    mineContested.length ? h('section', {}, h('h2', {}, 'Contestées : à corriger ou annuler'), h('ul', { class: 'list' }, mineContested.map(itemRow))) : null,
+    ...actionCards(),
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
       h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Dernières écritures'),

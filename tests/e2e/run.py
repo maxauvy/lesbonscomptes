@@ -78,7 +78,7 @@ with sync_playwright() as p:
     login('a@ex.fr'); page.wait_for_selector('text=Second facteur'); shot('11-mfa-challenge')
     page.fill('input[name=code]', '000000'); page.click('button:has-text("Valider")'); page.wait_for_selector('.banner.bad')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
-    page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À valider par vous (1)' in txt(); assert 'Pharmacie' in txt()
+    page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À valider par vous' in txt() and page.locator('.act-review .count').inner_text() == '1'; assert 'Pharmacie' in txt()
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
     assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s; shot('13-detail-other')
     page.click('.sheet button:has-text("Valider")'); page.wait_for_selector('.sheet textarea'); page.click('.sheet form button:has-text("Valider")')
@@ -90,7 +90,7 @@ with sync_playwright() as p:
     page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine'); page.select_option('select[name=cat]', 'École')
     page.click('.chip-btn:has-text("30 %")'); page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'Avec les écritures en attente' in t, t
+    assert 'Si l’écriture en attente est validée' in t and 'Bob vous doit 52,75 €' in t and 'En attente de Bob' in t, t
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.wait_for_selector('.item'); shot('15-journal')
     page.locator('.item-btn', has_text='Cantine').click(); page.click('.sheet button:has-text("Corriger")')
     page.wait_for_selector('text=Vous corrigez une écriture'); assert page.input_value('input[name=desc]') == 'Cantine'
