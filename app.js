@@ -550,15 +550,25 @@ function categoryChart() {
   return node;
 }
 
+// Le formulaire d'ajout n'a plus d'onglet : on l'ouvre depuis Accueil ou Dépenses,
+// et on y revient après enregistrement ou abandon.
+function openAdd(kind) {
+  S.draft = null; S.ctx.kind = kind;
+  S.addFrom = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
+  S.tab = 'add'; render();
+}
+function leaveAdd() { S.draft = null; S.tab = S.addFrom || 'journal'; }
+const addButtons = () => h('div', { class: 'row actions' },
+  btn('Ajouter une dépense', () => openAdd('expense')),
+  btn('J’ai remboursé…', () => openAdd('settlement'), 'btn'));
+
 function viewHome() {
   const v = S.view;
   const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
   const mineContested = v.items.filter((i) => i.status === 'contested' && isMine(i));
   return h('div', { class: 'stack' },
     balanceCard(),
-    h('div', { class: 'row actions' },
-      btn('Ajouter une dépense', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'expense'; render(); }),
-      btn('J’ai remboursé…', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'settlement'; render(); }, 'btn')),
+    addButtons(),
     todo.length ? h('section', {}, h('h2', {}, `À valider par vous (${todo.length})`), h('ul', { class: 'list' }, todo.map(itemRow))) : null,
     mineContested.length ? h('section', {}, h('h2', {}, 'Contestées : à corriger ou annuler'), h('ul', { class: 'list' }, mineContested.map(itemRow))) : null,
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
@@ -578,6 +588,7 @@ function viewJournal() {
   }[f] || (() => true);
   const list = v.items.filter(mineOrAll);
   return h('div', { class: 'stack' },
+    addButtons(),
     h('div', { class: 'seg', role: 'tablist' },
       [['todo', 'En cours'], ['mine', 'Les miennes'], ['all', 'Tout']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': f === k, onclick: () => { S.filter = k; render(); } }, label))),
@@ -636,7 +647,7 @@ function viewAdd() {
           try { row.receipt_path = await uploadReceipt(file, row.household_id); } catch (e) { return flash('err', e.message || errText(e)); }
         } else if (amend && d.receipt_path && kind === 'expense') row.receipt_path = d.receipt_path;
         const sent = await submitRow('entry', row);
-        S.draft = null; S.tab = 'home';
+        leaveAdd();
         if (sent) flash('ok', amend ? 'Correction enregistrée : l’autre parent doit la valider à nouveau.' : 'Enregistré. L’autre parent doit maintenant le valider.');
       });
     },
@@ -661,7 +672,7 @@ function viewAdd() {
   field(amend ? 'Motif de la correction (visible par l’autre parent)' : 'Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', amend ? '' : (d.note || '')) })),
   hintEl,
   h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : 'Enregistrer'),
-  amend ? h('button', { type: 'button', class: 'btn link', onclick: () => { S.draft = null; S.tab = 'home'; render(); } }, 'Annuler la correction') : null);
+  h('button', { type: 'button', class: 'btn link', onclick: () => { leaveAdd(); render(); } }, amend ? 'Annuler la correction' : 'Retour'));
   queueMicrotask(() => upd(form));
   return form;
 }
@@ -844,7 +855,7 @@ function sheetView() {
   const actions = !live ? null
     : mine
       ? h('div', { class: 'row' },
-        btn('Corriger', () => { S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
+        btn('Corriger', () => { S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
         btn('Annuler l’écriture', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
       : h('div', { class: 'row' },
         btn(it.kind === 'settlement' ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }),
@@ -1002,13 +1013,14 @@ function threadSheet() {
 
 function viewMain() {
   const todo = S.view.items.filter((i) => i.status === 'pending' && !isMine(i)).length;
-  const tabs = [['home', 'Accueil', todo], ['journal', 'Journal'], ['questions', 'Questions', S.tview?.myTurnCount], ['add', 'Ajouter'], ['settings', 'Réglages']];
+  const tabs = [['home', 'Accueil', todo], ['journal', 'Dépenses'], ['questions', 'Questions', S.tview?.myTurnCount], ['settings', 'Réglages']];
+  const current = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
   const body = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings }[S.tab]();
   return h('div', { class: 'shell' },
     h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
     h('main', { class: 'content' }, body),
     h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n]) =>
-      h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => { if (k !== 'add') S.draft = null; S.tab = k; render(); } },
+      h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => { S.draft = null; S.tab = k; render(); } },
         label, n ? h('span', { class: 'badge' }, n) : null))));
 }
 
