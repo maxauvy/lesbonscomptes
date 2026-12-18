@@ -105,6 +105,29 @@ export function buildState(entries, reviews, members) {
   };
 }
 
+/**
+ * Dépenses par catégorie, réparties selon le parent qui a payé.
+ * Compte les dépenses validées et en attente (les contestées et les
+ * remboursements sont exclus). `from` / `to` : bornes AAAA-MM-JJ incluses.
+ * @param items  `buildState(...).items`
+ * @returns {{ rows: [{ category, total, bySlot: {1, 2} }], total, bySlot: {1, 2} }}
+ *          rows triées du plus gros total au plus petit.
+ */
+export function spendByCategory(items, { from = null, to = null } = {}) {
+  const map = new Map();
+  const bySlot = { 1: 0, 2: 0 };
+  for (const it of items) {
+    if (it.kind !== 'expense' || it.status === 'contested') continue;
+    if ((from && it.spent_on < from) || (to && it.spent_on > to)) continue;
+    const slot = it.authorSlot === 2 ? 2 : 1;
+    if (!map.has(it.category)) map.set(it.category, { category: it.category, total: 0, bySlot: { 1: 0, 2: 0 } });
+    const row = map.get(it.category);
+    row.total += it.amount_cents; row.bySlot[slot] += it.amount_cents; bySlot[slot] += it.amount_cents;
+  }
+  const rows = [...map.values()].sort((a, b) => b.total - a.total || a.category.localeCompare(b.category, 'fr'));
+  return { rows, total: bySlot[1] + bySlot[2], bySlot };
+}
+
 /** Traduit un solde net (slot2 doit au slot1) en phrase exploitable. */
 export function describeNet(net, members) {
   const p1 = members.find((m) => m.slot === 1);

@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet, netForUser,
-  otherOwesCents, journalDigest, csvToEntries,
+  otherOwesCents, journalDigest, csvToEntries, spendByCategory,
 } from './ledger.js';
 
 const root = document.getElementById('app');
@@ -78,7 +78,7 @@ const LS = {
 };
 const S = {
   sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
-  view: null, digest: null, tab: 'home', filter: 'todo', sheet: null, flash: null, busy: false,
+  view: null, digest: null, tab: 'home', filter: 'todo', period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
 };
 let channel = null;
@@ -465,6 +465,55 @@ function balanceCard() {
     v.contestedCount ? h('p', { class: 'sub warn' }, `${v.contestedCount} écriture(s) contestée(s), exclue(s) du calcul`) : null);
 }
 
+// -- dépenses par catégorie (barres horizontales empilées par payeur)
+const PERIODS = [['month', 'Ce mois'], ['year', 'Cette année'], ['all', 'Tout']];
+function periodRange(k) {
+  const t = todayLocal();
+  if (k === 'month') return { from: `${t.slice(0, 7)}-01`, to: t };
+  if (k === 'year') return { from: `${t.slice(0, 4)}-01-01`, to: t };
+  return {};
+}
+// Garde ouvertes les catégories dépliées malgré les rafraîchissements.
+const keepOpen = (key) => (ev) => { if (ev.target.open) S.openChart.add(key); else S.openChart.delete(key); };
+function categoryChart() {
+  const data = spendByCategory(S.view.items, periodRange(S.period));
+  const [p1, p2] = [S.members.find((m) => m.slot === 1), S.members.find((m) => m.slot === 2)];
+  const max = Math.max(1, ...data.rows.map((r) => r.total));
+  const pct = (c, of) => Math.round((c / of) * 100);
+  const seg = (slot, cents) => (cents ? h('span', { class: `seg-bar c${slot}`, 'data-w': (cents / max) * 100 }) : null);
+  const rows = data.rows.map((r) => h('li', {},
+    h('details', { class: 'cat', open: S.openChart.has(r.category), ontoggle: keepOpen(r.category) },
+      h('summary', {},
+        h('span', { class: 'cat-head' }, h('span', { class: 'cat-name' }, r.category), h('span', { class: 'amount' }, formatEuros(r.total))),
+        h('span', { class: 'bar', role: 'img', 'aria-label': `${r.category} : ${p1.display_name} ${formatEuros(r.bySlot[1])}, ${p2.display_name} ${formatEuros(r.bySlot[2])}` },
+          seg(1, r.bySlot[1]), seg(2, r.bySlot[2]))),
+      h('p', { class: 'cat-split' },
+        `${p1.display_name} ${formatEuros(r.bySlot[1])} (${pct(r.bySlot[1], r.total)}\u00a0%) · ${p2.display_name} ${formatEuros(r.bySlot[2])} (${pct(r.bySlot[2], r.total)}\u00a0%)`))));
+  const node = h('section', { class: 'panel chart' },
+    h('h2', {}, 'Dépenses par catégorie'),
+    h('div', { class: 'seg small-seg', role: 'tablist' }, PERIODS.map(([k, label]) =>
+      h('button', { type: 'button', class: S.period === k ? 'on' : '', 'aria-pressed': S.period === k, onclick: () => { S.period = k; render(); } }, label))),
+    data.rows.length ? [
+      h('p', { class: 'chart-total' }, h('span', { class: 'amount' }, formatEuros(data.total)),
+        h('span', { class: 'muted' }, ` dépensés, dont ${p1.display_name} ${pct(data.bySlot[1], data.total)}\u00a0% et ${p2.display_name} ${pct(data.bySlot[2], data.total)}\u00a0%`)),
+      h('div', { class: 'legend' },
+        h('span', {}, h('i', { class: 'sw c1' }), p1.display_name),
+        h('span', {}, h('i', { class: 'sw c2' }), p2.display_name)),
+      h('ul', { class: 'cats' }, rows),
+      h('p', { class: 'muted small' }, 'Dépenses validées et en attente, selon qui les a payées (les contestées sont exclues). Touchez une catégorie pour voir la répartition.'),
+      h('details', { class: 'table-view', open: S.openChart.has('#table'), ontoggle: keepOpen('#table') }, h('summary', {}, 'Voir en tableau'),
+        h('table', {},
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Catégorie'), h('th', { scope: 'col' }, p1.display_name), h('th', { scope: 'col' }, p2.display_name), h('th', { scope: 'col' }, 'Total'))),
+          h('tbody', {}, data.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.category),
+            h('td', {}, formatEuros(r.bySlot[1])), h('td', {}, formatEuros(r.bySlot[2])), h('td', {}, formatEuros(r.total))))),
+          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Total'),
+            h('td', {}, formatEuros(data.bySlot[1])), h('td', {}, formatEuros(data.bySlot[2])), h('td', {}, formatEuros(data.total)))))),
+    ] : h('p', { class: 'muted' }, 'Aucune dépense sur cette période.'));
+  // Largeurs posées via CSSOM (la CSP interdit les attributs style="…").
+  node.querySelectorAll('.seg-bar').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
+  return node;
+}
+
 function viewHome() {
   const v = S.view;
   const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
@@ -477,7 +526,8 @@ function viewHome() {
     todo.length ? h('section', {}, h('h2', {}, `À valider par vous (${todo.length})`), h('ul', { class: 'list' }, todo.map(itemRow))) : null,
     mineContested.length ? h('section', {}, h('h2', {}, 'Contestées : à corriger ou annuler'), h('ul', { class: 'list' }, mineContested.map(itemRow))) : null,
     h('section', {}, h('h2', {}, 'Dernières écritures'),
-      v.items.length ? h('ul', { class: 'list' }, v.items.slice(0, 5).map(itemRow)) : h('p', { class: 'muted' }, 'Rien pour l’instant. Chacun enregistre ce que lui-même a payé ; l’autre valide.')));
+      v.items.length ? h('ul', { class: 'list' }, v.items.slice(0, 5).map(itemRow)) : h('p', { class: 'muted' }, 'Rien pour l’instant. Chacun enregistre ce que lui-même a payé ; l’autre valide.')),
+    v.items.some((i) => i.kind === 'expense') ? categoryChart() : null);
 }
 
 function viewJournal() {

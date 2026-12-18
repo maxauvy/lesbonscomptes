@@ -188,3 +188,22 @@ test('jeux de démo : toutes les lignes sont importables', () => {
     assert.ok(r.entries.length >= 15, f);
   }
 });
+
+// ------------------------------------------------------------ dépenses par catégorie
+import { spendByCategory } from '../ledger.js';
+
+test('spendByCategory : par catégorie et par payeur, contestées et virements exclus, période', () => {
+  const items = [
+    { kind: 'expense', category: 'Santé', amount_cents: 3000, authorSlot: 1, status: 'accepted', spent_on: '2026-11-02' },
+    { kind: 'expense', category: 'Santé', amount_cents: 1000, authorSlot: 2, status: 'pending', spent_on: '2026-12-02' },
+    { kind: 'expense', category: 'École', amount_cents: 5000, authorSlot: 2, status: 'accepted', spent_on: '2026-12-05' },
+    { kind: 'expense', category: 'Loisirs', amount_cents: 9999, authorSlot: 1, status: 'contested', spent_on: '2026-12-05' },
+    { kind: 'settlement', amount_cents: 7777, authorSlot: 1, status: 'accepted', spent_on: '2026-12-05' },
+  ];
+  const all = spendByCategory(items);
+  assert.deepEqual(all.rows.map((r) => [r.category, r.total, r.bySlot[1], r.bySlot[2]]), [['École', 5000, 0, 5000], ['Santé', 4000, 3000, 1000]]);
+  assert.deepEqual([all.total, all.bySlot[1], all.bySlot[2]], [9000, 3000, 6000]);
+  const dec = spendByCategory(items, { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(dec.rows.map((r) => [r.category, r.total]), [['École', 5000], ['Santé', 1000]]);
+  assert.equal(spendByCategory([], {}).rows.length, 0);
+});
