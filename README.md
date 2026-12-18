@@ -77,13 +77,28 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 
 ## Importer un CSV
 
-**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note`. Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
+**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note` (et `Écriture` pour les questions, voir plus bas). Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
 
 - Chacun n'importe que **ce que lui-même a payé ou versé** : si une colonne « Payé/versé par » est présente, les lignes de l'autre parent sont ignorées (c'est à lui de les importer). Tout arrive **en attente** de validation par l'autre.
 - Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une ligne identique à une écriture déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien.
 - Rien ne s'efface : une écriture importée par erreur s'annule une par une.
 
-**Données de démonstration** : `demo/demo-parent-1.csv` (à importer par le parent qui a créé le foyer) et `demo/demo-parent-2.csv` (par l'autre), environ 4 mois de frais fictifs. Le journal étant définitif, **ne les importez pas dans votre vrai foyer** : utilisez un projet Supabase séparé pour une démo.
+**Questions, tâches et réponses** : même fichier, avec la colonne `Type` :
+
+| Type | Description | Note | Date | Écriture (colonne facultative) |
+|---|---|---|---|---|
+| `Question` | titre de la question | détails | ignorée | description d'une écriture à laquelle rattacher la question |
+| `Tâche` | ce qu'il faut faire | détails | échéance (facultative) | idem |
+| `Réponse` | titre de la question visée | le message | ignorée | — |
+
+Comme pour les dépenses, chacun n'importe que ce qu'il a écrit lui-même. Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les questions et réponses déjà présentes sont ignorées. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
+
+**Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs, plus des questions, des tâches et leurs réponses. À importer **dans cet ordre** :
+1. le parent qui a créé le foyer importe `demo-parent-1.csv` (ses réponses sont ignorées : les questions de l'autre n'existent pas encore) ;
+2. l'autre parent importe `demo-parent-2.csv` ;
+3. le premier parent **réimporte** `demo-parent-1.csv` : seules ses réponses sont ajoutées, le reste est reconnu comme déjà présent.
+
+Le journal étant définitif, **ne les importez pas dans votre vrai foyer** : utilisez un projet Supabase séparé pour une démo.
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
