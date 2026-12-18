@@ -120,10 +120,12 @@ Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie a
 
 ```bash
 npm install
-npm test            # 36 tests : règles de sécurité SQL (PGlite) + logique de solde
+npm test            # 56 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
+
+**Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et le parcours complet dans Chromium (job « Parcours complet dans un navigateur »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les deux vérifications.
 
 `vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`.
 
