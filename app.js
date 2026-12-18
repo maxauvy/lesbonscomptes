@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet, netForUser,
-  otherOwesCents, journalDigest,
+  otherOwesCents, journalDigest, discussionDigest, buildThreads,
 } from './ledger.js';
 
 const root = document.getElementById('app');
@@ -58,6 +58,14 @@ const ERR = {
   reviews_contest_needs_comment: 'Expliquez brièvement pourquoi vous contestez.',
   entries_expense_ok: 'Vérifiez les champs (montant, description, catégorie, part).',
   entries_one_successor: 'Cette écriture a déjà été corrigée : actualisez.',
+  only_asker_can_change_status: 'Seul le parent qui a posé la question peut changer son statut.',
+  thread_already_closed: 'Cette question est déjà close : actualisez.',
+  thread_not_closed: 'Cette question est déjà ouverte : actualisez.',
+  unknown_thread: 'Question introuvable : actualisez.',
+  bad_entry_link: 'Écriture introuvable dans ce foyer.',
+  thread_posts_reply_needs_body: 'Écrivez un message.',
+  threads_title_check: 'Titre obligatoire (120 caractères maximum).',
+  threads_due_only_tasks: 'Seules les tâches ont une échéance.',
 };
 function errText(e) {
   const m = String(e?.message || e || '');
@@ -80,6 +88,8 @@ const S = {
   sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
   view: null, digest: null, tab: 'home', filter: 'todo', sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
+  // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
+  threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
 };
 let channel = null;
 let pollTimer = null;
@@ -117,7 +127,8 @@ async function route() {
   S.flash = null;
   const cache = LS.get('cache', null);
   if (!navigator.onLine && cache && cache.uid) {            // lancement hors ligne : lecture seule + file d'attente
-    Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews });
+    Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews,
+      threads: cache.threads || [], posts: cache.posts || [] });
     S.me = S.members.find((m) => m.user_id === cache.uid);
     recompute();
     return show('main');
@@ -160,6 +171,7 @@ function teardown() {
   Object.assign(S, {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
     tab: 'home', filter: 'todo', sheet: null, draft: null, flash: null, invites: [], lastSync: null,
+    threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
   });
 }
 
@@ -172,12 +184,25 @@ async function fetchAll(table) {
     if (data.length < 1000) return rows;
   }
 }
+// Tables absentes (migration 002 pas encore exécutée) : le reste de l'app doit continuer à marcher.
+const missingTable = (e) => e?.code === '42P01' || e?.code === 'PGRST205' || /does not exist|could not find the table/i.test(String(e?.message));
+async function fetchThreads() {
+  try {
+    const [threads, posts] = await Promise.all([fetchAll('threads'), fetchAll('thread_posts')]);
+    S.threadsAvailable = true;
+    return { threads, posts };
+  } catch (e) {
+    if (!missingTable(e)) throw e;
+    S.threadsAvailable = false;
+    return { threads: [], posts: [] };
+  }
+}
 async function refreshData() {
   if (S.offline || !S.sb) return;
   try {
-    const [entries, reviews] = await Promise.all([fetchAll('entries'), fetchAll('reviews')]);
-    S.entries = entries; S.reviews = reviews; S.lastSync = new Date();
-    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews });
+    const [entries, reviews, { threads, posts }] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads()]);
+    Object.assign(S, { entries, reviews, threads, posts, lastSync: new Date() });
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts });
     recompute();
     await digestNow();
     if (S.screen === 'main') rerender();
@@ -185,8 +210,14 @@ async function refreshData() {
     if (!isNetworkError(e)) flash('err', errText(e));
   }
 }
-function recompute() { S.view = buildState(S.entries, S.reviews, S.members); }
-async function digestNow() { S.digest = await journalDigest(S.entries, S.reviews); }
+function recompute() {
+  S.view = buildState(S.entries, S.reviews, S.members);
+  S.tview = buildThreads(S.threads, S.posts, S.user.id, S.entries);
+}
+async function digestNow() {
+  S.digest = await journalDigest(S.entries, S.reviews);
+  S.ddigest = await discussionDigest(S.threads, S.posts);
+}
 
 function subscribe() {
   if (channel || !S.members.length) return;
@@ -196,11 +227,14 @@ function subscribe() {
   channel = S.sb.channel(`hh-${hid}`)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'entries', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reviews', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'threads', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'thread_posts', filter: `household_id=eq.${hid}` }, onChange)
     .subscribe();
 }
 
 // ---------------------------------------------------------------- file d'attente d'envoi (hors ligne)
 // Chaque ligne a un identifiant généré ici : renvoyer deux fois est sans effet (23505).
+const QUEUE_TABLES = { entry: 'entries', review: 'reviews', thread: 'threads', post: 'thread_posts' };
 function saveQueue() { LS.set('queue', S.queue); }
 async function flushQueue() {
   if (S.offline || !S.sb || !S.queue.length) return;
@@ -208,7 +242,7 @@ async function flushQueue() {
   let stop = false;
   for (const item of S.queue) {
     if (stop) { rest.push(item); continue; }
-    const table = item.t === 'entry' ? 'entries' : 'reviews';
+    const table = QUEUE_TABLES[item.t];
     const { error } = await S.sb.from(table).insert(item.row);
     if (!error || error.code === '23505') continue;                 // envoyé (ou déjà reçu)
     if (isNetworkError(error)) { rest.push(item); stop = true; continue; }
@@ -423,7 +457,9 @@ function itemTitle(it) {
     : it.description;
 }
 function itemRow(it) {
-  const detail = it.kind === 'settlement' ? (it.description || 'Remboursement') : `${it.category} · payé par ${nameOf(it.author)}`;
+  const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
+  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : `${it.category} · payé par ${nameOf(it.author)}`)
+    + (talks ? ` · ${talks} question${talks > 1 ? 's' : ''} en cours` : '');
   return h('li', { class: `item ${it.status}` },
     h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
       h('div', { class: 'item-main' },
@@ -461,6 +497,8 @@ function viewHome() {
       btn('J’ai remboursé…', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'settlement'; render(); }, 'btn')),
     todo.length ? h('section', {}, h('h2', {}, `À valider par vous (${todo.length})`), h('ul', { class: 'list' }, todo.map(itemRow))) : null,
     mineContested.length ? h('section', {}, h('h2', {}, 'Contestées : à corriger ou annuler'), h('ul', { class: 'list' }, mineContested.map(itemRow))) : null,
+    S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
+      h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Dernières écritures'),
       v.items.length ? h('ul', { class: 'list' }, v.items.slice(0, 5).map(itemRow)) : h('p', { class: 'muted' }, 'Rien pour l’instant. Chacun enregistre ce que lui-même a payé ; l’autre valide.')));
 }
@@ -606,6 +644,9 @@ function viewSettings() {
     h('section', { class: 'panel' }, h('h2', {}, 'Empreinte du journal'),
       h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
       h('p', { class: 'muted' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''}. Si vous et ${o.display_name} voyez la même empreinte au même nombre d’événements, vos journaux sont identiques. Notez-la ensemble de temps en temps (ex. à chaque règlement) : si le passé était modifié, elle changerait.`)),
+    S.threadsAvailable ? h('section', { class: 'panel' }, h('h2', {}, 'Empreinte des discussions'),
+      h('p', { class: 'digest ddigest' }, S.ddigest ? S.ddigest.short : '—'),
+      h('p', { class: 'muted' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, changements de statut). Même principe que l’empreinte du journal, mais séparée : discuter ne change pas l’empreinte du journal.`)) : null,
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
       h('div', { class: 'stack' },
         btn('Exporter en CSV', csv, 'btn'),
@@ -618,11 +659,16 @@ function viewSettings() {
 }
 
 // -- feuilles (détail / validation / annulation)
-function sheetView() {
-  const it = S.view.items.find((x) => x.id === S.sheet.id) || S.view.voided.find((x) => x.id === S.sheet.id);
+function sheetWrap(...kids) {
   const close = () => { S.sheet = null; render(); };
-  const wrap = (...kids) => h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
+  return h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, ...kids, h('button', { type: 'button', class: 'btn link', onclick: close }, 'Fermer')));
+}
+function sheetView() {
+  if (S.sheet.type === 'thread') return threadSheet();
+  if (S.sheet.type === 'new-thread') return newThreadSheet();
+  const it = S.view.items.find((x) => x.id === S.sheet.id) || S.view.voided.find((x) => x.id === S.sheet.id);
+  const wrap = sheetWrap;
   if (!it) { S.sheet = null; return null; }
   const live = S.view.items.includes(it);
 
@@ -694,13 +740,153 @@ function sheetView() {
       h('ul', { class: 'plain' }, it.reviews.map((r) => h('li', {}, `${fmtStamp(r.created_at)} · ${nameOf(r.reviewer)} : ${r.decision === 'accepted' ? 'validé' : 'contesté'}${r.comment ? ` : « ${r.comment} »` : ''}`)))) : null,
     it.history?.length ? h('div', {}, h('h3', {}, 'Historique des versions'),
       h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
-    actions);
+    actions,
+    S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, 'Questions sur cette écriture'),
+      h('ul', { class: 'list' }, S.tview.byEntry.get(it.id).map(threadRow))) : null,
+    S.threadsAvailable ? h('div', {},
+      btn('Poser une question sur cette écriture', () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); }, 'btn'),
+      !mine && live && it.status === 'pending' ? h('p', { class: 'hint' }, 'Pour demander une précision sans contester. L’écriture reste en attente de votre validation.') : null) : null);
+}
+
+// ---------------------------------------------------------------- questions / tâches
+// Règle (imposée par la base) : chacun répond, mais SEUL le parent qui a posé
+// la question peut la marquer comme répondue / faite, la retirer ou la rouvrir.
+const KIND = { question: { one: 'Question', done: 'Répondue', doneVerb: 'Marquer comme répondue' }, task: { one: 'Tâche', done: 'Faite', doneVerb: 'Marquer comme faite' } };
+const draftOf = (key) => S.compose[key] ?? '';
+const keep = (key) => ({ 'data-keep': key, oninput: (e) => { S.compose[key] = e.target.value; } });
+
+function threadChip(t) {
+  if (t.status === 'resolved') return h('span', { class: 'chip ok' }, KIND[t.kind].done);
+  if (t.status === 'withdrawn') return h('span', { class: 'chip' }, 'Retirée');
+  if (t.mine) return t.askerTurn ? h('span', { class: 'chip wait' }, 'Réponse à valider') : h('span', { class: 'chip' }, `En attente de ${other().display_name}`);
+  return t.myTurn ? h('span', { class: 'chip wait' }, t.kind === 'task' ? 'À faire' : 'À vous de répondre') : h('span', { class: 'chip' }, `En attente de ${nameOf(t.author)}`);
+}
+function linkedEntry(t) {
+  return t.entryHead ? (S.view.items.find((x) => x.id === t.entryHead) || S.view.voided.find((x) => x.id === t.entryHead)) : null;
+}
+function threadRow(t) {
+  const e = linkedEntry(t);
+  const sub = [`${KIND[t.kind].one} de ${nameOf(t.author)}`,
+    t.replyCount ? `${t.replyCount} réponse${t.replyCount > 1 ? 's' : ''}` : 'sans réponse',
+    t.due_on && t.status === 'open' ? `pour le ${fmtDay(t.due_on)}` : null,
+    e ? `sur « ${e.kind === 'settlement' ? 'Virement' : e.description} »` : null].filter(Boolean).join(' · ');
+  return h('li', { class: `item thread ${t.status}` },
+    h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
+      h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, t.title), h('span', { class: 'item-sub' }, sub)),
+      h('div', { class: 'item-side' }, threadChip(t), h('span', { class: 'item-sub' }, fmtStamp(t.lastActivity)))));
+}
+
+function viewQuestions() {
+  if (!S.threadsAvailable) {
+    return h('section', { class: 'panel' }, h('h2', {}, 'Questions et tâches'),
+      h('p', {}, 'Cette fonctionnalité n’est pas encore activée sur la base de données.'),
+      h('p', { class: 'muted' }, 'La personne qui administre le projet Supabase doit exécuter une fois le fichier supabase/migrations/002_questions.sql (voir le README).'));
+  }
+  const tv = S.tview;
+  const f = S.qfilter;
+  const list = tv.list.filter((t) => (f === 'open' ? t.status === 'open' : t.status !== 'open'));
+  return h('div', { class: 'stack' },
+    btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); }),
+    h('div', { class: 'seg', role: 'tablist' },
+      [['open', `En cours (${tv.openCount})`], ['closed', 'Closes']].map(([k, label]) =>
+        h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': f === k, onclick: () => { S.qfilter = k; render(); } }, label))),
+    list.length ? h('ul', { class: 'list' }, list.map(threadRow))
+      : h('p', { class: 'muted' }, f === 'open'
+        ? 'Aucune question en cours. Exemple : « As-tu pris rendez-vous chez le médecin ? ». Seule la personne qui pose la question pourra la marquer comme répondue.'
+        : 'Aucune question close.'));
+}
+
+function newThreadSheet() {
+  const entry = S.sheet.entryId ? (S.view.items.find((x) => x.id === S.sheet.entryId) || S.view.voided.find((x) => x.id === S.sheet.entryId)) : null;
+  const kind = draftOf('new:kind') || 'question';
+  const o = other();
+  return sheetWrap(h('h2', {}, entry ? 'Question sur une écriture' : 'Nouvelle question ou tâche'),
+    entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
+    h('div', { class: 'seg' }, [['question', 'Question'], ['task', 'Tâche']].map(([k, l]) =>
+      h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': kind === k, onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const row = {
+          id: uuid(), household_id: S.members[0].household_id, kind,
+          title: String(fd.get('t_title')).trim(),
+          body: String(fd.get('t_body') || '').trim() || null,
+          due_on: kind === 'task' ? (String(fd.get('t_due') || '') || null) : null,
+          entry_id: entry ? entry.id : null,
+        };
+        if (!row.title) return flash('err', ERR.threads_title_check);
+        busy(async () => {
+          const sent = await submitRow('thread', row);
+          for (const k of ['new:kind', 'new:title', 'new:body', 'new:due']) delete S.compose[k];
+          S.sheet = sent ? { type: 'thread', id: row.id } : null;
+          if (sent) flash('ok', `${KIND[kind].one} envoyée à ${o.display_name}.`);
+        });
+      },
+    },
+    field(kind === 'task' ? 'Que faut-il faire ?' : 'Votre question',
+      h('input', { name: 't_title', required: true, maxlength: 120, autocomplete: 'off', value: draftOf('new:title'), ...keep('new:title'),
+        placeholder: kind === 'task' ? 'ex. Prendre rendez-vous chez le dentiste' : (entry ? 'ex. C’est pour quel enfant ?' : 'ex. As-tu pris rendez-vous chez le médecin ?') })),
+    field('Détails (facultatif)', h('textarea', { name: 't_body', rows: 3, maxlength: 2000, value: draftOf('new:body'), ...keep('new:body') })),
+    kind === 'task' ? field('Pour le (facultatif)', h('input', { name: 't_due', type: 'date', min: todayLocal(), value: draftOf('new:due'), ...keep('new:due') })) : null,
+    h('p', { class: 'hint' }, `${o.display_name} pourra répondre. Vous seul(e) pourrez ensuite la marquer comme ${kind === 'task' ? 'faite' : 'répondue'}, si la réponse vous convient.`),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Envoyer')));
+}
+
+function threadSheet() {
+  const t = S.tview.list.find((x) => x.id === S.sheet.id);
+  if (!t) { S.sheet = null; return null; }
+  const K = KIND[t.kind];
+  const key = `reply:${t.id}`;
+  const e = linkedEntry(t);
+  const statusLine = (p) => {
+    const who = nameOf(p.author);
+    const what = { resolved: t.kind === 'task' ? 'a marqué la tâche comme faite' : 'a marqué la question comme répondue',
+      withdrawn: `a retiré la ${t.kind === 'task' ? 'tâche' : 'question'}`, reopened: `a rouvert la ${t.kind === 'task' ? 'tâche' : 'question'}` }[p.kind];
+    return h('li', { class: `event ${p.kind}` }, h('span', {}, `${who} ${what} · ${fmtStamp(p.created_at)}`),
+      p.body ? h('span', { class: 'event-body' }, `« ${p.body} »`) : null);
+  };
+  const send = (kind) => {
+    const body = draftOf(key).trim() || null;
+    if (kind === 'reply' && !body) return flash('err', ERR.thread_posts_reply_needs_body);
+    busy(async () => {
+      const ok = await submitRow('post', { id: uuid(), thread_id: t.id, household_id: t.household_id, kind, body });
+      delete S.compose[key];
+      S.sheet = { type: 'thread', id: t.id, toBottom: true };   // revient en bas du fil
+      if (ok && kind !== 'reply') flash('ok', { resolved: `${K.one} marquée comme ${K.done.toLowerCase()}.`, withdrawn: `${K.one} retirée.`, reopened: `${K.one} rouverte.` }[kind]);
+    });
+  };
+  const askerActions = !t.mine ? null : t.status === 'open'
+    ? h('div', { class: 'stack' },
+      h('div', { class: 'row' },
+        btn(K.doneVerb, () => send('resolved'), t.askerTurn ? 'primary' : 'btn'),
+        btn(`Retirer la ${t.kind === 'task' ? 'tâche' : 'question'}`, () => send('withdrawn'), 'btn')),
+      h('p', { class: 'hint' }, 'Si un message est saisi ci-dessus, il accompagnera ce changement de statut.'))
+    : btn(`Rouvrir la ${t.kind === 'task' ? 'tâche' : 'question'}`, () => send('reopened'), 'btn');
+  return sheetWrap(
+    h('h2', {}, t.title),
+    h('div', { class: 'row-inline' }, h('span', { class: 'chip' }, K.one), threadChip(t)),
+    h('p', { class: 'muted small' }, `${K.one} de ${nameOf(t.author)} · ${fmtStamp(t.created_at)}${t.due_on ? ` · pour le ${fmtDay(t.due_on)}` : ''}`),
+    e ? h('button', { type: 'button', class: 'btn', onclick: () => { S.sheet = { type: 'detail', id: e.id }; render(); } },
+      `Écriture : ${itemTitle(e)} · ${formatEuros(e.amount_cents)}`) : null,
+    t.body ? h('p', { class: 'thread-body' }, t.body) : null,
+    t.posts.length ? h('ul', { class: 'chat' }, t.posts.map((p) => (p.kind === 'reply'
+      ? h('li', { class: `msg ${p.author === S.user.id ? 'mine' : 'theirs'}` },
+        h('span', { class: 'bubble' }, p.body),
+        h('span', { class: 'msg-meta' }, `${nameOf(p.author)} · ${fmtStamp(p.created_at)}`))
+      : statusLine(p)))) : h('p', { class: 'muted' }, t.mine ? `En attente de la réponse de ${other().display_name}.` : 'Pas encore de réponse.'),
+    h('form', { class: 'stack', onsubmit: (ev) => { ev.preventDefault(); send('reply'); } },
+      field(t.mine ? 'Votre message' : 'Votre réponse', h('textarea', { name: 'reply', rows: 3, maxlength: 2000, value: draftOf(key), ...keep(key) })),
+      h('button', { class: 'btn primary', disabled: S.busy }, 'Envoyer')),
+    askerActions,
+    !t.mine && t.status === 'open' ? h('p', { class: 'hint' }, `Seul(e) ${nameOf(t.author)} peut marquer cette ${t.kind === 'task' ? 'tâche comme faite' : 'question comme répondue'}.`) : null);
 }
 
 function viewMain() {
   const todo = S.view.items.filter((i) => i.status === 'pending' && !isMine(i)).length;
-  const tabs = [['home', 'Accueil', todo], ['journal', 'Journal'], ['add', 'Ajouter'], ['settings', 'Réglages']];
-  const body = { home: viewHome, journal: viewJournal, add: viewAdd, settings: viewSettings }[S.tab]();
+  const tabs = [['home', 'Accueil', todo], ['journal', 'Journal'], ['questions', 'Questions', S.tview?.myTurnCount], ['add', 'Ajouter'], ['settings', 'Réglages']];
+  const body = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings }[S.tab]();
   return h('div', { class: 'shell' },
     h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name)),
     h('main', { class: 'content' }, body),
@@ -724,8 +910,31 @@ const SCREENS = {
 };
 function render() {
   const y = window.scrollY;
+  // Une réponse de l'autre parent peut arriver pendant qu'on écrit : le texte est
+  // conservé dans S.compose (champs data-keep), on restaure ici focus et défilement.
+  const a = document.activeElement;
+  const focusKey = a && root.contains(a) ? a.getAttribute('data-keep') : null;
+  const sel = focusKey ? [a.selectionStart, a.selectionEnd] : null;
+  const oldSheet = root.querySelector('.sheet');
+  const sheetKey = oldSheet?.dataset.key;
+  const sheetTop = oldSheet?.scrollTop ?? 0;
   root.replaceChildren(banner(), (SCREENS[S.screen] || SCREENS.boot)());
-  if (S.screen === 'main' && S.sheet) root.append(sheetView() ?? '');
+  if (S.screen === 'main' && S.sheet) {
+    const node = sheetView();
+    if (node) {
+      root.append(node);
+      const sheet = node.querySelector('.sheet');
+      const key = `${S.sheet.type}:${S.sheet.id ?? S.sheet.entryId ?? ''}`;
+      sheet.dataset.key = key;
+      if (key === sheetKey && !S.sheet.toBottom) sheet.scrollTop = sheetTop;
+      else if (S.sheet.type === 'thread') sheet.scrollTop = sheet.scrollHeight;   // fil : derniers messages
+      delete S.sheet.toBottom;
+    }
+  }
+  if (focusKey) {
+    const n = [...root.querySelectorAll('[data-keep]')].find((x) => x.getAttribute('data-keep') === focusKey);
+    if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(...sel); } catch { /* type sans sélection */ } }
+  }
   window.scrollTo(0, y);
 }
 // Évite d'effacer un formulaire en cours de saisie quand des données arrivent.

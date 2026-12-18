@@ -1,7 +1,11 @@
 // Faux client Supabase (en mémoire + localStorage) pour piloter l'UI réelle.
 (() => {
   const KEY = 'fake_db';
-  const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
+  const load = () => {
+    const db = JSON.parse(localStorage.getItem(KEY) || 'null') || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
+    db.threads ||= []; db.thread_posts ||= [];
+    return db;
+  };
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
   const uid = () => crypto.randomUUID();
   const err = (message, code) => ({ data: null, error: { message, code } });
@@ -58,6 +62,26 @@
             if (row.supersedes && db.entries.find((e) => e.id === row.supersedes)?.author !== db.session.uid) return err('only_author_can_amend', '42501');
             Object.assign(row, { author: db.session.uid, created_at: nowIso(db) });
             db.entries.push(row);
+          } else if (name === 'threads') {
+            if (!hh || row.household_id !== hh) return err('new row violates row-level security policy', '42501');
+            if (db.threads.some((t) => t.id === row.id)) return err('duplicate', '23505');
+            if (!String(row.title || '').trim()) return err('threads_title_check', '23514');
+            Object.assign(row, { author: db.session.uid, created_at: nowIso(db) });
+            db.threads.push(row);
+          } else if (name === 'thread_posts') {
+            const t = db.threads.find((x) => x.id === row.thread_id);
+            if (!t || t.household_id !== hh) return err('not_a_member', '42501');
+            if (db.thread_posts.some((x) => x.id === row.id)) return err('duplicate', '23505');
+            if (row.kind === 'reply' && !String(row.body || '').trim()) return err('thread_posts_reply_needs_body', '23514');
+            if (row.kind !== 'reply') {
+              if (t.author !== db.session.uid) return err('only_asker_can_change_status', '42501');
+              const last = db.thread_posts.filter((x) => x.thread_id === t.id && x.kind !== 'reply').at(-1);
+              const open = !last || last.kind === 'reopened';
+              if (row.kind === 'reopened' && open) return err('thread_not_closed', '22023');
+              if (row.kind !== 'reopened' && !open) return err('thread_already_closed', '22023');
+            }
+            Object.assign(row, { author: db.session.uid, household_id: t.household_id, created_at: nowIso(db) });
+            db.thread_posts.push(row);
           } else {
             const e = db.entries.find((x) => x.id === row.entry_id);
             if (!e || e.household_id !== hh) return err('not_a_member', '42501');
@@ -67,7 +91,7 @@
           }
           save(db); return ok(null);
         }
-        const src = { members: db.members, entries: db.entries, reviews: db.reviews, invitations: db.invitations }[name].filter((r) => r.household_id === hh);
+        const src = { members: db.members, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
         const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
         return q.single ? ok(rows[0] || null) : ok(rows);
       };

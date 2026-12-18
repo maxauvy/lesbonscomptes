@@ -9,7 +9,8 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 - L'**autre parent valide ou conteste**. Seules les écritures validées entrent dans le « solde confirmé » ; les écritures en attente sont montrées à part ; les contestées sont exclues.
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
-- Export CSV, et une **empreinte du journal** à comparer de temps en temps entre les deux parents (voir plus bas).
+- **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**. Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
+- Export CSV, et deux **empreintes** (journal, discussions) à comparer de temps en temps entre les deux parents (voir plus bas).
 
 ## Avant de commencer : qui contrôle quoi ?
 
@@ -71,9 +72,12 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 
 **Puis, une fois les deux dans le foyer** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
 
+## Mettre à jour une installation existante
+Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
+
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
-Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (24 scénarios d'attaque sur un vrai Postgres, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
+Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (34 scénarios d'attaque sur un vrai Postgres, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
 
 | Tentative d'un parent contre l'autre | Résultat |
 |---|---|
@@ -83,13 +87,16 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Modifier, supprimer ou réécrire le passé | **Impossible** par l'API ; les triggers bloquent même un `UPDATE`/`DELETE` lancé depuis le tableau de bord |
 | Falsifier la date de saisie | **Ignoré** : horodatage serveur |
 | Rejoindre le foyer avec une autre adresse, ou une 3ᵉ personne | **Refusé** : invitation liée à l'e-mail vérifié, foyer fermé à 2, usage unique, expire en 7 jours |
+| Marquer comme répondue / faite (ou retirer, rouvrir) une question posée par l'autre | **Refusé** : seul le parent qui a posé la question change son statut |
+| Répondre « au nom de » l'autre, ou réécrire / supprimer un message déjà envoyé | **Refusé** : auteur = identité authentifiée ; discussions en ajout seul, comme le journal |
+| Rattacher une question à une écriture d'un autre foyer | **Refusé** |
 | Lire les données d'un autre foyer / sans compte | **Refusé** (RLS ; rôle anonyme sans aucun droit) |
 | Se connecter avec seulement l'accès à la boîte mail de l'autre | **Refusé** : sans le second facteur (téléphone de l'autre), aucune donnée n'est lisible |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
 ## Limites à connaître honnêtement
 
-1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, l'**empreinte du journal** (Réglages) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
+1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, l'**empreinte du journal** (Réglages) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Une seconde **empreinte des discussions** fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas l'empreinte du journal. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
 2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Exportez le **CSV** chaque mois et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
@@ -97,7 +104,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 6. **Données personnelles** : le foyer contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1).
 
 ## Idées pour la suite
-Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie avec accord des deux, notifications, plusieurs enfants/étiquettes, dissolution du foyer.
+Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie avec accord des deux, notifications (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, dissolution du foyer.
 
 ## Développement
 

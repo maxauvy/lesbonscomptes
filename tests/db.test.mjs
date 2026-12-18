@@ -302,3 +302,129 @@ test('règlement : un remboursement est une écriture comme les autres (à valid
   await rejects(as(A, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [id])), /cannot_review_own_entry/);
   await as(B, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [id]));
 });
+
+// ---------------------------------------------------------------- Questions / tâches
+async function addThread(h, o = {}) {
+  const r = await q(
+    `insert into public.threads (household_id, kind, title, body, due_on, entry_id)
+     values ($1,$2,$3,$4,$5,$6) returning id`,
+    [h, o.kind ?? 'question', o.title ?? 'As-tu pris rdv chez le médecin ?', o.body ?? null, o.due ?? null, o.entry ?? null]);
+  return r.rows[0].id;
+}
+const post = (thread, kind, body = null) => q(
+  `insert into public.thread_posts (thread_id, kind, body) values ($1,$2,$3) returning id, household_id, author`, [thread, kind, body]);
+
+test('questions : l’auteur est toujours l’identité connectée (fil et messages)', async () => {
+  await rejects(as(A, () => q(`insert into public.threads (household_id, author, kind, title) values ($1,$2,'question','x')`, [H, B])), /author_mismatch/);
+  const t = await as(A, () => addThread(H));
+  await rejects(as(A, () => q(`insert into public.thread_posts (thread_id, author, kind, body) values ($1,$2,'reply','faux')`, [t, B])), /author_mismatch/);
+  const r = await as(B, () => post(t, 'reply', 'Oui, mardi 17h'));
+  assert.equal(r.rows[0].author, B);
+  assert.equal(r.rows[0].household_id, H);
+});
+
+test('questions : seul le parent qui a posé la question peut la clore, la retirer ou la rouvrir', async () => {
+  const t = await as(A, () => addThread(H, { kind: 'task', title: 'Acheter les fournitures', due: '2026-12-20' }));
+  await as(B, () => post(t, 'reply', 'C’est fait'));
+  await rejects(as(B, () => post(t, 'resolved')), /only_asker_can_change_status/);
+  await rejects(as(B, () => post(t, 'withdrawn')), /only_asker_can_change_status/);
+  await as(A, () => post(t, 'resolved', 'Merci !'));
+  await rejects(as(B, () => post(t, 'reopened')), /only_asker_can_change_status/);
+  await as(A, () => post(t, 'reopened', 'Il manque le compas'));
+  // Et dans l'autre sens : B pose, A ne peut pas clore
+  const t2 = await as(B, () => addThread(H, { title: 'Qui garde le 24 ?' }));
+  await as(A, () => post(t2, 'reply', 'Moi'));
+  await rejects(as(A, () => post(t2, 'resolved')), /only_asker_can_change_status/);
+  await as(B, () => post(t2, 'resolved'));
+});
+
+test('questions : transitions de statut cohérentes (pas de double clôture / réouverture)', async () => {
+  const t = await as(A, () => addThread(H, { title: 'Transitions' }));
+  await rejects(as(A, () => post(t, 'reopened')), /thread_not_closed/);
+  await as(A, () => post(t, 'withdrawn'));
+  await rejects(as(A, () => post(t, 'resolved')), /thread_already_closed/);
+  await rejects(as(A, () => post(t, 'withdrawn')), /thread_already_closed/);
+  await as(A, () => post(t, 'reopened'));
+  await rejects(as(A, () => post(t, 'reopened')), /thread_not_closed/);
+  await as(A, () => post(t, 'resolved'));
+  // On peut encore répondre sur un fil clos (ex. « de rien »)
+  await as(B, () => post(t, 'reply', 'De rien'));
+});
+
+test('questions : le foyer d’un message est dérivé du fil (pas du client)', async () => {
+  const t = await as(A, () => addThread(H, { title: 'Foyer dérivé' }));
+  const r = await as(B, () => q(`insert into public.thread_posts (thread_id, household_id, kind, body) values ($1,$2,'reply','x') returning household_id`, [t, H2]));
+  assert.equal(r.rows[0].household_id, H);
+});
+
+test('questions : contraintes (titre, réponse vide, échéance réservée aux tâches)', async () => {
+  await rejects(as(A, () => addThread(H, { title: '   ' })), /threads_title_check|check constraint/);
+  await rejects(as(A, () => addThread(H, { title: 'x'.repeat(121) })), /threads_title_check|check constraint/);
+  await rejects(as(A, () => addThread(H, { kind: 'question', due: '2026-12-31' })), /threads_due_only_tasks/);
+  const t = await as(A, () => addThread(H));
+  await rejects(as(B, () => post(t, 'reply', '  ')), /thread_posts_reply_needs_body/);
+  await rejects(as(B, () => post(t, 'reply', 'x'.repeat(2001))), /thread_posts_body_check|check constraint/);
+});
+
+test('questions : rattachement à une écriture du même foyer uniquement', async () => {
+  const mine = await as(A, () => addExpense(H, { desc: 'Lunettes' }));
+  const t = await as(B, () => addThread(H, { title: 'Remboursement mutuelle ?', entry: mine }));
+  assert.ok(t);
+  const foreign = await as(D, () => addExpense(H2, { desc: 'Ailleurs' }));
+  await rejects(as(A, () => addThread(H, { entry: foreign })), /bad_entry_link/);
+});
+
+test('questions : immuabilité (UPDATE / DELETE / TRUNCATE refusés, même superutilisateur)', async () => {
+  const t = await as(A, () => addThread(H, { title: 'Immuable' }));
+  const pid = (await as(B, () => post(t, 'reply', 'réponse'))).rows[0].id;
+  await rejects(as(B, () => q(`update public.thread_posts set body = 'réécrit' where id = $1`, [pid])), /permission denied/);
+  await rejects(as(A, () => q(`update public.threads set title = 'autre' where id = $1`, [t])), /permission denied/);
+  await rejects(as(A, () => q(`delete from public.thread_posts where id = $1`, [pid])), /permission denied/);
+  await rejects(q(`update public.thread_posts set body = 'réécrit' where id = $1`, [pid]), /ledger_is_append_only/);
+  await rejects(q(`delete from public.threads where id = $1`, [t]), /ledger_is_append_only/);
+  await rejects(q(`truncate public.thread_posts`), /ledger_is_append_only/);
+});
+
+test('questions : isolation (autre foyer, inconnu, anonyme, sans second facteur)', async () => {
+  const t = await as(A, () => addThread(H, { title: 'Privé', body: 'secret' }));
+  await as(B, () => post(t, 'reply', 'secret aussi'));
+  for (const who of [E, C]) {
+    assert.equal((await as(who, () => q(`select * from public.threads`))).rows.filter((r) => r.household_id === H).length, 0);
+    assert.equal((await as(who, () => q(`select * from public.thread_posts where household_id = $1`, [H]))).rows.length, 0);
+    await rejects(as(who, () => post(t, 'reply', 'intrusion')), /not_a_member|row-level security/);
+    await rejects(as(who, () => addThread(H)), /not_a_member|row-level security/);
+  }
+  assert.equal((await as(A, () => q(`select * from public.threads`), { aal: 'aal1' })).rows.length, 0);
+  await rejects(as(A, () => addThread(H), { aal: 'aal1' }), /row-level security/);
+  await rejects(as(B, () => post(t, 'reply', 'x'), { aal: 'aal1' }), /row-level security/);
+  await q(`set role anon`);
+  try {
+    await rejects(q(`select * from public.threads`), /permission denied/);
+    await rejects(q(`select * from public.thread_posts`), /permission denied/);
+  } finally { await q(`reset role`); }
+});
+
+test('questions : foyer incomplet : pas de question avant l’arrivée du second parent', async () => {
+  const S2 = '00000000-0000-4000-8000-0000000000a2';
+  EMAIL[S2] = 's2@ex.fr';
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'s2@ex.fr',now())`, [S2]);
+  const h = (await as(S2, () => q(`select public.create_household('Seul2','S','y@ex.fr') as id`))).rows[0].id;
+  await rejects(as(S2, () => addThread(h)), /household_incomplete/);
+});
+
+test('migration 002 : identique à la section 9 de schema.sql et applicable sur une base existante', async () => {
+  const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+  const mig = readFileSync(new URL('../supabase/migrations/002_questions.sql', import.meta.url), 'utf8');
+  const section = (s) => s.slice(s.indexOf('-- >>> questions'), s.indexOf('-- <<< questions'));
+  assert.ok(section(schema).length > 100);
+  assert.equal(section(mig), section(schema));
+  // Base "ancienne" (schéma sans la section) avec des données, puis migration.
+  const old = new PGlite();
+  await old.exec(MOCK);
+  await old.exec(schema.replace(section(schema), ''));
+  await old.exec(`insert into auth.users (id, email, email_confirmed_at) values ('${A}','a@ex.fr',now())`);
+  await old.exec(mig);
+  const r = await old.query(`select count(*)::int as n from pg_trigger where tgname in ('threads_guard_ins','thread_posts_guard_ins')`);
+  assert.equal(r.rows[0].n, 2);
+  await old.close();
+});

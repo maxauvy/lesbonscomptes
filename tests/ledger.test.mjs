@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest } from '../ledger.js';
+import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest, discussionDigest, buildThreads, currentEntryId } from '../ledger.js';
 
 const A = 'user-a', B = 'user-b';
 const members = [
@@ -128,5 +128,69 @@ test('empreinte : déterministe, indépendante de l’ordre, sensible à toute a
   const retro = reviews.map((r) => ({ ...r, decision: 'contested' }));
   assert.notEqual((await journalDigest(entries, retro)).hex, d1.hex);
   assert.notEqual((await journalDigest(entries.slice(1), reviews)).hex, d1.hex);
+  assert.equal((await journalDigest([], [])).short, '—');
+});
+
+// ---------------------------------------------------------------- Questions / tâches
+const thr = (id, author, over = {}) => ({ id, household_id: 'h', author, kind: 'question', title: id, body: null, due_on: null, entry_id: null, created_at: ts(), ...over });
+const pst = (id, thread_id, author, kind = 'reply', body = 'x') => ({ id, thread_id, author, kind, body, created_at: ts() });
+
+test('questions : tour de parole et statut, selon le point de vue', () => {
+  const t = thr('t1', A);
+  let s = buildThreads([t], [], A);
+  assert.equal(s.list[0].status, 'open');
+  assert.equal(s.list[0].myTurn, false);                 // Alice attend la réponse
+  assert.equal(buildThreads([t], [], B).list[0].myTurn, true);   // Bob doit répondre
+  assert.equal(buildThreads([t], [], B).myTurnCount, 1);
+
+  const posts = [pst('p1', 't1', B, 'reply', 'Oui, mardi')];
+  s = buildThreads([t], posts, A);
+  assert.equal(s.list[0].askerTurn, true);
+  assert.equal(s.list[0].myTurn, true);                  // Alice doit valider la réponse
+  assert.equal(buildThreads([t], posts, B).list[0].myTurn, false);
+
+  posts.push(pst('p2', 't1', A, 'reply', 'Quelle heure ?'));
+  assert.equal(buildThreads([t], posts, B).list[0].myTurn, true);  // relance : à Bob
+
+  posts.push(pst('p3', 't1', B, 'reply', '17h'), pst('p4', 't1', A, 'resolved', null));
+  s = buildThreads([t], posts, A);
+  assert.equal(s.list[0].status, 'resolved');
+  assert.equal(s.list[0].closedBy.id, 'p4');
+  assert.equal(s.myTurnCount, 0);
+  assert.equal(s.list[0].replyCount, 3);
+
+  posts.push(pst('p5', 't1', A, 'reopened', 'En fait non'));
+  s = buildThreads([t], posts, B);
+  assert.equal(s.list[0].status, 'open');
+  assert.equal(s.list[0].myTurn, true);                  // réouverture = à Bob de répondre
+});
+
+test('questions : retirée, puis tri (ouvertes d’abord, activité récente en tête)', () => {
+  const t1 = thr('a', A), t2 = thr('b', B), t3 = thr('c', A);
+  const posts = [pst('x1', 'a', A, 'withdrawn', null), pst('x2', 'b', A, 'reply', 'ok')];
+  const s = buildThreads([t1, t2, t3], posts, A);
+  assert.deepEqual(s.list.map((t) => [t.id, t.status]), [['b', 'open'], ['c', 'open'], ['a', 'withdrawn']]);
+  assert.equal(s.openCount, 2);
+});
+
+test('questions : rattachement à une écriture qui suit ses corrections', () => {
+  const v1 = exp('v1', A, 1000);
+  const v2 = exp('v2', A, 1200, 50, { supersedes: 'v1' });
+  const v3 = { id: 'v3', author: A, kind: 'void', supersedes: 'v2', created_at: ts() };
+  assert.equal(currentEntryId('v1', [v1, v2]), 'v2');
+  assert.equal(currentEntryId('v1', [v1, v2, v3]), 'v2');  // annulée : reste sur la dernière version
+  const s = buildThreads([thr('t', B, { entry_id: 'v1' })], [], A, [v1, v2]);
+  assert.equal(s.byEntry.get('v2').length, 1);
+});
+
+test('empreinte des discussions : séparée, déterministe, sensible à toute altération', async () => {
+  const t = thr('t9', A);
+  const posts = [pst('q1', 't9', B, 'reply', 'oui'), pst('q2', 't9', A, 'resolved', null)];
+  const d1 = await discussionDigest([t], posts);
+  assert.equal(d1.count, 3);
+  assert.equal((await discussionDigest([t], [...posts].reverse())).hex, d1.hex);
+  assert.notEqual((await discussionDigest([t], [{ ...posts[0], body: 'non' }, posts[1]])).hex, d1.hex);
+  assert.notEqual((await discussionDigest([t], posts.slice(0, 1))).hex, d1.hex);
+  // L'empreinte du journal ne dépend pas des discussions
   assert.equal((await journalDigest([], [])).short, '—');
 });
