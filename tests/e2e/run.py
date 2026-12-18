@@ -122,6 +122,54 @@ with sync_playwright() as p:
     assert "\"'=HYPERLINK" in csv, csv   # formule neutralisée
     assert csv.count(chr(10)) >= 3
     print('CSV OK, XSS inerte')
+    # --- Questions / tâches : Bob pose une question
+    norm = lambda x: x.replace('\u202f', ' ').replace('\xa0', ' ')
+    def relogin(email):
+        page.click('nav button:has-text("Réglages")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+        login(email); page.wait_for_selector('text=Second facteur'); page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
+        page.wait_for_selector('nav.tabbar')
+    page.click('nav button:has-text("Questions")'); page.wait_for_selector('text=Aucune question en cours'); shot('21-questions-empty')
+    page.click('button:has-text("Poser une question")'); page.wait_for_selector('.sheet input[name=t_title]')
+    page.fill('input[name=t_title]', 'As-tu pris rdv chez le médecin ?'); page.fill('textarea[name=t_body]', 'Pour le vaccin de Léa'); shot('22-new-question')
+    page.click('.sheet button:has-text("Envoyer")'); page.wait_for_selector('.sheet .thread-body')
+    s = page.inner_text('.sheet'); assert 'En attente de la réponse de Alice' in s and 'Marquer comme répondue' in s, s
+    page.click('.sheet button:has-text("Fermer")'); assert 'En attente de Alice' in txt()
+
+    # --- Alice : badge, répond, ne peut pas clore ; pose une question sur une dépense de Bob
+    relogin('a@ex.fr')
+    assert 'Questions et tâches : à vous (1)' in txt(), txt()
+    assert page.locator('nav button:has-text("Questions") .badge').inner_text() == '1'
+    page.click('nav button:has-text("Questions")'); page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet textarea[name=reply]')
+    s = page.inner_text('.sheet'); assert 'Seul(e) Bob peut marquer' in s and 'Marquer comme' not in s and 'Retirer' not in s, s
+    # Un rafraîchissement pendant la saisie ne perd ni le texte ni le focus
+    page.fill('textarea[name=reply]', 'Oui, mardi 17h'); page.focus('textarea[name=reply]')
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); page.wait_for_timeout(400)
+    assert page.input_value('textarea[name=reply]') == 'Oui, mardi 17h'
+    assert page.evaluate("document.activeElement && document.activeElement.name") == 'reply'
+    page.click('.sheet form button:has-text("Envoyer")'); page.wait_for_selector('.msg.mine .bubble:has-text("mardi 17h")'); shot('23-thread-reply')
+    assert page.input_value('textarea[name=reply]') == ''
+    page.click('.sheet button:has-text("Fermer")'); assert 'En attente de Bob' in txt()
+    page.click('nav button:has-text("Journal")'); page.click('button:has-text("Tout")'); page.locator('.item-btn', has_text='Pharmacie').click()
+    page.click('.sheet button:has-text("Poser une question sur cette écriture")'); page.wait_for_selector('.sheet .callout:has-text("Pharmacie")')
+    page.fill('input[name=t_title]', 'Remboursée par la mutuelle ?'); page.click('.sheet button:has-text("Envoyer")')
+    page.wait_for_selector('.sheet button:has-text("Écriture : Pharmacie")'); shot('24-thread-on-entry')
+    page.click('.sheet button:has-text("Écriture : Pharmacie")'); page.wait_for_selector('text=Questions sur cette écriture')
+    page.click('.sheet button:has-text("Fermer")'); assert '1 question en cours' in txt(), txt()
+
+    # --- Bob : valide la réponse (lui seul), répond à Alice
+    relogin('b@ex.fr')
+    assert 'Questions et tâches : à vous (2)' in txt(), txt()
+    page.click('nav button:has-text("Questions")'); shot('25-questions-bob')
+    page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet .chip:has-text("Réponse à valider")')
+    page.click('.sheet button:has-text("Marquer comme répondue")'); page.wait_for_selector('.banner.ok')
+    page.wait_for_selector('.sheet .event.resolved'); assert 'Rouvrir la question' in page.inner_text('.sheet'); shot('26-resolved')
+    page.click('.sheet button:has-text("Fermer")')
+    page.click('.item-btn:has-text("mutuelle")'); page.fill('textarea[name=reply]', 'Oui, 60 % remboursés'); page.click('.sheet form button:has-text("Envoyer")')
+    page.wait_for_selector('.msg.mine'); s = page.inner_text('.sheet'); assert 'Marquer comme' not in s
+    page.click('.sheet button:has-text("Fermer")'); page.click('.seg button:has-text("Closes")'); assert 'Répondue' in txt()
+    page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
+    print('Questions OK')
+
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Ajouter")'); page.wait_for_selector('.banner.warn'); shot('20-offline')
