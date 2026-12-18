@@ -130,3 +130,61 @@ test('empreinte : déterministe, indépendante de l’ordre, sensible à toute a
   assert.notEqual((await journalDigest(entries.slice(1), reviews)).hex, d1.hex);
   assert.equal((await journalDigest([], [])).short, '—');
 });
+
+// ------------------------------------------------------------ import CSV
+import { parseCsv, csvToEntries } from '../ledger.js';
+import { readFileSync } from 'node:fs';
+
+const OPTS = { myName: 'Alice', otherName: 'Bob', today: '2026-12-18' };
+
+test('parseCsv : séparateurs, guillemets, BOM, sauts de ligne', () => {
+  assert.deepEqual(parseCsv('﻿a;b\r\n"x;y";"il dit ""oui"""\n'), [['a', 'b'], ['x;y', 'il dit "oui"']]);
+  assert.deepEqual(parseCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+  assert.deepEqual(parseCsv('a\tb\n"multi\nligne"\t2\n\n'), [['a', 'b'], ['multi\nligne', '2']]);
+});
+
+test('import : relit le fichier produit par l’export', () => {
+  const csv = '﻿"Date";"Type";"Payé/versé par";"Description";"Catégorie";"Montant (€)";"Part de l’auteur (%)";"Dû par l’autre (€)";"Statut";"Note"\r\n'
+    + '"2026-11-30";"Dépense";"Alice";"Cantine";"École";"72,80";"50";"36,40";"Validé";""\r\n'
+    + '"2026-12-01";"Remboursement";"Alice";"";"";"100,00";"";"100,00";"En attente";"\'-solde"\r\n'
+    + '"2026-12-02";"Dépense";"Bob";"Pharmacie";"Santé";"10,00";"50";"5,00";"Validé";""';
+  const r = csvToEntries(csv, OPTS);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.entries.length, 2);
+  assert.deepEqual(r.entries[0].entry, { kind: 'expense', amount_cents: 7280, spent_on: '2026-11-30', note: null, description: 'Cantine', category: 'École', author_share_pct: 50 });
+  assert.deepEqual(r.entries[1].entry, { kind: 'settlement', amount_cents: 10000, spent_on: '2026-12-01', note: '-solde', description: null });
+  assert.equal(r.skipped.length, 1);                 // payée par Bob : à lui de l'importer
+  assert.match(r.skipped[0].reason, /Bob/);
+});
+
+test('import : erreurs ligne par ligne, catégorie inconnue, doublons', () => {
+  const csv = 'date,montant,description,categorie,part\n'
+    + '31/02/2026,10,X,École,50\n'          // date impossible
+    + '2027-01-15,10,X,École,50\n'          // futur
+    + '2026-12-01,-3,X,École,50\n'          // montant
+    + '2026-12-01,10,,École,50\n'           // description
+    + '2026-12-01,10,X,École,150\n'         // part
+    + '01/12/2026,"12,5",Judo,Sport,\n'      // catégorie inconnue -> Autre, part 50 par défaut
+    + '2026-12-03,20,Cantine,ecole,30';     // déjà présente
+  const existing = [{ kind: 'expense', spent_on: '2026-12-03', amount_cents: 2000, description: 'cantine' }];
+  const r = csvToEntries(csv, { ...OPTS, existing });
+  assert.deepEqual(r.errors.map((e) => e.line), [2, 3, 4, 5, 6]);
+  assert.equal(r.entries.length, 1);
+  assert.deepEqual(r.entries[0].entry, { kind: 'expense', amount_cents: 1250, spent_on: '2026-12-01', note: null, description: 'Judo', category: 'Autre', author_share_pct: 50 });
+  assert.equal(r.warnings.length, 1);
+  assert.deepEqual(r.skipped.map((s) => s.line), [8]);
+});
+
+test('import : en-tête sans Date/Montant refusé, payeur inconnu signalé', () => {
+  assert.match(csvToEntries('a;b\n1;2', OPTS).errors[0].reason, /Date/);
+  const r = csvToEntries('Date;Montant;Description;Payé par\n2026-12-01;5;X;Eve', OPTS);
+  assert.match(r.errors[0].reason, /Payeur inconnu/);
+});
+
+test('jeux de démo : toutes les lignes sont importables', () => {
+  for (const f of ['demo/demo-parent-1.csv', 'demo/demo-parent-2.csv']) {
+    const r = csvToEntries(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), OPTS);
+    assert.deepEqual([r.errors, r.skipped, r.warnings], [[], [], []], f);
+    assert.ok(r.entries.length >= 15, f);
+  }
+});

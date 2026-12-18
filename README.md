@@ -9,7 +9,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 - L'**autre parent valide ou conteste**. Seules les écritures validées entrent dans le « solde confirmé » ; les écritures en attente sont montrées à part ; les contestées sont exclues.
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
-- Export CSV, et une **empreinte du journal** à comparer de temps en temps entre les deux parents (voir plus bas).
+- Export et import CSV, et une **empreinte du journal** à comparer de temps en temps entre les deux parents (voir plus bas).
 
 ## Avant de commencer : qui contrôle quoi ?
 
@@ -70,6 +70,16 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom, rejoint le foyer.
 
 **Puis, une fois les deux dans le foyer** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
+
+## Importer un CSV
+
+**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note`. Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
+
+- Chacun n'importe que **ce que lui-même a payé ou versé** : si une colonne « Payé/versé par » est présente, les lignes de l'autre parent sont ignorées (c'est à lui de les importer). Tout arrive **en attente** de validation par l'autre.
+- Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une ligne identique à une écriture déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien.
+- Rien ne s'efface : une écriture importée par erreur s'annule une par une.
+
+**Données de démonstration** : `demo/demo-parent-1.csv` (à importer par le parent qui a créé le foyer) et `demo/demo-parent-2.csv` (par l'autre), environ 4 mois de frais fictifs. Le journal étant définitif, **ne les importez pas dans votre vrai foyer** : utilisez un projet Supabase séparé pour une démo.
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 

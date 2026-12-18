@@ -107,3 +107,9 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
 
 @media (min-width: 700px) { .overlay { align-items: center; } .sheet { border-radius: 18px; } }
 @media (prefers-reduced-motion: no-preference) { .btn, .tabbar button { transition: background-color .15s, color .15s; } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.file-btn { position: relative; display: flex; align-items: center; justify-content: center; box-sizing: border-box; cursor: pointer; }
+.plain.bad li { color: var(--bad); }
+.file-btn:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+.file-btn.disabled { opacity: .55; cursor: progress; }
+.item.preview { padding: .7rem 1rem; display: flex; justify-content: space-between; gap: .8rem; }

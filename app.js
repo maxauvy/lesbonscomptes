@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet, netForUser,
-  otherOwesCents, journalDigest,
+  otherOwesCents, journalDigest, csvToEntries,
 } from './ledger.js';
 
 const root = document.getElementById('app');
@@ -599,6 +599,19 @@ function viewSettings() {
     const a = h('a', { href: URL.createObjectURL(blob), download: `lesbonscomptes-${todayLocal()}.csv` });
     document.body.append(a); a.click(); a.remove();
   };
+  const pickCsv = async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) return flash('err', 'Fichier trop volumineux (2 Mo maximum).');
+    let text;
+    try { text = await file.text(); } catch { return flash('err', 'Fichier illisible.'); }
+    const result = csvToEntries(text, {
+      myName: S.me.display_name, otherName: o.display_name, today: todayLocal(),
+      existing: S.view.items.filter(isMine),
+    });
+    S.sheet = { type: 'import', result, fileName: file.name }; render();
+  };
   return h('div', { class: 'stack' },
     h('section', { class: 'panel' }, h('h2', {}, 'Foyer'),
       h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email))),
@@ -609,6 +622,9 @@ function viewSettings() {
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
       h('div', { class: 'stack' },
         btn('Exporter en CSV', csv, 'btn'),
+        h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
+          h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
+        h('p', { class: 'muted small' }, `Import : uniquement vos propres dépenses et virements (colonnes Date, Type, Description, Catégorie, Montant, Part de l’auteur, Note ; même format que l’export). Les lignes payées par ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
         btn('Ajouter un autre appareil d’authentification', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
         btn('Se déconnecter', () => {
           if (S.queue.length && !confirm(`${S.queue.length} envoi(s) non transmis seront perdus. Se déconnecter quand même ?`)) return;
@@ -618,7 +634,48 @@ function viewSettings() {
 }
 
 // -- feuilles (détail / validation / annulation)
+function importSheet(wrap) {
+  const { result: r, fileName } = S.sheet;
+  const o = other();
+  const n = r.entries.length;
+  const total = r.entries.reduce((s, x) => s + x.entry.amount_cents, 0);
+  const listOf = (title, arr, cls) => (arr.length ? h('details', { open: cls === 'bad' }, h('summary', {}, `${title} (${arr.length})`),
+    h('ul', { class: `plain small ${cls || ''}` }, arr.slice(0, 50).map((x) => h('li', {}, x.line ? `Ligne ${x.line} : ${x.reason}` : x.reason)),
+      arr.length > 50 ? h('li', {}, `… et ${arr.length - 50} autre(s).`) : null)) : null);
+  const go = () => busy(async () => {
+    const hid = S.members[0].household_id;
+    for (const { entry } of r.entries) S.queue.push({ t: 'entry', row: { id: uuid(), household_id: hid, supersedes: null, ...entry } });
+    saveQueue();
+    await flushQueue();
+    await refreshData();
+    S.sheet = null; S.tab = 'journal'; S.filter = 'mine';
+    flash('ok', S.queue.length
+      ? `Import enregistré sur cet appareil : ${S.queue.length} envoi(s) partiront au retour de la connexion.`
+      : `${n} écriture(s) importée(s). ${o.display_name} doit maintenant les valider.`);
+  });
+  return wrap(h('h2', {}, 'Importer un CSV'),
+    h('p', { class: 'muted' }, fileName),
+    n ? h('p', {}, h('strong', {}, `${n} écriture(s) prête(s)`), ` pour un total de ${formatEuros(total)}. Elles seront « en attente » jusqu’à validation par ${o.display_name}.`)
+      : h('p', {}, 'Aucune écriture à importer.'),
+    n ? h('ul', { class: 'list' }, r.entries.slice(0, 5).map(({ entry: e }) => h('li', { class: 'item preview' },
+      h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, e.kind === 'settlement' ? `Virement à ${o.display_name}` : e.description),
+        h('span', { class: 'item-sub' }, `${fmtDay(e.spent_on)} · ${e.kind === 'settlement' ? (e.description || 'Remboursement') : `${e.category} · votre part ${e.author_share_pct} %`}`)),
+      h('span', { class: 'amount' }, formatEuros(e.amount_cents))))) : null,
+    n > 5 ? h('p', { class: 'muted small' }, `… et ${n - 5} autre(s).`) : null,
+    listOf('Erreurs : lignes non importées', r.errors, 'bad'),
+    listOf('Ignorées', r.skipped),
+    listOf('Avertissements', r.warnings),
+    n ? h('p', { class: 'muted small' }, 'Rien ne s’efface dans le journal : une écriture importée par erreur devra être annulée une par une (elle restera visible dans « Annulées »).') : null,
+    n ? btn(`Importer ${n} écriture(s)`, go) : null);
+}
+
 function sheetView() {
+  if (S.sheet.type === 'import') {
+    const close = () => { S.sheet = null; render(); };
+    const wrap = (...kids) => h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, ...kids, h('button', { type: 'button', class: 'btn link', onclick: close }, 'Fermer')));
+    return importSheet(wrap);
+  }
   const it = S.view.items.find((x) => x.id === S.sheet.id) || S.view.voided.find((x) => x.id === S.sheet.id);
   const close = () => { S.sheet = null; render(); };
   const wrap = (...kids) => h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
