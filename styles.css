@@ -226,3 +226,4 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
 .msg-meta { color: var(--muted); font-size: .75rem; margin-top: .15rem; }
 .event { align-self: center; text-align: center; color: var(--muted); font-size: .82rem; display: flex; flex-direction: column; max-width: 90%; }
 .event.resolved { color: var(--ok); } .event-body { font-style: italic; overflow-wrap: anywhere; }
+a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }

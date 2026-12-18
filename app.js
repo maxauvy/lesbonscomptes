@@ -1071,8 +1071,22 @@ function render() {
 // Évite d'effacer un formulaire en cours de saisie quand des données arrivent.
 function rerender() { if (S.screen === 'main' && S.tab === 'add' && !S.sheet) { root.firstChild?.replaceWith(banner()); return; } render(); }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => { /* hors ligne non disponible */ });
+// Anti-clickjacking : GitHub Pages ne permet pas d'envoyer l'en-tête
+// `frame-ancestors` / `X-Frame-Options` (et la CSP en <meta> l'ignore). On refuse
+// donc ici de fonctionner dans un cadre : un site tiers ne peut pas afficher
+// l'application en transparence pour piéger des clics (« Valider »…).
+// Un cadre « sandbox » sans scripts ne peut rien en faire non plus : l'app exige JS.
+function isFramed() {
+  try { return window.self !== window.top; } catch { return true; }   // accès refusé = cadre d'une autre origine
 }
-render();
-init().catch((e) => { console.error(e); flash('err', errText(e)); show('login'); });
+if (isFramed()) {
+  root.replaceChildren(card(brand(), h('h1', {}, 'Ouverture bloquée'),
+    h('p', {}, 'Pour votre sécurité, Les Bons Comptes ne s’ouvre pas à l’intérieur d’un autre site.'),
+    h('a', { class: 'btn primary', href: location.href.split('#')[0], target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Les Bons Comptes')));
+} else {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* hors ligne non disponible */ });
+  }
+  render();
+  init().catch((e) => { console.error(e); flash('err', errText(e)); show('login'); });
+}
