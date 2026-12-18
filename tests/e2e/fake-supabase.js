@@ -1,0 +1,111 @@
+// Faux client Supabase (en mémoire + localStorage) pour piloter l'UI réelle.
+(() => {
+  const KEY = 'fake_db';
+  const load = () => JSON.parse(localStorage.getItem(KEY) || 'null') || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
+  const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
+  const uid = () => crypto.randomUUID();
+  const err = (message, code) => ({ data: null, error: { message, code } });
+  const ok = (data) => ({ data, error: null });
+  const cbs = [];
+  const nowIso = (db) => new Date(Date.UTC(2026, 11, 18, 10, 0, 0) + (++db.seq) * 1000).toISOString().replace('Z', '000+00:00');
+  window.supabase = { createClient() {
+    const sess = () => { const db = load(); return db.session && { user: { id: db.session.uid, email: db.session.email } }; };
+    const myHh = (db) => db.members.find((m) => m.user_id === db.session?.uid)?.household_id;
+    const aal2 = (db) => db.session?.aal === 'aal2';
+    const auth = {
+      async getSession() { return { data: { session: sess() } }; },
+      onAuthStateChange(cb) { cbs.push(cb); return { data: { subscription: {} } }; },
+      async signInWithOtp({ email }) { const db = load(); db.pending = email; save(db); return ok({}); },
+      async verifyOtp({ email, token }) {
+        if (token !== '123456') return err('Token has expired or is invalid');
+        const db = load();
+        if (!db.users[email]) db.users[email] = { id: uid() };
+        db.session = { uid: db.users[email].id, email, aal: 'aal1' }; save(db); return ok({});
+      },
+      async signOut() { const db = load(); db.session = null; save(db); cbs.forEach((c) => c('SIGNED_OUT')); return ok({}); },
+      mfa: {
+        async getAuthenticatorAssuranceLevel() {
+          const db = load(); const f = (db.factors[db.session.uid] || []).some((x) => x.status === 'verified');
+          return ok({ currentLevel: db.session.aal, nextLevel: f ? 'aal2' : 'aal1' });
+        },
+        async listFactors() { const db = load(); const all = db.factors[db.session.uid] || []; return ok({ all, totp: all.filter((x) => x.factorType === 'totp') }); },
+        async enroll() {
+          const db = load(); const id = uid();
+          (db.factors[db.session.uid] ||= []).push({ id, status: 'unverified', factorType: 'totp' }); save(db);
+          const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><rect width='200' height='200' fill='white'/><path d='M10 10h60v60H10zM130 10h60v60h-60zM10 130h60v60H10z M90 90h20v20H90z' fill='black'/></svg>";
+          return ok({ id, totp: { qr_code: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg), secret: 'JBSWY3DPEHPK3PXP' } });
+        },
+        async unenroll({ factorId }) { const db = load(); db.factors[db.session.uid] = (db.factors[db.session.uid] || []).filter((x) => x.id !== factorId); save(db); return ok({}); },
+        async challengeAndVerify({ factorId, code }) {
+          if (code !== '654321') return err('Invalid TOTP code entered');
+          const db = load(); (db.factors[db.session.uid] || []).forEach((x) => { if (x.id === factorId) x.status = 'verified'; });
+          db.session.aal = 'aal2'; save(db); return ok({});
+        },
+      },
+    };
+    const table = (name) => {
+      const q = { name, op: 'select', rows: null, single: false, lo: 0, hi: 1e9 };
+      const run = () => {
+        const db = load();
+        if (!aal2(db)) return name === 'entries' || name === 'reviews' || name === 'members' ? ok([]) : ok([]);
+        const hh = myHh(db);
+        if (q.op === 'insert') {
+          const row = { ...q.rows };
+          if (name === 'entries') {
+            if (!hh || row.household_id !== hh) return err('new row violates row-level security policy', '42501');
+            if (db.entries.some((e) => e.id === row.id)) return err('duplicate', '23505');
+            if (db.entries.some((e) => e.supersedes && e.supersedes === row.supersedes)) return err('entries_one_successor', '23505');
+            if (row.supersedes && db.entries.find((e) => e.id === row.supersedes)?.author !== db.session.uid) return err('only_author_can_amend', '42501');
+            Object.assign(row, { author: db.session.uid, created_at: nowIso(db) });
+            db.entries.push(row);
+          } else {
+            const e = db.entries.find((x) => x.id === row.entry_id);
+            if (!e || e.household_id !== hh) return err('not_a_member', '42501');
+            if (e.author === db.session.uid) return err('cannot_review_own_entry', '42501');
+            Object.assign(row, { reviewer: db.session.uid, household_id: e.household_id, created_at: nowIso(db) });
+            db.reviews.push(row);
+          }
+          save(db); return ok(null);
+        }
+        const src = { members: db.members, entries: db.entries, reviews: db.reviews, invitations: db.invitations }[name].filter((r) => r.household_id === hh);
+        const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
+        return q.single ? ok(rows[0] || null) : ok(rows);
+      };
+      const api = {
+        select() { return api; }, order() { return api; }, range(a, b) { q.lo = a; q.hi = b; return api; }, maybeSingle() { q.single = true; return api; },
+        insert(r) { q.op = 'insert'; q.rows = r; return api; },
+        then(res, rej) { return Promise.resolve().then(run).then(res, rej); },
+      };
+      return api;
+    };
+    const rpc = async (fn, a) => {
+      const db = load(); const me = db.session; if (!me) return err('not_authenticated');
+      if (!aal2(db)) return err('mfa_required');
+      if (fn === 'create_household') {
+        const hid = uid();
+        db.members.push({ household_id: hid, user_id: me.uid, slot: 1, display_name: a.p_my_name, email: me.email });
+        db.invitations.push({ household_id: hid, email: a.p_partner_email.toLowerCase(), invited_by: me.uid, expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), name: a.p_household_name });
+        save(db); return ok(hid);
+      }
+      if (fn === 'my_pending_invitations') {
+        return ok(db.invitations.filter((i) => i.email === me.email && !i.used_at).map((i) => {
+          const inv = db.members.find((m) => m.household_id === i.household_id && m.slot === 1);
+          return { household_id: i.household_id, household_name: i.name, inviter_name: inv.display_name, inviter_email: inv.email, expires_at: i.expires_at };
+        }));
+      }
+      if (fn === 'accept_invitation') {
+        const i = db.invitations.find((x) => x.household_id === a.p_household && x.email === me.email && !x.used_at);
+        if (!i) return err('no_invitation');
+        i.used_at = new Date().toISOString();
+        db.members.push({ household_id: a.p_household, user_id: me.uid, slot: 2, display_name: a.p_my_name, email: me.email }); save(db); return ok(a.p_household);
+      }
+      if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); i.email = a.p_partner_email; save(db); return ok(null); }
+      return err('unknown rpc');
+    };
+    return {
+      auth, from: table, rpc,
+      channel() { const c = { on() { return c; }, subscribe() { return c; } }; return c; }, removeChannel() {},
+      storage: { from: () => ({ async upload() { return ok({}); }, async createSignedUrl() { return ok({ signedUrl: 'https://example.supabase.co/x' }); } }) },
+    };
+  } };
+})();

@@ -1,0 +1,113 @@
+# Les Bons Comptes
+
+Petit outil de partage de frais pour **deux parents** (type Tricount, limité à deux personnes).
+Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages**, avec **Supabase** comme base de données et pour la connexion.
+
+## Comment ça marche
+
+- Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif) ou **un virement qu'il a fait** à l'autre.
+- L'**autre parent valide ou conteste**. Seules les écritures validées entrent dans le « solde confirmé » ; les écritures en attente sont montrées à part ; les contestées sont exclues.
+- Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
+- Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
+- Export CSV, et une **empreinte du journal** à comparer de temps en temps entre les deux parents (voir plus bas).
+
+## Avant de commencer : qui contrôle quoi ?
+
+Deux éléments sont la « racine de confiance » de l'outil :
+- le **projet Supabase** (les données et les règles de sécurité) ;
+- le **dépôt GitHub** (le code qui s'exécute dans le navigateur de chacun).
+
+Celui qui contrôle l'un ou l'autre peut, techniquement, agir à la place d'un parent (les règles de la section « Ce que la sécurité garantit » protègent des *utilisateurs*, pas de l'*administrateur*). Si la personne qui installe l'outil n'est pas l'un des deux parents, par exemple le conjoint de l'un d'eux, l'autre parent n'a aucune raison de lui faire confiance par défaut, et c'est normal. Pour que l'outil soit acceptable par les deux :
+
+1. **Supabase** : le projet est créé sur le compte de l'un des parents, et **l'autre parent est invité comme Owner** (Organization → Team). Le développeur fait l'installation guidée, puis quitte l'organisation ou n'y garde aucun rôle administrateur.
+2. **GitHub** : le dépôt appartient à l'un des parents (ou à une organisation GitHub gratuite dont les deux sont propriétaires) et l'autre y a un accès administrateur. Le code est volontairement petit et ne charge rien depuis un tiers : l'autre parent (ou quelqu'un de son choix) peut le relire, et `npm test` rejoue les tests de sécurité.
+3. **Ne partagez jamais** le mot de passe de la base ni la clé « secret » / `service_role`.
+4. Le développeur n'a pas besoin d'accéder aux données une fois l'outil en service. Si vous devez y accéder pour dépanner, faites-le devant les deux parents.
+
+## Installation (une seule personne, environ 20 minutes)
+
+Les intitulés exacts des menus Supabase peuvent légèrement varier.
+
+### 1. Créer le projet Supabase
+1. Créez un compte sur supabase.com, puis un projet. Choisissez une **région européenne** (Paris ou Francfort). Rangez le mot de passe de base de données dans un gestionnaire de mots de passe.
+2. Voir « Avant de commencer » : le projet doit être **co-administré par les deux parents** (Organization → Team → invitation en Owner).
+
+### 2. Installer le schéma
+**SQL Editor → New query** : collez tout le contenu de `supabase/schema.sql` → **Run**. Le script doit se terminer sans erreur. Il crée les tables, les règles de sécurité et le stockage privé des justificatifs.
+
+### 3. Configurer la connexion par e-mail (code à 6 chiffres)
+Depuis juin 2026, les nouveaux projets gratuits ne peuvent plus modifier les modèles d'e-mail avec l'envoi par défaut de Supabase, et cet envoi par défaut est de toute façon très limité (quelques e-mails par heure, destinataires restreints). Il faut donc un expéditeur SMTP à vous (gratuit chez la plupart des services d'e-mail transactionnel, par exemple Brevo ou Resend) :
+
+1. **Authentication → SMTP Settings** : activez le SMTP personnalisé et renseignez les identifiants fournis par votre service d'envoi.
+2. **Authentication → Email Templates** : dans **Magic Link** et dans **Confirm signup**, remplacez le contenu par par exemple :
+   ```html
+   <h2>Votre code Les Bons Comptes</h2>
+   <p>Code de connexion : <strong>{{ .Token }}</strong></p>
+   <p>Valable une heure. Ne le communiquez à personne.</p>
+   ```
+   Il faut bien la variable `{{ .Token }}` (le code), pas `{{ .ConfirmationURL }}` (un lien).
+3. **Authentication → Sign In / Providers → Email** : laissez l'e-mail activé et la confirmation d'e-mail activée.
+4. L'authentification TOTP (second facteur) est gratuite et activée par défaut : rien à faire.
+
+### 4. Renseigner `config.js`
+**Project Settings → API** : copiez l'**URL du projet** et la **clé publique** (« anon » ou « publishable ») dans `config.js`.
+Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `service_role` / « secret » dans ce fichier.**
+
+### 5. Publier sur GitHub Pages
+1. Créez un dépôt GitHub et envoyez-y tous les fichiers de ce dossier (sans `node_modules`).
+   Un dépôt **public** est sans risque : il ne contient aucune donnée, seulement le code et les deux valeurs publiques de l'étape 4. (Pages sur dépôt privé exige un abonnement payant.)
+2. **Settings → Pages → Deploy from a branch → `main` / `(root)`**. L'adresse sera de la forme `https://votre-nom.github.io/nom-du-depot/`.
+3. Facultatif mais propre : **Authentication → URL Configuration** → *Site URL* = cette adresse.
+
+### 6. Première connexion (à faire ensemble, 5 minutes)
+**Parent 1**
+1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
+2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Ajouter un autre appareil d'authentification » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
+3. Crée le foyer en indiquant l'**e-mail de l'autre parent** (vérifiez-le bien).
+
+**Parent 2**
+1. Ouvre la même adresse, se connecte avec **son** e-mail, configure son second facteur.
+2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom, rejoint le foyer.
+
+**Puis, une fois les deux dans le foyer** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
+
+## Ce que la sécurité garantit (et comment c'est vérifié)
+
+Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (24 scénarios d'attaque sur un vrai Postgres, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
+
+| Tentative d'un parent contre l'autre | Résultat |
+|---|---|
+| Enregistrer une dépense « au nom de » l'autre | **Refusé** : l'auteur est toujours l'identité authentifiée ; une valeur différente envoyée par le client provoque une erreur |
+| Valider sa propre dépense ou valider à la place de l'autre | **Refusé** |
+| Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
+| Modifier, supprimer ou réécrire le passé | **Impossible** par l'API ; les triggers bloquent même un `UPDATE`/`DELETE` lancé depuis le tableau de bord |
+| Falsifier la date de saisie | **Ignoré** : horodatage serveur |
+| Rejoindre le foyer avec une autre adresse, ou une 3ᵉ personne | **Refusé** : invitation liée à l'e-mail vérifié, foyer fermé à 2, usage unique, expire en 7 jours |
+| Lire les données d'un autre foyer / sans compte | **Refusé** (RLS ; rôle anonyme sans aucun droit) |
+| Se connecter avec seulement l'accès à la boîte mail de l'autre | **Refusé** : sans le second facteur (téléphone de l'autre), aucune donnée n'est lisible |
+| Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
+
+## Limites à connaître honnêtement
+
+1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, l'**empreinte du journal** (Réglages) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
+2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
+3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Exportez le **CSV** chaque mois et gardez-en chacun une copie.
+4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
+5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
+6. **Données personnelles** : le foyer contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1).
+
+## Idées pour la suite
+Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie avec accord des deux, notifications, plusieurs enfants/étiquettes, dissolution du foyer.
+
+## Développement
+
+```bash
+npm install
+npm test            # 36 tests : règles de sécurité SQL (PGlite) + logique de solde
+```
+Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
+`python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
+
+`vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`.
+
+Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `app.js` (interface) · `sw.js` (hors ligne) · `tests/`.

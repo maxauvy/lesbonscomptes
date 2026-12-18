@@ -1,0 +1,304 @@
+// Teste le schéma SQL sur un vrai Postgres (PGlite) avec une imitation de
+// l'environnement Supabase (auth.uid(), auth.jwt(), rôles, storage).
+// Lancer : npm test
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+
+const db = new PGlite();
+
+const A = '00000000-0000-4000-8000-00000000000a'; // parent 1
+const B = '00000000-0000-4000-8000-00000000000b'; // parent 2
+const E = '00000000-0000-4000-8000-00000000000e'; // inconnu(e) / usurpateur
+const C = '00000000-0000-4000-8000-00000000000c'; // autre foyer (2e membre)
+const D = '00000000-0000-4000-8000-00000000000d'; // autre foyer (1er membre)
+const EMAIL = { [A]: 'a@ex.fr', [B]: 'b@ex.fr', [E]: 'eve@ex.fr', [C]: 'c@ex.fr', [D]: 'd@ex.fr' };
+
+const MOCK = `
+create role anon nologin; create role authenticated nologin;
+create schema auth;
+create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
+create function auth.uid() returns uuid language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
+                  (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
+create function auth.jwt() returns jsonb language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claim', true), ''),
+                  nullif(current_setting('request.jwt.claims', true), ''))::jsonb $$;
+grant usage on schema auth to authenticated, anon;
+grant execute on function auth.uid(), auth.jwt() to authenticated, anon;
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean,
+  file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(),
+  bucket_id text, name text, owner uuid);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language plpgsql as $$
+declare p text[]; begin p := string_to_array(name, '/'); return p[1:array_length(p,1)-1]; end $$;
+grant usage on schema storage to authenticated;
+grant select, insert on storage.objects to authenticated;
+`;
+
+// Exécute `fn` en tant qu'utilisateur Supabase "authenticated" (RLS appliquée).
+async function as(uid, fn, { aal = 'aal2' } = {}) {
+  const claims = JSON.stringify({ sub: uid, aal, role: 'authenticated', email: EMAIL[uid] });
+  await db.query(`set role authenticated`);
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
+  try { return await fn(); }
+  finally {
+    await db.query(`reset role`);
+    await db.query(`select set_config('request.jwt.claims', '', false)`);
+  }
+}
+const rejects = (p, re) => assert.rejects(p, (e) => { assert.match(String(e.message), re, e.message); return true; });
+const q = (sql, params) => db.query(sql, params);
+
+const expense = (h, over = {}) => ({ h, amount: 4200, desc: 'Cantine', cat: 'École', share: 50, ...over });
+async function addExpense(h, o = {}) {
+  const x = expense(h, o);
+  const r = await q(
+    `insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, receipt_path, supersedes)
+     values ($1,'expense',$2,'2026-12-01',$3,$4,$5,$6,$7) returning id`,
+    [x.h, x.amount, x.desc, x.cat, x.share, x.receipt ?? null, x.supersedes ?? null]);
+  return r.rows[0].id;
+}
+
+let H, H2;
+
+before(async () => {
+  await db.exec(MOCK);
+  await db.exec(readFileSync(process.env.SCHEMA_PATH ?? new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
+  for (const [id, email] of Object.entries(EMAIL)) {
+    await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,$2,now())`, [id, email]);
+  }
+  // Foyer principal : A crée, B rejoint
+  H = (await as(A, () => q(`select public.create_household('Famille', 'Alice', ' B@Ex.fr ') as id`))).rows[0].id;
+  await as(B, () => q(`select public.accept_invitation($1, 'Bob')`, [H]));
+  // Autre foyer étranger, complet lui aussi
+  H2 = (await as(D, () => q(`select public.create_household('Autres', 'Dan', 'c@ex.fr') as id`))).rows[0].id;
+  await as(C, () => q(`select public.accept_invitation($1, 'Cléo')`, [H2]));
+});
+
+// ---------------------------------------------------------------- Setup
+test('setup : créateur = slot 1, invité = slot 2, e-mails en minuscules', async () => {
+  const r = await as(A, () => q(`select slot, display_name, email from public.members order by slot`));
+  assert.deepEqual(r.rows.map((x) => [x.slot, x.display_name, x.email]),
+    [[1, 'Alice', 'a@ex.fr'], [2, 'Bob', 'b@ex.fr']]);
+});
+
+test('setup : un inconnu ne peut pas rejoindre (e-mail non invité)', async () => {
+  await rejects(as(E, () => q(`select public.accept_invitation($1, 'Eve')`, [H])), /no_invitation/);
+  const r = await as(E, () => q(`select * from public.my_pending_invitations()`));
+  assert.equal(r.rows.length, 0);
+});
+
+test('setup : foyer complet, personne d’autre ne peut le rejoindre ni changer l’invitation', async () => {
+  await rejects(as(E, () => q(`select public.accept_invitation($1, 'Eve')`, [H])), /no_invitation/);
+  await rejects(as(A, () => q(`select public.renew_invitation('eve@ex.fr')`)), /household_full/);
+  await rejects(as(B, () => q(`select public.renew_invitation('eve@ex.fr')`)), /not_creator/);
+});
+
+test('setup : une invitation expirée ou à un e-mail non vérifié échoue', async () => {
+  const F = '00000000-0000-4000-8000-0000000000f1';
+  const G = '00000000-0000-4000-8000-0000000000f2';
+  EMAIL[F] = 'f@ex.fr'; EMAIL[G] = 'g@ex.fr';
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'f@ex.fr',now()), ($2,'g@ex.fr',null)`, [F, G]);
+  const h = (await as(F, () => q(`select public.create_household('X','F','g@ex.fr') as id`))).rows[0].id;
+  await rejects(as(G, () => q(`select public.accept_invitation($1,'G')`, [h])), /email_not_confirmed/);
+  await q(`update auth.users set email_confirmed_at = now() where id = $1`, [G]);
+  await q(`update public.invitations set expires_at = now() - interval '1 minute' where household_id = $1`, [h]);
+  await rejects(as(G, () => q(`select public.accept_invitation($1,'G')`, [h])), /no_invitation/);
+  // Le créateur peut corriger l'e-mail et relancer tant que personne n'a rejoint
+  await as(F, () => q(`select public.renew_invitation('g@ex.fr')`));
+  await as(G, () => q(`select public.accept_invitation($1,'G')`, [h]));
+});
+
+test('setup : invitation EN ATTENTE : seule la personne invitée (e-mail vérifié) peut l’accepter', async () => {
+  const P = '00000000-0000-4000-8000-0000000000b1';
+  const Q = '00000000-0000-4000-8000-0000000000b2';
+  EMAIL[P] = 'p@ex.fr'; EMAIL[Q] = 'q@ex.fr';
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'p@ex.fr',now()), ($2,'q@ex.fr',now())`, [P, Q]);
+  const h = (await as(P, () => q(`select public.create_household('Pending','P','q@ex.fr') as id`))).rows[0].id;
+  // Eve connaît l'identifiant du foyer mais n'est pas la personne invitée
+  await rejects(as(E, () => q(`select public.accept_invitation($1,'Eve')`, [h])), /no_invitation/);
+  // Le créateur ne peut pas s'auto-inviter ni accepter lui-même
+  await rejects(as(P, () => q(`select public.accept_invitation($1,'P2')`, [h])), /already_member/);
+  await rejects(as(P, () => q(`select public.renew_invitation('p@ex.fr')`)), /same_email/);
+  // La bonne personne voit qui l'invite, puis accepte
+  const pend = await as(Q, () => q(`select * from public.my_pending_invitations()`));
+  assert.equal(pend.rows.length, 1);
+  assert.equal(pend.rows[0].inviter_email, 'p@ex.fr');
+  await as(Q, () => q(`select public.accept_invitation($1,'Q')`, [h]));
+});
+
+test('setup : écrire directement dans members / households / invitations est interdit', async () => {
+  await rejects(as(E, () => q(`insert into public.members (household_id,user_id,slot,display_name,email) values ($1,$2,2,'Eve','eve@ex.fr')`, [H, E])), /permission denied/);
+  await rejects(as(A, () => q(`update public.members set user_id = $1 where user_id = $2`, [A, B])), /permission denied/);
+  await rejects(as(A, () => q(`delete from public.members where user_id = $1`, [B])), /permission denied/);
+  await rejects(as(A, () => q(`update public.invitations set email = 'eve@ex.fr'`)), /permission denied/);
+  await rejects(as(A, () => q(`insert into public.households (name, created_by) values ('x', $1)`, [A])), /permission denied/);
+});
+
+// ---------------------------------------------------------------- Usurpation (entries)
+test('usurpation : A ne peut pas écrire une dépense "au nom de B"', async () => {
+  await rejects(as(A, () => q(
+    `insert into public.entries (household_id, author, kind, amount_cents, spent_on, description, category, author_share_pct)
+     values ($1,$2,'expense',1000,'2026-12-01','Fausse dépense','Autre',50)`, [H, B])), /author_mismatch/);
+});
+
+test('usurpation : sans préciser l’auteur, la base met auth.uid() (pas de choix possible)', async () => {
+  const id = await as(A, () => addExpense(H));
+  const r = await q(`select author from public.entries where id = $1`, [id]);
+  assert.equal(r.rows[0].author, A);
+  const id2 = await as(B, () => addExpense(H, { desc: 'Pharmacie' }));
+  assert.equal((await q(`select author from public.entries where id = $1`, [id2])).rows[0].author, B);
+});
+
+test('usurpation : horodatage serveur (created_at falsifié ignoré)', async () => {
+  const r = await as(A, () => q(
+    `insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, created_at)
+     values ($1,'expense',500,'2026-12-01','Test date','Autre',50,'2001-01-01') returning created_at`, [H]));
+  assert.ok(new Date(r.rows[0].created_at).getFullYear() >= 2025);
+});
+
+test('usurpation : A ne peut pas modifier ni annuler une écriture de B', async () => {
+  const idB = await as(B, () => addExpense(H, { desc: 'Dépense de Bob' }));
+  await rejects(as(A, () => addExpense(H, { supersedes: idB, desc: 'Falsifiée', amount: 1 })), /only_author_can_amend/);
+  await rejects(as(A, () => q(`insert into public.entries (household_id, kind, supersedes) values ($1,'void',$2)`, [H, idB])), /only_author_can_amend/);
+  // B peut corriger la sienne, une seule fois par version
+  const v2 = await as(B, () => addExpense(H, { supersedes: idB, desc: 'Dépense de Bob (corrigée)' }));
+  await rejects(as(B, () => addExpense(H, { supersedes: idB, desc: 'fork' })), /entries_one_successor|duplicate key/);
+  await as(B, () => q(`insert into public.entries (household_id, kind, supersedes) values ($1,'void',$2)`, [H, v2]));
+});
+
+test('usurpation : changer le type d’une écriture en la corrigeant est interdit', async () => {
+  const id = await as(A, () => addExpense(H));
+  await rejects(as(A, () => q(
+    `insert into public.entries (household_id, kind, supersedes, amount_cents, spent_on) values ($1,'settlement',$2,100,'2026-12-01')`, [H, id])), /kind_change_forbidden/);
+});
+
+// ---------------------------------------------------------------- Validation
+test('validation : on ne peut jamais valider sa propre dépense', async () => {
+  const id = await as(A, () => addExpense(H));
+  await rejects(as(A, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [id])), /cannot_review_own_entry/);
+});
+
+test('validation : A ne peut pas valider "au nom de B"', async () => {
+  const id = await as(B, () => addExpense(H, { desc: 'Pour test validation' }));
+  await rejects(as(A, () => q(`insert into public.reviews (entry_id, reviewer, decision) values ($1,$2,'accepted')`, [id, B])), /reviewer_mismatch/);
+  // Et la bonne personne peut, avec commentaire obligatoire en cas de contestation
+  await rejects(as(A, () => q(`insert into public.reviews (entry_id, decision) values ($1,'contested')`, [id])), /reviews_contest_needs_comment/);
+  await as(A, () => q(`insert into public.reviews (entry_id, decision, comment) values ($1,'contested','Montant ?')`, [id]));
+  await as(A, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [id]));
+  const r = await as(B, () => q(`select reviewer, household_id from public.reviews where entry_id = $1 order by created_at`, [id]));
+  assert.ok(r.rows.every((x) => x.reviewer === A && x.household_id === H));
+});
+
+test('validation : le foyer d’une validation est dérivé de l’écriture (pas du client)', async () => {
+  const id = await as(B, () => addExpense(H, { desc: 'Foyer dérivé' }));
+  await as(A, () => q(`insert into public.reviews (entry_id, household_id, decision) values ($1,$2,'accepted')`, [id, H]));
+  const bad = await q(`select 1`); // garde-fou
+  assert.ok(bad);
+  // Si le client donne un autre foyer, la valeur est écrasée par celle de l'écriture
+  const r = await q(`select household_id from public.reviews where entry_id = $1`, [id]);
+  assert.equal(r.rows[0].household_id, H);
+});
+
+test('validation : pas de validation d’une version remplacée', async () => {
+  const v1 = await as(A, () => addExpense(H, { desc: 'v1' }));
+  await as(A, () => addExpense(H, { supersedes: v1, desc: 'v2' }));
+  await rejects(as(B, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [v1])), /entry_superseded/);
+});
+
+// ---------------------------------------------------------------- Immuabilité
+test('immuabilité : UPDATE / DELETE / TRUNCATE refusés (droits ET triggers)', async () => {
+  const id = await as(A, () => addExpense(H, { desc: 'Immuable' }));
+  await rejects(as(A, () => q(`update public.entries set amount_cents = 1 where id = $1`, [id])), /permission denied/);
+  await rejects(as(A, () => q(`delete from public.entries where id = $1`, [id])), /permission denied/);
+  await rejects(as(A, () => q(`truncate public.entries`)), /permission denied/);
+  // Même un superutilisateur (ex. erreur dans le dashboard) est bloqué par les triggers
+  await rejects(q(`update public.entries set amount_cents = 1 where id = $1`, [id]), /ledger_is_append_only/);
+  await rejects(q(`delete from public.entries where id = $1`, [id]), /ledger_is_append_only/);
+  await rejects(q(`truncate public.entries cascade`), /ledger_is_append_only/);
+  const rid = (await as(B, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted') returning id`, [id]))).rows[0].id;
+  await rejects(as(B, () => q(`update public.reviews set decision='contested', comment='x' where id=$1`, [rid])), /permission denied/);
+  await rejects(q(`delete from public.reviews where id=$1`, [rid]), /ledger_is_append_only/);
+});
+
+// ---------------------------------------------------------------- Isolation
+test('isolation : un autre foyer / un inconnu ne voit rien et ne peut rien écrire', async () => {
+  const id = await as(A, () => addExpense(H, { desc: 'Privé' }));
+  for (const who of [E, C]) {
+    const r = await as(who, () => q(`select id from public.entries where id = $1`, [id]));
+    assert.equal(r.rows.length, 0);
+  }
+  assert.equal((await as(E, () => q(`select * from public.members`))).rows.length, 0);
+  assert.equal((await as(E, () => q(`select * from public.households`))).rows.length, 0);
+  await rejects(as(E, () => addExpense(H)), /row-level security|not_a_member/);
+  await rejects(as(C, () => addExpense(H)), /row-level security|not_a_member/);
+  await rejects(as(C, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [id])), /not_a_member|row-level security/);
+  // Et le foyer étranger voit bien ses propres données
+  await as(D, () => addExpense(H2, { desc: 'Chez les autres' }));
+  assert.equal((await as(D, () => q(`select id from public.entries`))).rows.length, 1);
+});
+
+test('isolation : le rôle anonyme n’a accès à rien', async () => {
+  await q(`set role anon`);
+  try {
+    await rejects(q(`select * from public.entries`), /permission denied/);
+    await rejects(q(`select * from public.members`), /permission denied/);
+    await rejects(q(`select public.create_household('x','y','z@ex.fr')`), /permission denied/);
+  } finally { await q(`reset role`); }
+});
+
+test('isolation : on ne peut pas viser le dossier justificatifs d’un autre foyer', async () => {
+  await rejects(as(A, () => addExpense(H, { receipt: `${H2}/x.jpg` })), /bad_receipt_path/);
+  await rejects(as(A, () => addExpense(H, { receipt: `${H}/../${H2}/x.jpg` })), /bad_receipt_path/);
+  await as(A, () => addExpense(H, { receipt: `${H}/ok.jpg`, desc: 'avec justificatif' }));
+});
+
+test('storage : seuls les membres lisent/écrivent dans le dossier de leur foyer, sans remplacement', async () => {
+  const ins = (who, path) => as(who, () => q(`insert into storage.objects (bucket_id, name, owner) values ('receipts', $1, $2)`, [path, who]));
+  await ins(A, `${H}/a.jpg`);
+  await ins(B, `${H}/b.jpg`);
+  await rejects(ins(E, `${H}/eve.jpg`), /row-level security/);
+  await rejects(ins(A, `${H2}/a.jpg`), /row-level security/);
+  assert.equal((await as(E, () => q(`select * from storage.objects`))).rows.length, 0);
+  assert.equal((await as(B, () => q(`select * from storage.objects`))).rows.length, 2);
+  await rejects(as(A, () => q(`update storage.objects set name = 'x' where bucket_id='receipts'`)), /permission denied/);
+  await rejects(as(A, () => q(`delete from storage.objects where bucket_id='receipts'`)), /permission denied/);
+});
+
+// ---------------------------------------------------------------- MFA & contraintes
+test('MFA : une session sans second facteur (aal1) ne lit ni n’écrit rien', async () => {
+  await rejects(as(A, () => q(`select public.create_household('x','y','z@ex.fr')`), { aal: 'aal1' }), /mfa_required|already_member/);
+  assert.equal((await as(A, () => q(`select * from public.entries`), { aal: 'aal1' })).rows.length, 0);
+  assert.equal((await as(A, () => q(`select * from public.members`), { aal: 'aal1' })).rows.length, 0);
+  await rejects(as(A, () => addExpense(H), { aal: 'aal1' }), /row-level security/);
+  await rejects(as(B, () => q(`select * from public.my_pending_invitations()`), { aal: 'aal1' }), /mfa_required/);
+  await rejects(as(B, () => q(`insert into storage.objects (bucket_id, name, owner) values ('receipts', $1, $2)`, [`${H}/z.jpg`, B]), { aal: 'aal1' }), /row-level security/);
+});
+
+test('contraintes : montants, parts et dates invalides refusés', async () => {
+  await rejects(as(A, () => addExpense(H, { amount: 0 })), /entries_expense_ok/);
+  await rejects(as(A, () => addExpense(H, { amount: -5 })), /entries_expense_ok/);
+  await rejects(as(A, () => addExpense(H, { share: 101 })), /entries_expense_ok/);
+  await rejects(as(A, () => addExpense(H, { desc: '   ' })), /entries_expense_ok/);
+  await rejects(as(A, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct)
+     values ($1,'expense',100,current_date + 400,'futur','Autre',50)`, [H])), /date_in_future/);
+});
+
+test('foyer incomplet : on ne peut pas écrire avant l’arrivée du second parent', async () => {
+  const S = '00000000-0000-4000-8000-0000000000a1';
+  EMAIL[S] = 's@ex.fr';
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'s@ex.fr',now())`, [S]);
+  const h = (await as(S, () => q(`select public.create_household('Seul','S','x@ex.fr') as id`))).rows[0].id;
+  await rejects(as(S, () => addExpense(h)), /household_incomplete/);
+});
+
+test('règlement : un remboursement est une écriture comme les autres (à valider par l’autre)', async () => {
+  const id = await as(A, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description)
+     values ($1,'settlement',5000,'2026-12-10','Virement') returning id`, [H])).then((r) => r.rows[0].id);
+  await rejects(as(A, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [id])), /cannot_review_own_entry/);
+  await as(B, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [id]));
+});

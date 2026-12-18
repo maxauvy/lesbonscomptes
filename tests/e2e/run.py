@@ -1,0 +1,131 @@
+"""Test de bout en bout de l'interface dans un vrai navigateur, contre un FAUX Supabase
+(tests/e2e/fake-supabase.js) : ne teste pas la sécurité (voir db.test.mjs) mais que
+l'interface déroule correctement tous les parcours.
+Usage : (cd <racine> && python3 -m http.server 8765 &) ; pip install playwright ;
+        CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py
+"""
+import os, re, sys, json
+from playwright.sync_api import sync_playwright, expect
+
+BASE = os.environ.get('APP_URL', 'http://localhost:8765/')
+HERE = os.path.dirname(os.path.abspath(__file__))
+FAKE = open(os.path.join(HERE, 'fake-supabase.js')).read()
+CFG = "export const SUPABASE_URL='https://abcdefgh.supabase.co'; export const SUPABASE_ANON_KEY='sb_publishable_test';"
+OUT = os.path.join(HERE, 'shots')
+os.makedirs(OUT, exist_ok=True)
+errors = []
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=os.environ.get('CHROME_PATH') or None, args=['--no-sandbox'])
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='fr-FR', timezone_id='Europe/Paris')
+    ctx.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
+    ctx.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
+    page = ctx.new_page()
+    page.on('pageerror', lambda e: errors.append(('pageerror', str(e))))
+    page.on('console', lambda m: errors.append(('console', m.text)) if m.type == 'error' else None)
+    page.on('dialog', lambda d: d.accept())
+    shot = lambda n: page.screenshot(path=f'{OUT}/{n}.png')
+    txt = lambda: page.inner_text('#app')
+
+    def login(email, first=True):
+        page.fill('input[name=email]', email); page.click('button:has-text("Recevoir un code")')
+        page.wait_for_selector('input[name=code]'); page.fill('input[name=code]', '123456'); page.click('button:has-text("Se connecter")')
+
+    page.goto(BASE); page.wait_for_selector('input[name=email]'); shot('01-login')
+
+    # --- Parent A : connexion, MFA, création
+    login('a@ex.fr')
+    page.wait_for_selector('text=Sécuriser votre compte'); page.wait_for_selector('.qr img'); shot('02-mfa-enroll')
+    page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
+    page.wait_for_selector('text=Créer votre foyer'); shot('03-create')
+    page.fill('input[name=me]', 'Alice'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer le foyer")')
+    page.wait_for_selector('text=En attente de l’autre parent'); assert 'b@ex.fr' in txt(); shot('04-waiting')
+    page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+
+    # --- Un inconnu : ne voit aucune invitation
+    login('eve@ex.fr'); page.wait_for_selector('text=Sécuriser votre compte')
+    page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
+    page.wait_for_selector('text=Créer votre foyer'); assert 'vous invite' not in txt()
+    page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+
+    # --- Parent B : rejoint
+    login('b@ex.fr'); page.wait_for_selector('text=Sécuriser votre compte')
+    page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
+    page.wait_for_selector('text=Rejoindre le foyer'); assert 'a@ex.fr' in txt(); shot('05-join')
+    page.fill('input[name=me]', 'Bob'); page.click('button:has-text("Rejoindre le foyer")')
+    page.wait_for_selector('nav.tabbar'); shot('06-main-empty')
+
+    # --- B ajoute une dépense
+    page.click('nav button:has-text("Ajouter")'); page.wait_for_selector('input[name=amount]')
+    page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie'); page.select_option('select[name=cat]', 'Santé')
+    assert 'Alice devra 17,25' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
+    shot('07-add-form')
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('text=Dernières écritures'); page.wait_for_selector('.item')
+    assert 'En attente de Alice' in txt(); shot('08-home-bob')
+    # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
+    page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
+    assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s; shot('09-detail-own')
+    page.click('button:has-text("Fermer")')
+    page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); shot('10-settings')
+    digest_b = page.inner_text('.digest')
+    page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+
+    # --- A : connexion + second facteur, puis validation
+    login('a@ex.fr'); page.wait_for_selector('text=Second facteur'); shot('11-mfa-challenge')
+    page.fill('input[name=code]', '000000'); page.click('button:has-text("Valider")'); page.wait_for_selector('.banner.bad')
+    page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
+    page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À valider par vous (1)' in txt(); assert 'Pharmacie' in txt()
+    page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
+    assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s; shot('13-detail-other')
+    page.click('.sheet button:has-text("Valider")'); page.wait_for_selector('.sheet textarea'); page.click('.sheet form button:has-text("Valider")')
+    page.wait_for_selector('.banner.ok'); page.wait_for_selector('.balance')
+    t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
+    assert 'Vous devez 17,25 € à Bob' in t, t; shot('14-balance-confirmed')
+
+    # --- A ajoute, corrige, regarde le journal
+    page.click('nav button:has-text("Ajouter")'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine'); page.select_option('select[name=cat]', 'École')
+    page.click('.chip-btn:has-text("30 %")'); page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
+    t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
+    assert 'Avec les écritures en attente' in t, t
+    page.click('nav button:has-text("Journal")'); page.click('button:has-text("Tout")'); page.wait_for_selector('.item'); shot('15-journal')
+    page.locator('.item-btn', has_text='Cantine').click(); page.click('.sheet button:has-text("Corriger")')
+    page.wait_for_selector('text=Vous corrigez une écriture'); assert page.input_value('input[name=desc]') == 'Cantine'
+    page.fill('input[name=amount]', '120'); page.fill('input[name=note]', 'Montant corrigé'); shot('16-amend')
+    page.click('button:has-text("Enregistrer la correction")'); page.wait_for_selector('.balance')
+    page.click('nav button:has-text("Journal")'); page.click('button:has-text("Tout")')
+    page.locator('.item-btn', has_text='Cantine').click(); page.wait_for_selector('text=Historique des versions'); shot('17-history')
+    s = page.inner_text('.sheet'); assert '120,00' in s.replace('\xa0', ' ').replace('\u202f', ' ') and 'Montant corrigé' in s
+    # Annulation
+    page.click('.sheet button:has-text("Annuler l’écriture")'); page.fill('.sheet input[name=note]', 'Doublon'); page.click('.sheet form button:has-text("Annuler l’écriture")')
+    page.wait_for_selector('.banner.ok'); page.click('nav button:has-text("Journal")'); page.click('summary:has-text("Annulées")'); page.wait_for_selector('.item.voided'); shot('18-voided')
+    page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); digest_a = page.inner_text('.digest')
+
+    # --- Contestation par B
+    page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+    login('b@ex.fr'); page.wait_for_selector('text=Second facteur'); page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
+    page.wait_for_selector('nav.tabbar'); page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest')
+    assert page.inner_text('.digest') != digest_b  # le journal a évolué
+    print('digest A/B:', digest_a, page.inner_text('.digest'))
+    shot('19-settings-bob')
+    # --- Contenu hostile saisi par l'autre parent : doit rester du texte inerte
+    page.click('nav button:has-text("Ajouter")'); page.wait_for_selector('input[name=amount]')
+    page.fill('input[name=amount]', '1'); page.fill('input[name=desc]', '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>')
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
+    page.click('nav button:has-text("Ajouter")'); page.fill('input[name=amount]', '2'); page.fill('input[name=desc]', '=HYPERLINK("http://evil","x")')
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
+    page.click('nav button:has-text("Journal")'); page.click('button:has-text("Tout")'); page.wait_for_timeout(300)
+    assert page.evaluate('window.__xss') is None
+    assert '<img src=x' in txt() and page.locator('#app img').count() == 0
+    page.click('nav button:has-text("Réglages")')
+    with page.expect_download() as dl: page.click('button:has-text("Exporter en CSV")')
+    csv = open(dl.value.path(), encoding='utf-8-sig').read()
+    assert "\"'=HYPERLINK" in csv, csv   # formule neutralisée
+    assert csv.count(chr(10)) >= 3
+    print('CSV OK, XSS inerte')
+    # Hors ligne
+    ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
+    page.click('nav button:has-text("Ajouter")'); page.wait_for_selector('.banner.warn'); shot('20-offline')
+    b.close()
+
+print('ERRORS:', errors if errors else 'none')
+sys.exit(1 if [e for e in errors if 'Failed to load resource' not in e[1]] else 0)

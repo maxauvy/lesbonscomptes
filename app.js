@@ -1,0 +1,738 @@
+// Les Bons Comptes : interface (JS natif, sans build).
+// Règle d'or côté sécurité : ce fichier N'EST PAS une frontière de confiance.
+// Toutes les règles (identité, validation, immuabilité, isolation) sont
+// imposées par la base (supabase/schema.sql). Ici on ne fait que de l'affichage.
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import {
+  CATEGORIES, parseEuros, formatEuros, buildState, describeNet, netForUser,
+  otherOwesCents, journalDigest,
+} from './ledger.js';
+
+const root = document.getElementById('app');
+const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i.test(SUPABASE_URL || '') && !!SUPABASE_ANON_KEY && !/VOTRE/.test(SUPABASE_ANON_KEY);
+
+// ---------------------------------------------------------------- utilitaires DOM
+// Jamais d'innerHTML avec des données : le texte saisi par l'autre parent est NON FIABLE.
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (k === 'value') n.value = v;
+    else if (v === true) n.setAttribute(k, '');
+    else n.setAttribute(k, String(v));
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return n;
+}
+const uuid = () => crypto.randomUUID();
+const todayLocal = () => new Date().toLocaleDateString('sv');
+const fmtDay = (ymd) => {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+const fmtStamp = (iso) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+const ERR = {
+  author_mismatch: 'Identité incohérente : action refusée.',
+  reviewer_mismatch: 'Identité incohérente : action refusée.',
+  cannot_review_own_entry: 'Vous ne pouvez pas valider votre propre écriture : c’est à l’autre parent de le faire.',
+  only_author_can_amend: 'Seul l’auteur d’une écriture peut la corriger ou l’annuler.',
+  entry_superseded: 'Cette écriture vient d’être corrigée. Actualisez pour voir la dernière version.',
+  not_a_member: 'Accès refusé à ce foyer.',
+  household_incomplete: 'L’autre parent n’a pas encore rejoint le foyer.',
+  no_invitation: 'Aucune invitation valide pour votre adresse e-mail.',
+  household_full: 'Ce foyer est déjà complet.',
+  same_email: 'Indiquez l’adresse e-mail de l’AUTRE parent.',
+  invalid_email: 'Adresse e-mail invalide.',
+  mfa_required: 'La double authentification est requise.',
+  email_not_confirmed: 'Adresse e-mail non vérifiée.',
+  already_member: 'Vous faites déjà partie d’un foyer.',
+  bad_receipt_path: 'Justificatif invalide.',
+  date_in_future: 'Date trop éloignée dans le futur.',
+  ledger_is_append_only: 'Le journal ne peut pas être modifié : ajoutez une correction.',
+  reviews_contest_needs_comment: 'Expliquez brièvement pourquoi vous contestez.',
+  entries_expense_ok: 'Vérifiez les champs (montant, description, catégorie, part).',
+  entries_one_successor: 'Cette écriture a déjà été corrigée : actualisez.',
+};
+function errText(e) {
+  const m = String(e?.message || e || '');
+  for (const k of Object.keys(ERR)) if (m.includes(k)) return ERR[k];
+  if (e?.status === 429 || /rate limit|too many/i.test(m)) return 'Trop de tentatives ou d’e-mails envoyés : patientez quelques minutes.';
+  if (/TOTP|mfa_verification|invalid.*code/i.test(m)) return 'Code incorrect : vérifiez celui affiché dans votre application d’authentification.';
+  if (/expired or is invalid|invalid.*token|otp/i.test(m)) return 'Code incorrect ou expiré. Demandez-en un nouveau si besoin.';
+  if (/signups? not allowed|signup.*disabled/i.test(m)) return 'Les inscriptions sont fermées. Seules les adresses déjà inscrites peuvent se connecter.';
+  return `Une erreur est survenue (${m.slice(0, 120)}).`;
+}
+const isNetworkError = (e) => !e?.code && !e?.status && (!navigator.onLine || /fetch|network|load failed/i.test(String(e?.message || e)));
+
+// ---------------------------------------------------------------- état
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota / mode privé */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
+};
+const S = {
+  sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
+  view: null, digest: null, tab: 'home', filter: 'todo', sheet: null, flash: null, busy: false,
+  queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
+};
+let channel = null;
+let pollTimer = null;
+
+function flash(type, text) {
+  S.flash = { type, text };
+  rerender();
+  clearTimeout(flash.t);
+  flash.t = setTimeout(() => { S.flash = null; rerender(); }, type === 'err' ? 9000 : 4000);
+}
+function show(screen, ctx = {}) { S.screen = screen; S.ctx = ctx; S.sheet = null; render(); }
+async function busy(fn) {
+  if (S.busy) return;
+  S.busy = true; render();
+  try { return await fn(); } finally { S.busy = false; render(); }
+}
+
+// ---------------------------------------------------------------- démarrage / routage
+async function init() {
+  if (!CONFIGURED) return show('config');
+  S.sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+  // Ne pas appeler d'API Supabase dans ce callback (risque de blocage) : on diffère.
+  S.sb.auth.onAuthStateChange((evt) => {
+    if (evt === 'SIGNED_OUT') setTimeout(() => { teardown(); show('login'); }, 0);
+  });
+  window.addEventListener('online', () => { S.offline = false; setTimeout(() => { flushQueue().then(() => refreshData()); }, 0); render(); });
+  window.addEventListener('offline', () => { S.offline = true; render(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.screen === 'main') refreshData(); });
+  await route();
+}
+
+async function route() {
+  S.flash = null;
+  const cache = LS.get('cache', null);
+  if (!navigator.onLine && cache && cache.uid) {            // lancement hors ligne : lecture seule + file d'attente
+    Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews });
+    S.me = S.members.find((m) => m.user_id === cache.uid);
+    recompute();
+    return show('main');
+  }
+  const { data: { session } } = await S.sb.auth.getSession();
+  if (!session) return show('login');
+  S.user = session.user;
+  const { data: aal, error: aalErr } = await S.sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aalErr) { flash('err', errText(aalErr)); return show('login'); }
+  if (aal.currentLevel !== 'aal2') return show(aal.nextLevel === 'aal2' ? 'mfa-challenge' : 'mfa-enroll');
+  await loadHousehold();
+}
+
+async function loadHousehold() {
+  const { data: members, error } = await S.sb.from('members').select('*').order('slot');
+  if (error) { flash('err', errText(error)); return show('login'); }
+  if (!members.length) {
+    const { data: inv, error: e2 } = await S.sb.rpc('my_pending_invitations');
+    if (e2) flash('err', errText(e2));
+    S.invites = inv || [];
+    return show(S.invites.length ? 'join' : 'create');
+  }
+  S.members = members;
+  S.me = members.find((m) => m.user_id === S.user.id);
+  if (members.length < 2) {
+    const { data: inv } = await S.sb.from('invitations').select('*').maybeSingle();
+    return show('waiting', { invitation: inv });
+  }
+  await refreshData();
+  subscribe();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => { if (!document.hidden) refreshData(); }, 90000);
+  flushQueue();
+  show('main');
+}
+
+function teardown() {
+  if (channel) { S.sb.removeChannel(channel); channel = null; }
+  clearInterval(pollTimer);
+  Object.assign(S, {
+    user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
+    tab: 'home', filter: 'todo', sheet: null, draft: null, flash: null, invites: [], lastSync: null,
+  });
+}
+
+async function fetchAll(table) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await S.sb.from(table).select('*').order('created_at').order('id').range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) return rows;
+  }
+}
+async function refreshData() {
+  if (S.offline || !S.sb) return;
+  try {
+    const [entries, reviews] = await Promise.all([fetchAll('entries'), fetchAll('reviews')]);
+    S.entries = entries; S.reviews = reviews; S.lastSync = new Date();
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews });
+    recompute();
+    await digestNow();
+    if (S.screen === 'main') rerender();
+  } catch (e) {
+    if (!isNetworkError(e)) flash('err', errText(e));
+  }
+}
+function recompute() { S.view = buildState(S.entries, S.reviews, S.members); }
+async function digestNow() { S.digest = await journalDigest(S.entries, S.reviews); }
+
+function subscribe() {
+  if (channel || !S.members.length) return;
+  const hid = S.members[0].household_id;
+  let t;
+  const onChange = () => { clearTimeout(t); t = setTimeout(refreshData, 400); };
+  channel = S.sb.channel(`hh-${hid}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'entries', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reviews', filter: `household_id=eq.${hid}` }, onChange)
+    .subscribe();
+}
+
+// ---------------------------------------------------------------- file d'attente d'envoi (hors ligne)
+// Chaque ligne a un identifiant généré ici : renvoyer deux fois est sans effet (23505).
+function saveQueue() { LS.set('queue', S.queue); }
+async function flushQueue() {
+  if (S.offline || !S.sb || !S.queue.length) return;
+  const rest = [];
+  let stop = false;
+  for (const item of S.queue) {
+    if (stop) { rest.push(item); continue; }
+    const table = item.t === 'entry' ? 'entries' : 'reviews';
+    const { error } = await S.sb.from(table).insert(item.row);
+    if (!error || error.code === '23505') continue;                 // envoyé (ou déjà reçu)
+    if (isNetworkError(error)) { rest.push(item); stop = true; continue; }
+    flash('err', `Un envoi a été refusé : ${errText(error)}`);       // refus définitif : on ne le rejoue pas
+  }
+  S.queue = rest; saveQueue();
+  if (S.queue.length !== 0) render();
+}
+async function submitRow(t, row) {
+  S.queue.push({ t, row }); saveQueue();
+  await flushQueue();
+  await refreshData();
+  const stuck = S.queue.some((i) => i.row.id === row.id);
+  if (stuck) flash('ok', 'Enregistré sur cet appareil : sera envoyé dès que la connexion revient.');
+  return !stuck;
+}
+
+// ---------------------------------------------------------------- vues : écrans d'accès
+function card(...kids) { return h('main', { class: 'card narrow' }, ...kids); }
+function field(label, input, hint) {
+  return h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
+}
+function btn(text, onclick, cls = 'primary', extra = {}) {
+  return h('button', { type: 'button', class: `btn ${cls}`, onclick, disabled: S.busy || extra.disabled }, text);
+}
+function brand() { return h('div', { class: 'brand' }, h('span', { class: 'dot a' }), h('span', { class: 'dot b' }), h('strong', {}, 'Les Bons Comptes')); }
+
+function viewConfig() {
+  return card(brand(), h('h1', {}, 'Configuration manquante'),
+    h('p', {}, 'Ouvrez le fichier ', h('code', {}, 'config.js'), ' et renseignez l’URL du projet Supabase et la clé publique, puis republiez. Voir le README, étape 3.'));
+}
+
+function viewLogin() {
+  const c = S.ctx;
+  const emailStep = !c.sent;
+  const form = h('form', {
+    class: 'stack', autocomplete: 'on',
+    onsubmit: (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      busy(async () => {
+        if (emailStep) {
+          const email = String(fd.get('email')).trim().toLowerCase();
+          const { error } = await S.sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+          if (error) return flash('err', errText(error));
+          show('login', { sent: true, email, at: Date.now() });
+        } else {
+          const token = String(fd.get('code')).replace(/\s/g, '');
+          const { error } = await S.sb.auth.verifyOtp({ email: c.email, token, type: 'email' });
+          if (error) return flash('err', errText(error));
+          await route();
+        }
+      });
+    },
+  },
+  emailStep
+    ? [field('Votre adresse e-mail', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email', inputmode: 'email', autofocus: true, value: c.email || '' })),
+      h('button', { class: 'btn primary', disabled: S.busy }, 'Recevoir un code')]
+    : [h('p', {}, 'Un code à usage unique a été envoyé à ', h('strong', {}, c.email), '. Il est valable une heure.'),
+      field('Code reçu par e-mail', h('input', { name: 'code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,10}', minlength: 6, maxlength: 12, required: true, autofocus: true })),
+      h('button', { class: 'btn primary', disabled: S.busy }, 'Se connecter'),
+      h('button', { type: 'button', class: 'btn link', onclick: () => show('login', { email: c.email }) }, 'Changer d’adresse / renvoyer un code')]);
+  return card(brand(), h('h1', {}, 'Connexion'),
+    h('p', { class: 'muted' }, 'Pas de mot de passe : un code vous est envoyé par e-mail. Une seconde vérification (application d’authentification) est ensuite demandée.'), form);
+}
+
+async function startEnroll() {
+  const { data: f } = await S.sb.auth.mfa.listFactors();
+  for (const x of (f?.all || [])) if (x.status === 'unverified') await S.sb.auth.mfa.unenroll({ factorId: x.id });
+  const { data, error } = await S.sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Appareil ${new Date().toLocaleDateString('fr-FR')} ${Math.random().toString(36).slice(2, 6)}` });
+  if (error) { flash('err', errText(error)); return null; }
+  return data;
+}
+function viewMfaEnroll() {
+  const c = S.ctx;
+  if (!c.factor && !c.loading) {
+    c.loading = true;
+    startEnroll().then((factor) => { if (factor) { S.ctx = { ...S.ctx, factor, loading: false }; render(); } else S.ctx.loading = false; });
+  }
+  const f = c.factor;
+  return card(brand(), h('h1', {}, 'Sécuriser votre compte'),
+    h('p', {}, 'Pour que personne ne puisse se connecter à votre place, même en ayant accès à votre boîte mail, ce service exige un second facteur : un code à 6 chiffres généré par une application d’authentification sur VOTRE téléphone.'),
+    h('ol', { class: 'steps' },
+      h('li', {}, 'Installez une application d’authentification (Google Authenticator, Microsoft Authenticator, 2FAS, Aegis, Bitwarden…).'),
+      h('li', {}, 'Ajoutez un compte en scannant ce QR code :')),
+    f ? h('div', { class: 'qr' }, h('img', { src: f.totp.qr_code, alt: 'QR code à scanner', width: 200, height: 200 })) : h('p', { class: 'muted' }, 'Préparation…'),
+    f ? h('details', {}, h('summary', {}, 'Saisir la clé à la main'), h('code', { class: 'secret' }, f.totp.secret)) : null,
+    f ? h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const code = String(new FormData(ev.target).get('code')).replace(/\s/g, '');
+        busy(async () => {
+          const { error } = await S.sb.auth.mfa.challengeAndVerify({ factorId: f.id, code });
+          if (error) return flash('err', errText(error));
+          if (c.returnTo) { S.ctx = {}; S.tab = c.returnTo; flash('ok', 'Nouvel appareil ajouté.'); return show('main'); }
+          await route();
+        });
+      },
+    }, field('Code à 6 chiffres affiché par l’application', h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,8}', required: true })),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Activer'),
+    c.returnTo ? h('button', { type: 'button', class: 'btn link', onclick: () => { S.sb.auth.mfa.unenroll({ factorId: f.id }); show('main'); } }, 'Annuler') : null) : null);
+}
+
+function viewMfaChallenge() {
+  return card(brand(), h('h1', {}, 'Second facteur'),
+    h('p', {}, 'Saisissez le code à 6 chiffres affiché par votre application d’authentification.'),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const code = String(new FormData(ev.target).get('code')).replace(/\s/g, '');
+        busy(async () => {
+          const { data: f } = await S.sb.auth.mfa.listFactors();
+          const factor = (f?.totp || []).find((x) => x.status === 'verified');
+          if (!factor) return show('mfa-enroll');
+          const { error } = await S.sb.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+          if (error) return flash('err', errText(error));
+          await route();
+        });
+      },
+    }, field('Code', h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,8}', required: true, autofocus: true })),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Valider'),
+    h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
+}
+
+function viewCreate() {
+  return card(brand(), h('h1', {}, 'Créer votre foyer'),
+    h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’AUTRE parent : lui seul (après vérification de cette adresse par code) pourra rejoindre le foyer. Le foyer est limité à deux personnes, définitivement.'),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        busy(async () => {
+          const { error } = await S.sb.rpc('create_household', {
+            p_household_name: String(fd.get('hname')).trim(), p_my_name: String(fd.get('me')).trim(), p_partner_email: String(fd.get('partner')).trim(),
+          });
+          if (error) return flash('err', errText(error));
+          await loadHousehold();
+        });
+      },
+    },
+    field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name' })),
+    field('Nom du foyer', h('input', { name: 'hname', required: true, maxlength: 80, value: 'Frais des enfants' })),
+    field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : elle ne peut être corrigée que tant que l’autre parent n’a pas rejoint.'),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Créer le foyer'),
+    h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
+}
+
+function viewJoin() {
+  const inv = S.invites[0];
+  return card(brand(), h('h1', {}, 'Rejoindre le foyer'),
+    h('div', { class: 'callout' },
+      h('p', {}, h('strong', {}, inv.inviter_name), ' (', h('strong', {}, inv.inviter_email), ') vous invite à rejoindre « ', inv.household_name, ' ».'),
+      h('p', { class: 'muted' }, 'Vérifiez que cette adresse est bien celle de l’autre parent avant de continuer. En cas de doute, ne rejoignez pas et contactez-le/la par un autre moyen.')),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const me = String(new FormData(ev.target).get('me')).trim();
+        busy(async () => {
+          const { error } = await S.sb.rpc('accept_invitation', { p_household: inv.household_id, p_my_name: me });
+          if (error) return flash('err', errText(error));
+          await loadHousehold();
+        });
+      },
+    },
+    field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name' })),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Rejoindre le foyer'),
+    h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
+}
+
+function viewWaiting() {
+  const inv = S.ctx.invitation;
+  return card(brand(), h('h1', {}, 'En attente de l’autre parent'),
+    h('p', {}, 'Invitation envoyée à ', h('strong', {}, inv?.email || '…'), inv ? ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')})` : '', '.'),
+    h('p', {}, 'Il/elle doit ouvrir ce lien, se connecter avec cette adresse, activer son second facteur puis rejoindre le foyer :'),
+    h('code', { class: 'secret' }, location.href.split('#')[0]),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const email = String(new FormData(ev.target).get('email')).trim();
+        busy(async () => {
+          const { error } = await S.sb.rpc('renew_invitation', { p_partner_email: email });
+          if (error) return flash('err', errText(error));
+          flash('ok', 'Invitation mise à jour.');
+          await loadHousehold();
+        });
+      },
+    }, h('details', {}, h('summary', {}, 'Corriger l’adresse / prolonger l’invitation'),
+      field('Adresse e-mail de l’autre parent', h('input', { name: 'email', type: 'email', required: true })),
+      h('button', { class: 'btn' }, 'Mettre à jour')),
+    ),
+    h('div', { class: 'row' }, btn('Actualiser', () => busy(loadHousehold), 'btn'), btn('Se déconnecter', () => S.sb.auth.signOut(), 'link')));
+}
+
+// ---------------------------------------------------------------- vue principale
+function nameOf(userId) { return S.members.find((m) => m.user_id === userId)?.display_name || '?'; }
+const other = () => S.members.find((m) => m.user_id !== S.user.id);
+const isMine = (e) => e.author === S.user.id;
+
+function statusChip(it) {
+  if (it.status === 'accepted') return h('span', { class: 'chip ok' }, it.kind === 'settlement' ? 'Reçu' : 'Validé');
+  if (it.status === 'contested') return h('span', { class: 'chip bad' }, 'Contesté');
+  return h('span', { class: 'chip wait' }, isMine(it) ? `En attente de ${other().display_name}` : 'À valider');
+}
+function itemTitle(it) {
+  return it.kind === 'settlement'
+    ? `Virement de ${nameOf(it.author)} à ${nameOf(S.members.find((m) => m.user_id !== it.author).user_id)}`
+    : it.description;
+}
+function itemRow(it) {
+  const detail = it.kind === 'settlement' ? (it.description || 'Remboursement') : `${it.category} · payé par ${nameOf(it.author)}`;
+  return h('li', { class: `item ${it.status}` },
+    h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
+      h('div', { class: 'item-main' },
+        h('span', { class: 'item-title' }, itemTitle(it)),
+        h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · ${detail}`)),
+      h('div', { class: 'item-side' },
+        h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
+        statusChip(it))));
+}
+
+function balanceCard() {
+  const v = S.view;
+  const me = S.me;
+  const conf = describeNet(v.confirmedNet, S.members);
+  const proj = describeNet(v.projectedNet, S.members);
+  const sentence = (d) => (d.settled ? 'Vous êtes à jour' : d.debtor.user_id === me.user_id
+    ? `Vous devez ${formatEuros(d.cents)} à ${d.creditor.display_name}`
+    : `${d.debtor.display_name} vous doit ${formatEuros(d.cents)}`);
+  const mine = netForUser(v.confirmedNet, S.members, S.user.id);
+  return h('section', { class: `balance ${conf.settled ? 'even' : mine > 0 ? 'owe' : 'owed'}` },
+    h('p', { class: 'cap' }, 'Solde confirmé'),
+    h('p', { class: 'big' }, sentence(conf)),
+    (v.projectedNet !== v.confirmedNet) ? h('p', { class: 'sub' }, `Avec les écritures en attente : ${sentence(proj).replace(/^./, (c) => c.toLowerCase())}`) : null,
+    v.contestedCount ? h('p', { class: 'sub warn' }, `${v.contestedCount} écriture(s) contestée(s), exclue(s) du calcul`) : null);
+}
+
+function viewHome() {
+  const v = S.view;
+  const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
+  const mineContested = v.items.filter((i) => i.status === 'contested' && isMine(i));
+  return h('div', { class: 'stack' },
+    balanceCard(),
+    h('div', { class: 'row' },
+      btn('Ajouter une dépense', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'expense'; render(); }),
+      btn('J’ai remboursé…', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'settlement'; render(); }, 'btn')),
+    todo.length ? h('section', {}, h('h2', {}, `À valider par vous (${todo.length})`), h('ul', { class: 'list' }, todo.map(itemRow))) : null,
+    mineContested.length ? h('section', {}, h('h2', {}, 'Contestées : à corriger ou annuler'), h('ul', { class: 'list' }, mineContested.map(itemRow))) : null,
+    h('section', {}, h('h2', {}, 'Dernières écritures'),
+      v.items.length ? h('ul', { class: 'list' }, v.items.slice(0, 5).map(itemRow)) : h('p', { class: 'muted' }, 'Rien pour l’instant. Chacun enregistre ce que lui-même a payé ; l’autre valide.')));
+}
+
+function viewJournal() {
+  const v = S.view;
+  const f = S.filter;
+  const mineOrAll = {
+    todo: (i) => i.status === 'pending' || i.status === 'contested',
+    mine: (i) => isMine(i),
+    all: () => true,
+  }[f] || (() => true);
+  const list = v.items.filter(mineOrAll);
+  return h('div', { class: 'stack' },
+    h('div', { class: 'seg', role: 'tablist' },
+      [['todo', 'En cours'], ['mine', 'Les miennes'], ['all', 'Tout']].map(([k, label]) =>
+        h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': f === k, onclick: () => { S.filter = k; render(); } }, label))),
+    list.length ? h('ul', { class: 'list' }, list.map(itemRow)) : h('p', { class: 'muted' }, 'Aucune écriture dans cette vue.'),
+    v.voided.length ? h('details', {}, h('summary', {}, `Annulées (${v.voided.length})`),
+      h('ul', { class: 'list' }, v.voided.map((it) => h('li', { class: 'item voided' },
+        h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Virement' : it.description),
+          h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · annulée par ${nameOf(it.author)} le ${fmtStamp(it.voided_at)}${it.voided_note ? ` : ${it.voided_note}` : ''}`)),
+        h('span', { class: 'amount' }, formatEuros(it.amount_cents)))))) : null);
+}
+
+// -- ajout / correction
+function viewAdd() {
+  const d = S.draft || {};
+  const v = (name, fallback) => d._vals?.[name] ?? fallback;
+  const kind = d.kind || S.ctx.kind || 'expense';
+  const o = other();
+  const amend = d.supersedes;
+  const share0 = v('share', d.author_share_pct ?? 50);
+  const hintEl = h('p', { class: 'hint calc' }, '');
+  const upd = (form) => {
+    const cents = parseEuros(form.elements.amount?.value);
+    if (kind === 'expense') {
+      const share = Math.min(100, Math.max(0, Number(form.elements.share.value)));
+      hintEl.textContent = cents ? `${o.display_name} devra ${formatEuros(otherOwesCents({ kind: 'expense', amount_cents: cents, author_share_pct: share }))} (votre part : ${formatEuros(cents - otherOwesCents({ kind: 'expense', amount_cents: cents, author_share_pct: share }))}).` : '';
+    } else hintEl.textContent = cents ? `Vous déclarez avoir versé ${formatEuros(cents)} à ${o.display_name}. Il/elle devra confirmer la réception.` : '';
+  };
+  const form = h('form', {
+    class: 'stack',
+    oninput: (ev) => {
+      const vals = {};
+      for (const [k, x] of new FormData(ev.currentTarget)) if (typeof x === 'string') vals[k] = x;
+      S.draft = { ...(S.draft || {}), kind, supersedes: amend, _vals: vals };
+      upd(ev.currentTarget);
+    },
+    onsubmit: (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      const cents = parseEuros(fd.get('amount'));
+      if (!cents) return flash('err', 'Montant invalide (ex. 42,50).');
+      const row = {
+        id: uuid(), household_id: S.members[0].household_id, kind, amount_cents: cents,
+        spent_on: String(fd.get('date')), supersedes: amend || null,
+        note: String(fd.get('note') || '').trim() || null,
+      };
+      if (kind === 'expense') {
+        Object.assign(row, {
+          description: String(fd.get('desc')).trim(), category: String(fd.get('cat')),
+          author_share_pct: Math.min(100, Math.max(0, Math.round(Number(fd.get('share'))))),
+        });
+      } else row.description = String(fd.get('desc') || '').trim() || null;
+      busy(async () => {
+        const file = fd.get('receipt');
+        if (kind === 'expense' && file && file.size) {
+          if (S.offline) return flash('err', 'Hors ligne : ajoutez le justificatif plus tard, ou enregistrez sans.');
+          try { row.receipt_path = await uploadReceipt(file, row.household_id); } catch (e) { return flash('err', e.message || errText(e)); }
+        } else if (amend && d.receipt_path && kind === 'expense') row.receipt_path = d.receipt_path;
+        const sent = await submitRow('entry', row);
+        S.draft = null; S.tab = 'home';
+        if (sent) flash('ok', amend ? 'Correction enregistrée : l’autre parent doit la valider à nouveau.' : 'Enregistré. L’autre parent doit maintenant le valider.');
+      });
+    },
+  },
+  amend ? h('div', { class: 'callout' }, 'Vous corrigez une écriture. La version précédente reste visible dans l’historique et la nouvelle version devra être revalidée par l’autre parent.') : null,
+  h('div', { class: 'seg' }, [['expense', 'Dépense'], ['settlement', 'Remboursement']].map(([k, l]) =>
+    h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
+  h('p', { class: 'muted' }, kind === 'expense'
+    ? 'Enregistrez uniquement ce que VOUS avez payé. L’autre parent enregistre ses propres dépenses.'
+    : `Enregistrez un virement que VOUS avez fait à ${o.display_name}.`),
+  field('Montant (€)', h('input', { name: 'amount', inputmode: 'decimal', required: true, autocomplete: 'off', value: v('amount', d.amount_cents ? String(d.amount_cents / 100).replace('.', ',') : '') })),
+  field('Date', h('input', { name: 'date', type: 'date', required: true, value: v('date', d.spent_on || todayLocal()), max: todayLocal() })),
+  kind === 'expense' ? [
+    field('Description', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Cantine novembre' })),
+    field('Catégorie', h('select', { name: 'cat' }, CATEGORIES.map((c) => h('option', { value: c, selected: v('cat', d.category || 'Autre') === c }, c)))),
+    h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Ma part (%)'),
+      h('div', { class: 'chips' }, [0, 30, 50, 70].map((p) => h('button', { type: 'button', class: 'chip-btn', onclick: (ev) => { const f = ev.target.form; f.elements.share.value = p; upd(f); } }, `${p} %`))),
+      h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 }),
+      h('span', { class: 'hint' }, '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Cette répartition sera validée par l’autre parent.')),
+    field('Justificatif (photo ou PDF, facultatif)', h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf' }), 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.'),
+  ] : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
+  field(amend ? 'Motif de la correction (visible par l’autre parent)' : 'Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', amend ? '' : (d.note || '')) })),
+  hintEl,
+  h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : 'Enregistrer'),
+  amend ? h('button', { type: 'button', class: 'btn link', onclick: () => { S.draft = null; S.tab = 'home'; render(); } }, 'Annuler la correction') : null);
+  queueMicrotask(() => upd(form));
+  return form;
+}
+
+async function uploadReceipt(file, householdId) {
+  let blob = file; let ext; let type = file.type;
+  if (file.type === 'application/pdf') { ext = 'pdf'; }
+  else {
+    try {
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('compression'))), 'image/jpeg', 0.82));
+      type = 'image/jpeg'; ext = 'jpg';
+    } catch { throw new Error('Image illisible. Utilisez une photo JPEG/PNG ou un PDF.'); }
+  }
+  if (blob.size > 5 * 1024 * 1024) throw new Error('Fichier trop volumineux (5 Mo maximum).');
+  const path = `${householdId}/${uuid()}.${ext}`;
+  const { error } = await S.sb.storage.from('receipts').upload(path, blob, { contentType: type, upsert: false });
+  if (error) throw error;
+  return path;
+}
+
+// -- sécurité / réglages
+function viewSettings() {
+  const o = other();
+  const csv = () => {
+    const rows = [['Date', 'Type', 'Payé/versé par', 'Description', 'Catégorie', 'Montant (€)', 'Part de l’auteur (%)', 'Dû par l’autre (€)', 'Statut', 'Note']];
+    for (const it of S.view.items) {
+      rows.push([it.spent_on, it.kind === 'settlement' ? 'Remboursement' : 'Dépense', nameOf(it.author), it.description || '', it.category || '',
+        (it.amount_cents / 100).toFixed(2).replace('.', ','), it.author_share_pct ?? '', (it.valueCents / 100).toFixed(2).replace('.', ','),
+        { accepted: 'Validé', pending: 'En attente', contested: 'Contesté' }[it.status], it.note || '']);
+    }
+    const esc = (v) => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
+    const blob = new Blob(['\ufeff', rows.map((r) => r.map(esc).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = h('a', { href: URL.createObjectURL(blob), download: `lesbonscomptes-${todayLocal()}.csv` });
+    document.body.append(a); a.click(); a.remove();
+  };
+  return h('div', { class: 'stack' },
+    h('section', { class: 'panel' }, h('h2', {}, 'Foyer'),
+      h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email))),
+      h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser le foyer et parlez-en.')),
+    h('section', { class: 'panel' }, h('h2', {}, 'Empreinte du journal'),
+      h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
+      h('p', { class: 'muted' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''}. Si vous et ${o.display_name} voyez la même empreinte au même nombre d’événements, vos journaux sont identiques. Notez-la ensemble de temps en temps (ex. à chaque règlement) : si le passé était modifié, elle changerait.`)),
+    h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
+      h('div', { class: 'stack' },
+        btn('Exporter en CSV', csv, 'btn'),
+        btn('Ajouter un autre appareil d’authentification', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
+        btn('Se déconnecter', () => {
+          if (S.queue.length && !confirm(`${S.queue.length} envoi(s) non transmis seront perdus. Se déconnecter quand même ?`)) return;
+          LS.del('cache'); S.queue = []; saveQueue(); S.sb.auth.signOut();
+        }, 'btn danger'))),
+    h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')));
+}
+
+// -- feuilles (détail / validation / annulation)
+function sheetView() {
+  const it = S.view.items.find((x) => x.id === S.sheet.id) || S.view.voided.find((x) => x.id === S.sheet.id);
+  const close = () => { S.sheet = null; render(); };
+  const wrap = (...kids) => h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, ...kids, h('button', { type: 'button', class: 'btn link', onclick: close }, 'Fermer')));
+  if (!it) { S.sheet = null; return null; }
+  const live = S.view.items.includes(it);
+
+  if (S.sheet.type === 'review') {
+    const accept = S.sheet.decision === 'accepted';
+    return wrap(h('h2', {}, accept ? (it.kind === 'settlement' ? 'Confirmer la réception' : 'Valider cette dépense') : 'Contester'),
+      h('p', {}, `${itemTitle(it)} · ${formatEuros(it.amount_cents)}`),
+      h('form', {
+        class: 'stack',
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          const comment = String(new FormData(ev.target).get('comment')).trim() || null;
+          busy(async () => {
+            const ok = await submitRow('review', { id: uuid(), entry_id: it.id, household_id: it.household_id, decision: S.sheet.decision, comment });
+            S.sheet = null;
+            if (ok) flash('ok', accept ? 'Validé.' : 'Contestation envoyée.');
+          });
+        },
+      }, field(accept ? 'Commentaire (facultatif)' : 'Pourquoi contestez-vous ?', h('textarea', { name: 'comment', rows: 3, maxlength: 500, required: !accept, autofocus: !accept })),
+      h('button', { class: `btn ${accept ? 'primary' : 'danger'}`, disabled: S.busy }, accept ? 'Valider' : 'Envoyer la contestation')));
+  }
+  if (S.sheet.type === 'void') {
+    return wrap(h('h2', {}, 'Annuler cette écriture'),
+      h('p', {}, `${itemTitle(it)} · ${formatEuros(it.amount_cents)}`),
+      h('p', { class: 'muted' }, 'L’écriture sortira du solde mais restera visible dans « Annulées ».'),
+      h('form', {
+        class: 'stack',
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          const note = String(new FormData(ev.target).get('note')).trim() || null;
+          busy(async () => {
+            const ok = await submitRow('entry', { id: uuid(), household_id: it.household_id, kind: 'void', supersedes: it.id, note });
+            S.sheet = null;
+            if (ok) flash('ok', 'Écriture annulée.');
+          });
+        },
+      }, field('Motif (facultatif)', h('input', { name: 'note', maxlength: 500 })), h('button', { class: 'btn danger', disabled: S.busy }, 'Annuler l’écriture')));
+  }
+
+  // détail
+  const mine = isMine(it);
+  const receipt = it.receipt_path ? h('button', { type: 'button', class: 'btn', onclick: async () => {
+    const { data, error } = await S.sb.storage.from('receipts').createSignedUrl(it.receipt_path, 120);
+    if (error) return flash('err', errText(error));
+    window.open(data.signedUrl, '_blank', 'noopener');
+  } }, 'Voir le justificatif') : null;
+  const lines = [
+    ['Date', fmtDay(it.spent_on)],
+    [it.kind === 'settlement' ? 'Versé par' : 'Payé par', nameOf(it.author)],
+    it.kind === 'expense' ? ['Catégorie', it.category] : null,
+    it.kind === 'expense' ? ['Répartition', `${it.author_share_pct} % pour ${nameOf(it.author)}, ${100 - it.author_share_pct} % pour l’autre`] : null,
+    it.kind === 'expense' ? ['Dû par l’autre', formatEuros(it.valueCents ?? otherOwesCents(it))] : null,
+    it.note ? ['Note', it.note] : null,
+    ['Saisi le', fmtStamp(it.created_at)],
+  ].filter(Boolean);
+  const actions = !live ? null
+    : mine
+      ? h('div', { class: 'row' },
+        btn('Corriger', () => { S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
+        btn('Annuler l’écriture', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
+      : h('div', { class: 'row' },
+        btn(it.kind === 'settlement' ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }),
+        btn('Contester', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn danger'));
+  return wrap(
+    h('h2', {}, itemTitle(it)), h('p', { class: 'big-amount' }, formatEuros(it.amount_cents)), live ? statusChip(it) : h('span', { class: 'chip' }, 'Annulée'),
+    h('dl', { class: 'kv' }, lines.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+    receipt,
+    live && it.reviews?.length ? h('div', {}, h('h3', {}, 'Validations'),
+      h('ul', { class: 'plain' }, it.reviews.map((r) => h('li', {}, `${fmtStamp(r.created_at)} · ${nameOf(r.reviewer)} : ${r.decision === 'accepted' ? 'validé' : 'contesté'}${r.comment ? ` : « ${r.comment} »` : ''}`)))) : null,
+    it.history?.length ? h('div', {}, h('h3', {}, 'Historique des versions'),
+      h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
+    actions);
+}
+
+function viewMain() {
+  const todo = S.view.items.filter((i) => i.status === 'pending' && !isMine(i)).length;
+  const tabs = [['home', 'Accueil', todo], ['journal', 'Journal'], ['add', 'Ajouter'], ['settings', 'Réglages']];
+  const body = { home: viewHome, journal: viewJournal, add: viewAdd, settings: viewSettings }[S.tab]();
+  return h('div', { class: 'shell' },
+    h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name)),
+    h('main', { class: 'content' }, body),
+    h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n]) =>
+      h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => { if (k !== 'add') S.draft = null; S.tab = k; render(); } },
+        label, n ? h('span', { class: 'badge' }, n) : null))));
+}
+
+// ---------------------------------------------------------------- rendu
+function banner() {
+  const kids = [];
+  if (S.offline) kids.push(h('div', { class: 'banner warn', role: 'status' }, 'Hors ligne : lecture seule des dernières données. Vos ajouts seront envoyés au retour de la connexion.'));
+  if (S.queue.length) kids.push(h('div', { class: 'banner', role: 'status' }, `${S.queue.length} envoi(s) en attente de transmission.`));
+  if (S.flash) kids.push(h('div', { class: `banner ${S.flash.type === 'err' ? 'bad' : 'ok'}`, role: S.flash.type === 'err' ? 'alert' : 'status' }, S.flash.text));
+  return h('div', { class: 'banners' }, kids);
+}
+const SCREENS = {
+  config: viewConfig, login: viewLogin, 'mfa-enroll': viewMfaEnroll, 'mfa-challenge': viewMfaChallenge,
+  create: viewCreate, join: viewJoin, waiting: viewWaiting, main: viewMain,
+  boot: () => card(brand(), h('p', { class: 'muted' }, 'Chargement…')),
+};
+function render() {
+  const y = window.scrollY;
+  root.replaceChildren(banner(), (SCREENS[S.screen] || SCREENS.boot)());
+  if (S.screen === 'main' && S.sheet) root.append(sheetView() ?? '');
+  window.scrollTo(0, y);
+}
+// Évite d'effacer un formulaire en cours de saisie quand des données arrivent.
+function rerender() { if (S.screen === 'main' && S.tab === 'add' && !S.sheet) { root.firstChild?.replaceWith(banner()); return; } render(); }
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* hors ligne non disponible */ });
+}
+render();
+init().catch((e) => { console.error(e); flash('err', errText(e)); show('login'); });
