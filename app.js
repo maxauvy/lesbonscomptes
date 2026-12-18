@@ -408,14 +408,21 @@ function viewWaiting() {
 }
 
 // ---------------------------------------------------------------- vue principale
+function avatar(m, cls = '') {
+  const initial = (m?.display_name || '?').trim().charAt(0).toUpperCase();
+  return h('span', { class: `av p${m?.slot || 0} ${cls}`, 'aria-hidden': 'true' }, initial);
+}
+const memberOf = (userId) => S.members.find((m) => m.user_id === userId);
 function nameOf(userId) { return S.members.find((m) => m.user_id === userId)?.display_name || '?'; }
 const other = () => S.members.find((m) => m.user_id !== S.user.id);
 const isMine = (e) => e.author === S.user.id;
 
-function statusChip(it) {
+function statusChip(it, short = false) {
   if (it.status === 'accepted') return h('span', { class: 'chip ok' }, it.kind === 'settlement' ? 'Reçu' : 'Validé');
   if (it.status === 'contested') return h('span', { class: 'chip bad' }, 'Contesté');
-  return h('span', { class: 'chip wait' }, isMine(it) ? `En attente de ${other().display_name}` : 'À valider');
+  if (!isMine(it)) return h('span', { class: 'chip wait' }, 'À valider');
+  const full = `En attente de ${other().display_name}`;
+  return h('span', { class: 'chip wait', title: full, 'aria-label': full }, short ? 'En attente' : full);
 }
 function itemTitle(it) {
   return it.kind === 'settlement'
@@ -423,15 +430,16 @@ function itemTitle(it) {
     : it.description;
 }
 function itemRow(it) {
-  const detail = it.kind === 'settlement' ? (it.description || 'Remboursement') : `${it.category} · payé par ${nameOf(it.author)}`;
+  const detail = it.kind === 'settlement' ? (it.description || 'Remboursement') : it.category;
   return h('li', { class: `item ${it.status}` },
     h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
+      avatar(memberOf(it.author), it.kind === 'settlement' ? 'transfer' : ''),
       h('div', { class: 'item-main' },
         h('span', { class: 'item-title' }, itemTitle(it)),
         h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · ${detail}`)),
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
-        statusChip(it))));
+        statusChip(it, true))));
 }
 
 function balanceCard() {
@@ -443,10 +451,17 @@ function balanceCard() {
     ? `Vous devez ${formatEuros(d.cents)} à ${d.creditor.display_name}`
     : `${d.debtor.display_name} vous doit ${formatEuros(d.cents)}`);
   const mine = netForUser(v.confirmedNet, S.members, S.user.id);
+  const flow = conf.settled
+    ? h('div', { class: 'flow even', 'aria-hidden': 'true' }, avatar(S.members[0], 'lg'), h('span', { class: 'flow-eq' }, '='), avatar(S.members[1], 'lg'))
+    : h('div', { class: 'flow', 'aria-hidden': 'true' },
+      h('span', { class: 'flow-who' }, avatar(conf.debtor, 'lg'), h('span', {}, conf.debtor.user_id === me.user_id ? 'Vous' : conf.debtor.display_name)),
+      h('span', { class: 'flow-line' }, h('span', { class: 'flow-amount' }, formatEuros(conf.cents))),
+      h('span', { class: 'flow-who' }, avatar(conf.creditor, 'lg'), h('span', {}, conf.creditor.user_id === me.user_id ? 'Vous' : conf.creditor.display_name)));
   return h('section', { class: `balance ${conf.settled ? 'even' : mine > 0 ? 'owe' : 'owed'}` },
-    h('p', { class: 'cap' }, 'Solde confirmé'),
+    flow,
     h('p', { class: 'big' }, sentence(conf)),
-    (v.projectedNet !== v.confirmedNet) ? h('p', { class: 'sub' }, `Avec les écritures en attente : ${sentence(proj).replace(/^./, (c) => c.toLowerCase())}`) : null,
+    h('p', { class: 'cap' }, 'Solde des écritures validées par vous deux'),
+    (v.projectedNet !== v.confirmedNet) ? h('p', { class: 'sub' }, `Avec les écritures en attente : ${sentence(proj).replace(/^V/, 'v')}`) : null,
     v.contestedCount ? h('p', { class: 'sub warn' }, `${v.contestedCount} écriture(s) contestée(s), exclue(s) du calcul`) : null);
 }
 
@@ -456,7 +471,7 @@ function viewHome() {
   const mineContested = v.items.filter((i) => i.status === 'contested' && isMine(i));
   return h('div', { class: 'stack' },
     balanceCard(),
-    h('div', { class: 'row' },
+    h('div', { class: 'row actions' },
       btn('Ajouter une dépense', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'expense'; render(); }),
       btn('J’ai remboursé…', () => { S.draft = null; S.tab = 'add'; S.ctx.kind = 'settlement'; render(); }, 'btn')),
     todo.length ? h('section', {}, h('h2', {}, `À valider par vous (${todo.length})`), h('ul', { class: 'list' }, todo.map(itemRow))) : null,
@@ -759,7 +774,7 @@ function viewMain() {
   const tabs = [['home', 'Accueil', todo], ['journal', 'Journal'], ['add', 'Ajouter'], ['settings', 'Réglages']];
   const body = { home: viewHome, journal: viewJournal, add: viewAdd, settings: viewSettings }[S.tab]();
   return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name)),
+    h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
     h('main', { class: 'content' }, body),
     h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n]) =>
       h('button', { type: 'button', class: S.tab === k ? 'on' : '', 'aria-current': S.tab === k ? 'page' : null, onclick: () => { if (k !== 'add') S.draft = null; S.tab = k; render(); } },
@@ -781,6 +796,7 @@ const SCREENS = {
 };
 function render() {
   const y = window.scrollY;
+  document.documentElement.dataset.me = S.me?.slot ? String(S.me.slot) : '';
   root.replaceChildren(banner(), (SCREENS[S.screen] || SCREENS.boot)());
   if (S.screen === 'main' && S.sheet) root.append(sheetView() ?? '');
   window.scrollTo(0, y);
