@@ -312,3 +312,18 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
   .chat-head { border-radius: var(--r-lg) var(--r-lg) 0 0; padding-top: .6rem; }
 }
 a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+
+/* -- Dépenses : résumé du mois et liste groupée par mois */
+.month { padding: 1rem 1.15rem .6rem; }
+.ms-head { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; }
+.ms-label { font-size: .85rem; font-weight: 700; color: var(--muted); }
+.ms-total { font-family: var(--round); font-size: 1.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ms-bar { display: flex; gap: 3px; height: 10px; margin-top: .7rem; }
+.ms-bar .seg-bar { border-radius: 5px; }
+.ms-legend { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-top: .5rem; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ms-who { display: inline-flex; align-items: center; gap: .35rem; }
+.ms-who.them { flex-direction: row-reverse; }
+.av.xs { width: 1.15rem; height: 1.15rem; font-size: .62rem; }
+.btn.link.ms-link { width: auto; min-height: 2.6rem; padding: 0; color: var(--me-text); font-weight: 700; text-decoration: none; }
+.month-group h2.month-head { display: flex; justify-content: space-between; margin: 0 .25rem .5rem; font-size: .88rem; color: var(--muted); font-family: inherit; }
+.month-group + .month-group { margin-top: 1.1rem; }

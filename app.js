@@ -103,7 +103,7 @@ const LS = {
 };
 const S = {
   sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
-  view: null, digest: null, tab: 'home', filter: 'todo', period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
+  view: null, digest: null, tab: 'home', filter: 'all', period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
   threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
@@ -187,7 +187,7 @@ function teardown() {
   clearInterval(pollTimer);
   Object.assign(S, {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
-    tab: 'home', filter: 'todo', sheet: null, draft: null, flash: null, invites: [], lastSync: null,
+    tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
   });
 }
@@ -612,7 +612,7 @@ function categoryChart() {
   return node;
 }
 
-// Le formulaire d'ajout n'a plus d'onglet : on l'ouvre depuis Accueil ou Dépenses,
+// Le formulaire d'ajout n'a plus d'onglet : on l'ouvre avec le bouton + de la barre du bas,
 // et on y revient après enregistrement ou abandon.
 function openAdd(kind) {
   S.draft = null; S.ctx.kind = kind;
@@ -620,10 +620,6 @@ function openAdd(kind) {
   S.tab = 'add'; render();
 }
 function leaveAdd() { S.draft = null; S.tab = S.addFrom || 'journal'; }
-const addButtons = () => h('div', { class: 'row actions' },
-  btn('Ajouter une dépense', () => openAdd('expense')),
-  btn('J’ai remboursé…', () => openAdd('settlement'), 'btn'));
-
 function viewHome() {
   const v = S.view;
   const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
@@ -644,21 +640,64 @@ function viewHome() {
         : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour enregistrer ce que vous avez payé ; l’autre parent validera.')));
 }
 
+// Résumé du mois : combien a été dépensé, et par qui (les contestées sont exclues).
+function monthSummary() {
+  const data = spendByCategory(S.view.items, periodRange('month'));
+  const o = other();
+  const mine = data.bySlot[S.me.slot] || 0;
+  const theirs = data.bySlot[o.slot] || 0;
+  const month = new Date().toLocaleDateString('fr-FR', { month: 'long' });
+  const who = (m, cents, cls) => h('span', { class: `ms-who ${cls}` }, avatar(m, 'xs'), `${m.user_id === S.user.id ? 'Vous' : m.display_name} ${formatEuros(cents)}`);
+  const node = h('section', { class: 'panel month' },
+    h('div', { class: 'ms-head' },
+      h('span', { class: 'ms-label' }, `${month.charAt(0).toUpperCase()}${month.slice(1)} · dépensé`),
+      h('span', { class: 'ms-total' }, formatEuros(data.total))),
+    data.total ? [
+      h('div', { class: 'ms-bar', 'aria-hidden': 'true' },
+        mine ? h('span', { class: `seg-bar c${S.me.slot}`, 'data-w': (mine / data.total) * 100 }) : null,
+        theirs ? h('span', { class: `seg-bar c${o.slot}`, 'data-w': (theirs / data.total) * 100 }) : null),
+      h('div', { class: 'ms-legend' }, who(S.me, mine, 'me'), who(o, theirs, 'them')),
+    ] : h('p', { class: 'muted small' }, 'Aucune dépense ce mois-ci.'),
+    S.view.items.some((i) => i.kind === 'expense')
+      ? h('button', { type: 'button', class: 'btn link ms-link', onclick: () => document.querySelector('.chart')?.scrollIntoView({ block: 'start' }) }, 'Voir par catégorie')
+      : null);
+  // Largeurs posées via CSSOM (la CSP interdit les attributs style="…").
+  node.querySelectorAll('.seg-bar').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
+  return node;
+}
+
+const monthLabel = (ymd) => {
+  const [y, m] = String(ymd).split('-').map(Number);
+  const s = new Date(y, m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
 function viewJournal() {
   const v = S.view;
   const f = S.filter;
-  const mineOrAll = {
+  const filters = {
+    all: () => true,
     todo: (i) => i.status === 'pending' || i.status === 'contested',
     mine: (i) => isMine(i),
-    all: () => true,
-  }[f] || (() => true);
-  const list = v.items.filter(mineOrAll);
+  };
+  const list = v.items.filter(filters[f] || filters.all);
+  const todoCount = v.items.filter(filters.todo).length;
+  // Regroupement par mois (les écritures sont déjà triées de la plus récente à la plus ancienne).
+  const groups = [];
+  for (const it of list) {
+    const key = String(it.spent_on).slice(0, 7);
+    if (groups.at(-1)?.key !== key) groups.push({ key, label: monthLabel(it.spent_on), items: [] });
+    groups.at(-1).items.push(it);
+  }
   return h('div', { class: 'stack' },
-    addButtons(),
+    monthSummary(),
     h('div', { class: 'seg', role: 'tablist' },
-      [['todo', 'En cours'], ['mine', 'Les miennes'], ['all', 'Tout']].map(([k, label]) =>
+      [['all', 'Tout'], ['todo', `À traiter${todoCount ? ` (${todoCount})` : ''}`], ['mine', 'Les miennes']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': f === k, onclick: () => { S.filter = k; render(); } }, label))),
-    list.length ? h('ul', { class: 'list' }, list.map(itemRow)) : h('p', { class: 'muted' }, 'Aucune écriture dans cette vue.'),
+    groups.length ? groups.map((g) => h('section', { class: 'month-group' },
+      h('h2', { class: 'month-head' }, h('span', {}, g.label), h('span', {}, `${g.items.length} écriture${g.items.length > 1 ? 's' : ''}`)),
+      h('ul', { class: 'list' }, g.items.map(itemRow))))
+      : h('p', { class: 'muted' }, f === 'todo' ? 'Rien à traiter : tout est validé.' : 'Aucune écriture dans cette vue. Appuyez sur + pour en ajouter une.'),
     v.voided.length ? h('details', {}, h('summary', {}, `Annulées (${v.voided.length})`),
       h('ul', { class: 'list' }, v.voided.map((it) => h('li', { class: 'item voided' },
         h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Virement' : it.description),

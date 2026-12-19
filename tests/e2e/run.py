@@ -57,15 +57,18 @@ with sync_playwright() as p:
     assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', '', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
 
     # --- B ajoute une dépense
-    page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
+    page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
     assert page.locator('nav button.on').inner_text() == 'Dépenses'
     page.click('button:has-text("Retour")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
-    page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
+    page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
     page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie'); page.select_option('select[name=cat]', 'Santé')
     assert 'Alice devra 17,25' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.seg button:has-text("Les miennes")'); page.wait_for_selector('.item')
-    assert 'Chez Alice' in txt(); shot('08-depenses-bob')
+    t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
+    assert 'Chez Alice' in t and 'À traiter (1)' in t and 'Vous 34,50 €' in t, t
+    assert page.locator('.month-head').count() == 1 and page.locator('button:has-text("Ajouter une dépense")').count() == 0
+    shot('08-depenses-bob')
     # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
     assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s; shot('09-detail-own')
@@ -186,7 +189,7 @@ with sync_playwright() as p:
 
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
-    page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('.banner.warn'); shot('20-offline')
+    page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')
     b.close()
 
 print('ERRORS:', errors if errors else 'none')
