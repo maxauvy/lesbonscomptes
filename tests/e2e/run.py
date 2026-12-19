@@ -54,7 +54,7 @@ with sync_playwright() as p:
     page.wait_for_selector('text=Rejoindre le foyer'); assert 'a@ex.fr' in txt(); shot('05-join')
     page.fill('input[name=me]', 'Bob'); page.click('button:has-text("Rejoindre le foyer")')
     page.wait_for_selector('nav.tabbar'); shot('06-main-empty')
-    assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
+    assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', '', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
 
     # --- B ajoute une dépense
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
@@ -65,7 +65,7 @@ with sync_playwright() as p:
     assert 'Alice devra 17,25' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.seg button:has-text("Les miennes")'); page.wait_for_selector('.item')
-    assert 'En attente' in txt(); shot('08-depenses-bob')
+    assert 'Chez Alice' in txt(); shot('08-depenses-bob')
     # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
     assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s; shot('09-detail-own')
@@ -88,19 +88,19 @@ with sync_playwright() as p:
     login('a@ex.fr'); page.wait_for_selector('text=Second facteur'); shot('11-mfa-challenge')
     page.fill('input[name=code]', '000000'); page.click('button:has-text("Valider")'); page.wait_for_selector('.banner.bad')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
-    page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À valider par vous' in txt() and page.locator('.act-review .count').inner_text() == '1'; assert 'Pharmacie' in txt()
+    page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À vous de valider' in txt() and page.locator('.todo .count').inner_text() == '1'; assert 'Pharmacie' in txt()
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
     assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s; shot('13-detail-other')
     page.click('.sheet button:has-text("Valider")'); page.wait_for_selector('.sheet textarea'); page.click('.sheet form button:has-text("Valider")')
     page.wait_for_selector('.banner.ok'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'Vous devez 17,25 € à Bob' in t, t; shot('14-balance-confirmed')
+    assert 'Vous devez à Bob' in t and '17,25 €' in t, t; shot('14-balance-confirmed')
 
     # --- A ajoute, corrige, regarde le journal
-    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine'); page.select_option('select[name=cat]', 'École')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine'); page.select_option('select[name=cat]', 'École')
     page.click('.chip-btn:has-text("30 %")'); page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'Si l’écriture en attente est validée' in t and 'Bob vous doit 52,75 €' in t and 'En attente de Bob' in t, t
+    assert 'Avec l’écriture en attente : Bob vous doit 52,75 €' in t and 'Chez Bob' in t, t
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.wait_for_selector('.item'); shot('15-journal')
     page.locator('.item-btn', has_text='Cantine').click(); page.click('.sheet button:has-text("Corriger")')
     page.wait_for_selector('text=Vous corrigez une écriture'); assert page.input_value('input[name=desc]') == 'Cantine'
@@ -122,10 +122,10 @@ with sync_playwright() as p:
     print('digest A/B:', digest_a, page.inner_text('.digest'))
     shot('19-settings-bob')
     # --- Contenu hostile saisi par l'autre parent : doit rester du texte inerte
-    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
     page.fill('input[name=amount]', '1'); page.fill('input[name=desc]', '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
-    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.fill('input[name=amount]', '2'); page.fill('input[name=desc]', '=HYPERLINK("http://evil","x")')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '2'); page.fill('input[name=desc]', '=HYPERLINK("http://evil","x")')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.wait_for_timeout(300)
     assert page.evaluate('window.__xss') is None

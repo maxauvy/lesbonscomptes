@@ -4,7 +4,7 @@
 // imposées par la base (supabase/schema.sql). Ici on ne fait que de l'affichage.
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
-  CATEGORIES, parseEuros, formatEuros, buildState, describeNet, netForUser,
+  CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, csvToEntries, spendByCategory, statusGroups,
 } from './ledger.js';
 
@@ -468,13 +468,37 @@ function nameOf(userId) { return S.members.find((m) => m.user_id === userId)?.di
 const other = () => S.members.find((m) => m.user_id !== S.user.id);
 const isMine = (e) => e.author === S.user.id;
 
-function statusChip(it, short = false) {
-  if (it.status === 'accepted') return h('span', { class: 'chip ok' }, it.kind === 'settlement' ? 'Reçu' : 'Validé');
-  if (it.status === 'contested') return h('span', { class: 'chip bad' }, 'Contesté');
-  if (!isMine(it)) return h('span', { class: 'chip wait' }, 'À valider');
-  const full = `En attente de ${other().display_name}`;
-  return h('span', { class: 'chip wait', title: full, 'aria-label': full }, short ? 'En attente' : full);
+// Icônes au trait (SVG construit nœud par nœud : pas d'innerHTML, compatible CSP).
+const ICONS = {
+  home: ['M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'],
+  list: ['M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'],
+  plus: ['M12 5v14M5 12h14'],
+  chat: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'],
+  gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1'],
+  check: ['M20 6 9 17l-5-5'],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
+  cross: ['M18 6 6 18M6 6l12 12'],
+  alert: ['M12 6v8M12 18h.01'],
+};
+function icon(name, size = 20) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(NS, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
+    'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'ic' })) s.setAttribute(k, String(v));
+  for (const d of ICONS[name]) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.append(p); }
+  return s;
 }
+
+// Statut d'une écriture : toujours une icône ET un mot (jamais la couleur seule).
+function statusChip(it, short = false) {
+  const chip = (cls, ic, text, full) => h('span', { class: `chip ${cls}`, title: full || null }, icon(ic, 13), text);
+  if (it.status === 'accepted') return chip('ok', 'check', it.kind === 'settlement' ? 'Reçu' : 'Validée');
+  if (it.status === 'contested') return chip('bad', 'cross', 'Contestée');
+  if (!isMine(it)) return chip('todo', 'alert', 'À valider');
+  const o = other().display_name;
+  return chip('wait', 'clock', short ? `Chez ${o}` : `En attente de ${o}`, `En attente de la validation de ${o}`);
+}
+const whoLabel = (it) => (isMine(it) ? 'Vous' : nameOf(it.author));
 function itemTitle(it) {
   return it.kind === 'settlement'
     ? `Virement de ${nameOf(it.author)} à ${nameOf(S.members.find((m) => m.user_id !== it.author).user_id)}`
@@ -489,7 +513,7 @@ function itemRow(it) {
       avatar(memberOf(it.author), it.kind === 'settlement' ? 'transfer' : ''),
       h('div', { class: 'item-main' },
         h('span', { class: 'item-title' }, itemTitle(it)),
-        h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · ${detail}`)),
+        h('span', { class: 'item-sub' }, `${whoLabel(it)} · ${fmtDay(it.spent_on)} · ${detail}`)),
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
         statusChip(it, true))));
@@ -503,96 +527,41 @@ function netSentence(net) {
     ? `Vous devez ${formatEuros(d.cents)} à ${d.creditor.display_name}`
     : `${d.debtor.display_name} vous doit ${formatEuros(d.cents)}`;
 }
-// Effet d'un groupe d'écritures sur ce que l'utilisateur doit.
-function impactText(net) {
-  const mine = netForUser(net, S.members, S.user.id);       // > 0 : je devrai plus
-  if (!mine) return 'sans effet sur le solde';
-  const o = other().display_name;
-  return mine > 0 ? `vous devrez ${formatEuros(mine)} de plus à ${o}` : `${o} vous devra ${formatEuros(-mine)} de plus`;
-}
-const daysSince = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
-const sinceText = (iso) => { const d = daysSince(iso); return d === 0 ? 'depuis aujourd’hui' : d === 1 ? 'depuis hier' : `depuis ${d} jours`; };
-
+// Solde : une phrase courte au-dessus d'un grand montant, puis une ligne d'état.
 function balanceCard() {
   const v = S.view;
-  const me = S.me;
   const g = statusGroups(v.items, S.user.id);
-  const o = other();
-  const conf = describeNet(v.confirmedNet, S.members);
-  const mine = netForUser(v.confirmedNet, S.members, S.user.id);
-  const flow = conf.settled
-    ? h('div', { class: 'flow even', 'aria-hidden': 'true' }, avatar(S.members[0], 'lg'), h('span', { class: 'flow-eq' }, '='), avatar(S.members[1], 'lg'))
-    : h('div', { class: 'flow', 'aria-hidden': 'true' },
-      h('span', { class: 'flow-who' }, avatar(conf.debtor, 'lg'), h('span', {}, conf.debtor.user_id === me.user_id ? 'Vous' : conf.debtor.display_name)),
-      h('span', { class: 'flow-line' }, h('span', { class: 'flow-amount' }, formatEuros(conf.cents))),
-      h('span', { class: 'flow-who' }, avatar(conf.creditor, 'lg'), h('span', {}, conf.creditor.user_id === me.user_id ? 'Vous' : conf.creditor.display_name)));
-  // Légende : toutes les écritures par statut. Barre : seulement ce qui reste
-  // ouvert (les validées s'accumulent et écraseraient le reste).
-  const parts = [
-    ['accepted', 'Validé par vous deux', g.accepted],
-    ['review', 'À valider par vous', g.toReview],
-    ['waiting', `En attente de ${o.display_name}`, g.waiting],
-    ['contested', 'Contesté, hors solde', g.contested],
-  ].filter(([, , x]) => x.count);
-  const open = parts.filter(([k]) => k !== 'accepted');
-  const openCents = open.reduce((t, [, , x]) => t + x.cents, 0);
-  const bar = openCents ? [h('p', { class: 'stbar-cap' }, `Pas encore validé : ${formatEuros(openCents)} d’écritures`),
-    h('div', { class: 'stbar', 'aria-hidden': 'true' },
-      open.map(([k, , x]) => h('span', { class: `st-${k}`, 'data-w': (x.cents / openCents) * 100 })))] : null;
-  const legend = parts.length ? h('ul', { class: 'stlegend' }, parts.map(([k, label, x]) => h('li', {},
-    h('i', { class: `sw st-${k}` }),
-    h('span', { class: 'st-label' }, label, h('span', { class: 'muted' }, ` · ${x.count}`)),
-    h('span', { class: 'amount' }, formatEuros(x.cents))))) : null;
+  const d = describeNet(v.confirmedNet, S.members);
+  const label = d.settled ? 'Vous êtes à jour'
+    : d.debtor.user_id === S.user.id ? `Vous devez à ${d.creditor.display_name}` : `${d.debtor.display_name} vous doit`;
   const pending = g.toReview.count + g.waiting.count;
-  const node = h('section', { class: `balance ${conf.settled ? 'even' : mine > 0 ? 'owe' : 'owed'}` },
-    flow,
-    h('p', { class: 'big' }, netSentence(v.confirmedNet)),
-    h('p', { class: 'cap' }, 'Solde validé : seules les écritures acceptées par vous deux comptent'),
-    bar, legend,
+  return h('section', { class: `balance${d.settled ? ' even' : ''}` },
+    h('p', { class: 'bal-label' }, label),
+    h('p', { class: 'bal-amount' }, formatEuros(d.cents)),
+    h('p', { class: 'bal-cap' }, icon('check', 14), 'Validé par vous deux'),
     pending && v.projectedNet !== v.confirmedNet
-      ? h('div', { class: 'whatif' }, h('span', { class: 'muted' }, pending > 1 ? `Si les ${pending} écritures en attente sont validées` : 'Si l’écriture en attente est validée'),
-        h('strong', {}, netSentence(v.projectedNet)))
+      ? h('p', { class: 'bal-next' }, `${pending > 1 ? `Avec les ${pending} écritures en attente` : 'Avec l’écriture en attente'} : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
       : null);
-  node.querySelectorAll('.stbar span').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
-  return node;
 }
 
-// Liste d'actions de l'accueil : ce qui attend l'utilisateur, ce qui attend l'autre, les contestations.
-function actionCards() {
-  const v = S.view;
-  const o = other();
-  const g = statusGroups(v.items, S.user.id);
-  const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
-  const waiting = v.items.filter((i) => i.status === 'pending' && isMine(i));
-  const contested = v.items.filter((i) => i.status === 'contested');
-  const goJournal = (filter) => () => { S.tab = 'journal'; S.filter = filter; render(); };
-  const head = (title, n, cls) => h('div', { class: 'act-head' }, h('h2', {}, title), h('span', { class: `count ${cls}` }, String(n)));
-  const cards = [];
-  if (todo.length) {
-    cards.push(h('section', { class: 'act act-review' },
-      head('À valider par vous', todo.length, 'review'),
-      h('p', { class: 'act-sub' }, `${formatEuros(g.toReview.cents)} · si vous validez tout, ${impactText(g.toReview.net)}`),
-      h('ul', { class: 'list flat' }, todo.slice(0, 3).map(itemRow)),
-      todo.length > 3 ? btn(`Voir les ${todo.length}`, goJournal('todo'), 'btn') : null));
-  }
-  if (contested.length) {
-    const mineC = contested.filter(isMine).length;
-    cards.push(h('section', { class: 'act act-contested' },
-      head('Contestées', contested.length, 'contested'),
-      h('p', { class: 'act-sub' }, [
-        mineC ? `${mineC > 1 ? `${mineC} des vôtres` : 'La vôtre'} à corriger ou annuler` : null,
-        contested.length - mineC ? `${contested.length - mineC} en attente d’une correction de ${o.display_name}` : null,
-      ].filter(Boolean).join(' · ') + (contested.length > 1 ? '. Hors solde tant qu’elles ne sont pas réglées.' : '. Hors solde tant qu’elle n’est pas réglée.')),
-      h('ul', { class: 'list flat' }, contested.slice(0, 3).map(itemRow))));
-  }
-  if (waiting.length) {
-    cards.push(h('section', { class: 'act act-waiting' },
-      h('button', { type: 'button', class: 'act-link', onclick: goJournal('mine') },
-        head(`En attente de ${o.display_name}`, waiting.length, 'waiting'),
-        h('p', { class: 'act-sub' }, `${formatEuros(g.waiting.cents)} · ${sinceText(g.waiting.oldest)} · une fois validées, ${impactText(g.waiting.net)}`))));
-  }
-  return cards;
+// Une écriture de l'autre parent à valider : on peut valider ou contester sans ouvrir la fiche.
+function todoCard(it) {
+  const settlement = it.kind === 'settlement';
+  const review = (decision) => () => { S.sheet = { type: 'review', id: it.id, decision }; render(); };
+  return h('li', { class: 'item todo-card' },
+    h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
+      avatar(memberOf(it.author), settlement ? 'transfer' : ''),
+      h('div', { class: 'item-main' },
+        h('span', { class: 'item-title' }, itemTitle(it)),
+        h('span', { class: 'item-sub' }, `${whoLabel(it)} · ${fmtDay(it.spent_on)}`)),
+      h('div', { class: 'item-side' },
+        h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
+        settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(it.valueCents ?? otherOwesCents(it))}`))),
+    h('div', { class: 'todo-actions' },
+      btn(settlement ? 'Confirmer la réception' : 'Valider', review('accepted'), 'ok'),
+      btn('Contester', review('contested'), 'btn')));
 }
+
 
 // -- dépenses par catégorie (barres horizontales empilées par payeur)
 const PERIODS = [['month', 'Ce mois'], ['year', 'Cette année'], ['all', 'Tout']];
@@ -657,15 +626,22 @@ const addButtons = () => h('div', { class: 'row actions' },
 
 function viewHome() {
   const v = S.view;
+  const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
+  const rest = v.items.filter((i) => !todo.includes(i));
+  // Les 5 plus récentes, plus toute contestation encore ouverte (pour ne pas l'oublier).
+  const recent = rest.slice(0, 5);
+  recent.push(...rest.slice(5).filter((i) => i.status === 'contested'));
   return h('div', { class: 'stack' },
     balanceCard(),
-    addButtons(),
-    ...actionCards(),
+    todo.length ? h('section', { class: 'todo' },
+      h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
+      h('ul', { class: 'cards' }, todo.slice(0, 3).map(todoCard)),
+      todo.length > 3 ? btn(`Voir les ${todo.length}`, () => { S.tab = 'journal'; S.filter = 'todo'; render(); }, 'btn') : null) : null,
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
       h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Dernières écritures'),
-      v.items.length ? h('ul', { class: 'list' }, v.items.slice(0, 5).map(itemRow)) : h('p', { class: 'muted' }, 'Rien pour l’instant. Chacun enregistre ce que lui-même a payé ; l’autre valide.')),
-    v.items.some((i) => i.kind === 'expense') ? categoryChart() : null);
+      recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
+        : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour enregistrer ce que vous avez payé ; l’autre parent validera.')));
 }
 
 function viewJournal() {
@@ -687,7 +663,8 @@ function viewJournal() {
       h('ul', { class: 'list' }, v.voided.map((it) => h('li', { class: 'item voided' },
         h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Virement' : it.description),
           h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · annulée par ${nameOf(it.author)} le ${fmtStamp(it.voided_at)}${it.voided_note ? ` : ${it.voided_note}` : ''}`)),
-        h('span', { class: 'amount' }, formatEuros(it.amount_cents)))))) : null);
+        h('span', { class: 'amount' }, formatEuros(it.amount_cents)))))) : null,
+    v.items.some((i) => i.kind === 'expense') ? categoryChart() : null);
 }
 
 // -- ajout / correction
@@ -1192,15 +1169,16 @@ function threadSheet() {
 
 function viewMain() {
   const todo = S.view.items.filter((i) => i.status === 'pending' && !isMine(i)).length;
-  const tabs = [['home', 'Accueil', todo], ['journal', 'Dépenses'], ['questions', 'Questions', S.tview?.myTurnCount], ['settings', 'Réglages']];
+  const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Questions', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']];
   const current = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
   const body = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings }[S.tab]();
   return h('div', { class: 'shell' },
     h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
     h('main', { class: 'content' }, body),
-    h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n]) =>
-      h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => { S.draft = null; S.tab = k; render(); } },
-        label, n ? h('span', { class: 'badge' }, n) : null))));
+    h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
+      ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une écriture', onclick: () => openAdd('expense') }, icon('plus', 24))
+      : h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => { S.draft = null; S.tab = k; render(); } },
+        h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label)))));
 }
 
 // ---------------------------------------------------------------- rendu
