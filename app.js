@@ -789,6 +789,13 @@ async function uploadReceipt(file, householdId) {
 }
 
 // -- sécurité / réglages
+// Thème propre à cet appareil (pas synchronisé). theme.js l'applique au démarrage.
+const THEMES = [['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']];
+function setTheme(t) {
+  if (t === 'auto') { LS.del('theme'); delete document.documentElement.dataset.theme; }
+  else { LS.set('theme', t); document.documentElement.dataset.theme = t; }
+  render();
+}
 function viewSettings() {
   const o = other();
   const csv = () => {
@@ -822,6 +829,12 @@ function viewSettings() {
     h('section', { class: 'panel' }, h('h2', {}, 'Foyer'),
       h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email))),
       h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser le foyer et parlez-en.')),
+    h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
+      h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
+        const on = (document.documentElement.dataset.theme || 'auto') === k;
+        return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on, onclick: () => setTheme(k) }, label);
+      })),
+      h('p', { class: 'muted small' }, 'Automatique suit le réglage du téléphone ou de l’ordinateur. Ce choix ne vaut que pour cet appareil.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Empreinte du journal'),
       h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
       h('p', { class: 'muted' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''}. Si vous et ${o.display_name} voyez la même empreinte au même nombre d’événements, vos journaux sont identiques. Notez-la ensemble de temps en temps (ex. à chaque règlement) : si le passé était modifié, elle changerait.`)),

@@ -15,8 +15,20 @@
   color-scheme: light dark;
 }
 html[data-me="2"] { --me: var(--p2); --me-ink: var(--p2-ink); --me-soft: var(--p2-soft); --me-text: var(--p2-text); }
+/* Thème : « auto » (pas de data-theme) suit le système ; Réglages → Apparence peut
+   forcer html[data-theme="light"|"dark"]. Les teintes sombres sont donc écrites deux fois. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #111719; --surface: #1a2225; --ink: #e9efed; --muted: #9aaaa8; --line: #2a3437;
+  --p1: #3bb5b0; --p1-ink: #04201f; --p1-soft: #15393a; --p1-text: #7fd6d1;
+  --p2: #f0b941; --p2-ink: #261b00; --p2-soft: #3a2e10; --p2-text: #f3cd74;
+  --ok: #8fd8a6; --ok-bg: #173323; --bad: #f6a59c; --bad-bg: #3b1916; --wait: #f1d27a; --wait-bg: #352b0e;
+  --lift: none;
+  --c1: #27a29d; --c2: #c99020;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #111719; --surface: #1a2225; --ink: #e9efed; --muted: #9aaaa8; --line: #2a3437;
     --p1: #3bb5b0; --p1-ink: #04201f; --p1-soft: #15393a; --p1-text: #7fd6d1;
     --p2: #f0b941; --p2-ink: #261b00; --p2-soft: #3a2e10; --p2-text: #f3cd74;
@@ -46,7 +58,8 @@ code, .secret { font-family: ui-monospace, Menlo, Consolas, monospace; font-size
 .brand { display: flex; align-items: center; gap: .45rem; font-size: 1.08rem; }
 .dot { width: .95rem; height: .95rem; border-radius: 50%; display: inline-block; }
 .dot.a { background: var(--p1); } .dot.b { background: var(--p2); margin-left: -.75rem; mix-blend-mode: multiply; }
-@media (prefers-color-scheme: dark) { .dot.b { mix-blend-mode: screen; } }
+:root[data-theme="dark"] .dot.b { mix-blend-mode: screen; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dot.b { mix-blend-mode: screen; } }
 .av {
   flex-shrink: 0; width: 2.1rem; height: 2.1rem; border-radius: 50%; display: inline-grid; place-items: center;
   font-family: var(--round); font-weight: 700; font-size: .95rem; background: var(--line); color: var(--ink);
