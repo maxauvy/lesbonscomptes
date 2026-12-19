@@ -1,8 +1,8 @@
 // Service worker : permet d'ouvrir l'application hors ligne.
 // Ne met en cache QUE nos propres fichiers (jamais les appels à Supabase :
 // les données sensibles ne passent pas par ce cache).
-const CACHE = 'lesbonscomptes-v2';
-const SHELL = ['./', 'index.html', 'app.js', 'ledger.js', 'config.js', 'styles.css',
+const CACHE = 'lesbonscomptes-v3';
+const SHELL = ['./', 'index.html', 'app.js', 'ledger.js', 'config.js', 'styles.css', 'theme.js',
   'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

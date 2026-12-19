@@ -72,6 +72,16 @@ with sync_playwright() as p:
     page.click('button:has-text("Fermer")')
     page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); shot('10-settings')
     digest_b = page.inner_text('.digest')
+    # Apparence : le choix est appliqué tout de suite, conservé au rechargement, et « Automatique » l'efface
+    bg = lambda: page.evaluate("getComputedStyle(document.body).backgroundColor")
+    page.click('.seg button:has-text("Sombre")'); assert page.evaluate("document.documentElement.dataset.theme") == 'dark'
+    dark_bg = bg(); shot('10b-settings-dark')
+    page.click('.seg button:has-text("Clair")'); assert bg() != dark_bg
+    page.click('.seg button:has-text("Sombre")'); page.reload(); page.wait_for_selector('nav.tabbar')
+    assert page.evaluate("document.documentElement.dataset.theme") == 'dark' and bg() == dark_bg
+    page.click('nav button:has-text("Réglages")'); page.click('.seg button:has-text("Automatique")')
+    assert page.evaluate("'theme' in document.documentElement.dataset") is False
+    assert page.evaluate("localStorage.getItem('theme')") is None
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- A : connexion + second facteur, puis validation
