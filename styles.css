@@ -327,3 +327,41 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .btn.link.ms-link { width: auto; min-height: 2.6rem; padding: 0; color: var(--me-text); font-weight: 700; text-decoration: none; }
 .month-group h2.month-head { display: flex; justify-content: space-between; margin: 0 .25rem .5rem; font-size: .88rem; color: var(--muted); font-family: inherit; }
 .month-group + .month-group { margin-top: 1.1rem; }
+
+/* -- Ajouter : plein écran, montant en grand, choix en pastilles, envoi fixé en bas */
+.shell.adding { padding-bottom: 7rem; }
+.shell.adding .content { padding-top: .9rem; }
+.add-form > * + * { margin-top: .9rem; }
+.add-head { display: flex; align-items: center; gap: .7rem; }
+.add-head h1 { margin: 0; font-size: 1.3rem; }
+.round-btn { flex-shrink: 0; width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 0; background: var(--surface); color: var(--ink); display: grid; place-items: center; cursor: pointer; box-shadow: var(--lift); }
+.add-amount { text-align: center; }
+.payer { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .7rem .2rem .25rem; border-radius: 99px; background: var(--me-soft); color: var(--me-text); font-size: .85rem; font-weight: 700; }
+.add-amount .lbl { margin: .7rem 0 0; color: var(--muted); font-size: .85rem; }
+.amount-in { display: flex; align-items: baseline; justify-content: center; gap: .3rem; font-family: var(--round); font-size: 2.6rem; font-weight: 800; }
+.amount-in input { width: 6.2ch; min-height: 0; padding: 0; border: 0; border-bottom: 2px dashed var(--line); border-radius: 0; background: none; text-align: right; font: inherit; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.amount-in input:focus { border-color: var(--me); }
+.amount-in span { color: var(--muted); font-size: 1.9rem; }
+.add-amount .hint { margin-top: .5rem; }
+.add-fields > * + * { margin-top: .8rem; }
+.picks { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
+.picks legend { padding: 0 .25rem; margin-bottom: .45rem; font-weight: 700; font-size: .92rem; }
+.cats-pick { display: flex; flex-wrap: wrap; gap: .4rem; }
+.share-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; }
+.pick { cursor: pointer; }
+.pick span { display: flex; align-items: center; justify-content: center; min-height: 2.6rem; padding: 0 .9rem; border-radius: 99px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; white-space: nowrap; }
+.share-row .pick span { padding: 0 .3rem; border-radius: var(--r-md); font-weight: 700; }
+.pick input:checked + span { background: var(--me); border-color: var(--me); color: var(--me-ink); font-weight: 800; }
+.pick input:focus-visible + span { outline: 3px solid var(--me); outline-offset: 2px; }
+.share-custom { display: none; margin-top: .6rem; }
+.share-pick:has(input[value="autre"]:checked) .share-custom { display: block; }
+.share-pick .hint { margin-top: .5rem; }
+.add-result { display: flex; align-items: center; gap: .7rem; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--lift); padding: .8rem 1rem; }
+.add-result[hidden] { display: none; }
+.res-text { display: flex; flex-direction: column; }
+.res-main { font-weight: 800; } .res-sub { color: var(--muted); font-size: .85rem; }
+.file-pick { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 3.2rem; padding: .5rem 1rem; border-radius: var(--r-md); border: 2px dashed var(--line); color: var(--muted); font-weight: 700; cursor: pointer; overflow-wrap: anywhere; text-align: center; }
+.file-pick:focus-within { outline: 3px solid var(--me); outline-offset: 2px; }
+.file-pick.disabled { opacity: .55; cursor: progress; }
+.add-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: .75rem 1rem calc(.9rem + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
+.add-foot .btn { display: block; max-width: 38rem; margin: 0 auto; }

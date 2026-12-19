@@ -479,6 +479,8 @@ const ICONS = {
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
   cross: ['M18 6 6 18M6 6l12 12'],
   alert: ['M12 6v8M12 18h.01'],
+  back: ['m15 6-6 6 6 6'],
+  camera: ['M4 8h3l2-3h6l2 3h3v11H4z', 'M12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z'],
 };
 function icon(name, size = 20) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -713,23 +715,41 @@ function viewAdd() {
   const kind = d.kind || S.ctx.kind || 'expense';
   const o = other();
   const amend = d.supersedes;
-  const share0 = v('share', d.author_share_pct ?? 50);
-  const hintEl = h('p', { class: 'hint calc' }, '');
+  const share0 = Number(v('share', d.author_share_pct ?? 50));
+  const PRESETS = ['0', '30', '50', '70'];
+  const preset0 = v('sharep', PRESETS.includes(String(share0)) ? String(share0) : 'autre');
+  // Résultat en direct : ce que l'autre parent devra, une fois qu'il aura validé.
+  const resMain = h('span', { class: 'res-main' }, '');
+  const resSub = h('span', { class: 'res-sub' }, '');
+  const result = h('div', { class: 'add-result', hidden: true }, avatar(o), h('span', { class: 'res-text' }, resMain, resSub));
   const upd = (form) => {
     const cents = parseEuros(form.elements.amount?.value);
+    result.hidden = !cents;
+    if (!cents) return;
     if (kind === 'expense') {
+      const p = form.querySelector('input[name=sharep]:checked')?.value;
+      if (p && p !== 'autre') form.elements.share.value = p;
       const share = Math.min(100, Math.max(0, Number(form.elements.share.value)));
-      hintEl.textContent = cents ? `${o.display_name} devra ${formatEuros(otherOwesCents({ kind: 'expense', amount_cents: cents, author_share_pct: share }))} (votre part : ${formatEuros(cents - otherOwesCents({ kind: 'expense', amount_cents: cents, author_share_pct: share }))}).` : '';
-    } else hintEl.textContent = cents ? `Vous déclarez avoir versé ${formatEuros(cents)} à ${o.display_name}. Il/elle devra confirmer la réception.` : '';
+      const owed = otherOwesCents({ kind: 'expense', amount_cents: cents, author_share_pct: share });
+      resMain.textContent = owed ? `${o.display_name} vous devra ${formatEuros(owed)}` : `${o.display_name} ne vous devra rien`;
+      resSub.textContent = `Après sa validation. Votre part : ${formatEuros(cents - owed)}`;
+    } else {
+      resMain.textContent = `${o.display_name} devra confirmer la réception`;
+      resSub.textContent = `Vous déclarez lui avoir versé ${formatEuros(cents)}.`;
+    }
   };
+  const pick = (name, value, label, checked) => h('label', { class: 'pick' },
+    h('input', { type: 'radio', name, value, checked, class: 'visually-hidden' }), h('span', {}, label));
+  const fileName = h('span', {}, 'Justificatif (facultatif)');
   const form = h('form', {
-    class: 'stack',
+    class: 'add-form',
     oninput: (ev) => {
       const vals = {};
       for (const [k, x] of new FormData(ev.currentTarget)) if (typeof x === 'string') vals[k] = x;
       S.draft = { ...(S.draft || {}), kind, supersedes: amend, _vals: vals };
       upd(ev.currentTarget);
     },
+    onchange: (ev) => { if (ev.target.name === 'receipt') fileName.textContent = ev.target.files?.[0]?.name || 'Justificatif (facultatif)'; },
     onsubmit: (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
@@ -758,27 +778,42 @@ function viewAdd() {
       });
     },
   },
+  h('header', { class: 'add-head' },
+    h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon('back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
+    h('h1', {}, amend ? 'Corriger l’écriture' : 'Nouvelle écriture')),
   amend ? h('div', { class: 'callout' }, 'Vous corrigez une écriture. La version précédente reste visible dans l’historique et la nouvelle version devra être revalidée par l’autre parent.') : null,
   h('div', { class: 'seg' }, [['expense', 'Dépense'], ['settlement', 'Remboursement']].map(([k, l]) =>
     h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
-  h('p', { class: 'muted' }, kind === 'expense'
-    ? 'Enregistrez uniquement ce que VOUS avez payé. L’autre parent enregistre ses propres dépenses.'
-    : `Enregistrez un virement que VOUS avez fait à ${o.display_name}.`),
-  field('Montant (€)', h('input', { name: 'amount', inputmode: 'decimal', required: true, autocomplete: 'off', value: v('amount', d.amount_cents ? String(d.amount_cents / 100).replace('.', ',') : '') })),
-  field('Date', h('input', { name: 'date', type: 'date', required: true, value: v('date', d.spent_on || todayLocal()), max: todayLocal() })),
+  h('section', { class: 'panel add-amount' },
+    h('span', { class: 'payer' }, avatar(S.me, 'xs'), kind === 'expense' ? 'Payé par vous' : `Versé par vous à ${o.display_name}`),
+    h('label', { class: 'lbl', for: 'add-amount' }, 'Montant'),
+    h('span', { class: 'amount-in' },
+      h('input', { id: 'add-amount', name: 'amount', inputmode: 'decimal', required: true, autocomplete: 'off', placeholder: '0,00', value: v('amount', d.amount_cents ? String(d.amount_cents / 100).replace('.', ',') : '') }),
+      h('span', { 'aria-hidden': 'true' }, '€')),
+    h('span', { class: 'hint' }, kind === 'expense'
+      ? 'Uniquement ce que VOUS avez payé : l’autre parent enregistre ses propres dépenses.'
+      : `Un virement que VOUS avez fait à ${o.display_name}.`)),
+  h('section', { class: 'panel add-fields' },
+    kind === 'expense'
+      ? field('Description', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Cantine novembre' }))
+      : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
+    field('Date', h('input', { name: 'date', type: 'date', required: true, value: v('date', d.spent_on || todayLocal()), max: todayLocal() })),
+    field(amend ? 'Motif de la correction (visible par l’autre parent)' : 'Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', amend ? '' : (d.note || '')) }))),
   kind === 'expense' ? [
-    field('Description', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Cantine novembre' })),
-    field('Catégorie', h('select', { name: 'cat' }, CATEGORIES.map((c) => h('option', { value: c, selected: v('cat', d.category || 'Autre') === c }, c)))),
-    h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Ma part (%)'),
-      h('div', { class: 'chips' }, [0, 30, 50, 70].map((p) => h('button', { type: 'button', class: 'chip-btn', onclick: (ev) => { const f = ev.target.form; f.elements.share.value = p; upd(f); } }, `${p} %`))),
-      h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 }),
-      h('span', { class: 'hint' }, '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Cette répartition sera validée par l’autre parent.')),
-    field('Justificatif (photo ou PDF, facultatif)', h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf' }), 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.'),
-  ] : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
-  field(amend ? 'Motif de la correction (visible par l’autre parent)' : 'Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', amend ? '' : (d.note || '')) })),
-  hintEl,
-  h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : 'Enregistrer'),
-  h('button', { type: 'button', class: 'btn link', onclick: () => { leaveAdd(); render(); } }, amend ? 'Annuler la correction' : 'Retour'));
+    h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
+      CATEGORIES.map((c) => pick('cat', c, c, v('cat', d.category || 'Autre') === c))),
+    h('fieldset', { class: 'picks share-pick' }, h('legend', {}, 'Votre part'),
+      h('div', { class: 'share-row' }, PRESETS.map((p) => pick('sharep', p, `${p} %`, preset0 === p)), pick('sharep', 'autre', 'Autre', preset0 === 'autre')),
+      h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, 'Votre part, en %'),
+        h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 })),
+      h('span', { class: 'hint' }, '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Il ou elle validera cette répartition.')),
+  ] : null,
+  result,
+  kind === 'expense' ? h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
+    h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })) : null,
+  kind === 'expense' ? h('p', { class: 'hint' }, 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.') : null,
+  h('div', { class: 'add-foot' },
+    h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : `Enregistrer et envoyer à ${o.display_name}`)));
   queueMicrotask(() => upd(form));
   return form;
 }
@@ -1211,10 +1246,12 @@ function viewMain() {
   const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Questions', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']];
   const current = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
   const body = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings }[S.tab]();
-  return h('div', { class: 'shell' },
-    h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
+  // L'ajout s'affiche en plein écran : ni en-tête ni barre du bas, le bouton d'envoi est fixé en bas.
+  const adding = S.tab === 'add';
+  return h('div', { class: `shell${adding ? ' adding' : ''}` },
+    adding ? null : h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
     h('main', { class: 'content' }, body),
-    h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
+    adding ? null : h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
       ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une écriture', onclick: () => openAdd('expense') }, icon('plus', 24))
       : h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => { S.draft = null; S.tab = k; render(); } },
         h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label)))));

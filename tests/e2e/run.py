@@ -58,11 +58,11 @@ with sync_playwright() as p:
 
     # --- B ajoute une dépense
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
-    assert page.locator('nav button.on').inner_text() == 'Dépenses'
+    assert page.locator('nav.tabbar').count() == 0  # l'ajout s'affiche en plein écran
     page.click('button:has-text("Retour")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
     page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
-    page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie'); page.select_option('select[name=cat]', 'Santé')
-    assert 'Alice devra 17,25' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
+    page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie'); page.click('.cats-pick label:has-text("Santé")')
+    assert 'Alice vous devra 17,25 €' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.seg button:has-text("Les miennes")'); page.wait_for_selector('.item')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
@@ -100,8 +100,10 @@ with sync_playwright() as p:
     assert 'Vous devez à Bob' in t and '17,25 €' in t, t; shot('14-balance-confirmed')
 
     # --- A ajoute, corrige, regarde le journal
-    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine'); page.select_option('select[name=cat]', 'École')
-    page.click('.chip-btn:has-text("30 %")'); page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine'); page.click('.cats-pick label:has-text("École")')
+    page.click('.share-pick label:has-text("30 %")')
+    assert 'Bob vous devra 70,00 €' in page.inner_text('.add-result').replace('\u202f', ' ').replace('\xa0', ' '); shot('07b-add-share')
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
     assert 'Avec l’écriture en attente : Bob vous doit 52,75 €' in t and 'Chez Bob' in t, t
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.wait_for_selector('.item'); shot('15-journal')
