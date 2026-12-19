@@ -471,6 +471,7 @@ const isMine = (e) => e.author === S.user.id;
 // Icônes au trait (SVG construit nœud par nœud : pas d'innerHTML, compatible CSP).
 const ICONS = {
   home: ['M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'],
+  file: ['M14 3H6v18h12V7z', 'M14 3v4h4'],
   list: ['M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'],
   plus: ['M12 5v14M5 12h14'],
   chat: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'],
@@ -977,44 +978,77 @@ function sheetView() {
       }, field('Motif (facultatif)', h('input', { name: 'note', maxlength: 500 })), h('button', { class: 'btn danger', disabled: S.busy }, 'Annuler l’écriture')));
   }
 
-  // détail
+  // détail : qui a saisi, où en est l'écriture (parcours en étapes), puis les détails.
   const mine = isMine(it);
-  const receipt = it.receipt_path ? h('button', { type: 'button', class: 'btn', onclick: async () => {
+  const o = other();
+  const settle = it.kind === 'settlement';
+  const author = mine ? 'vous' : nameOf(it.author);
+  const since = (iso) => { const n = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)); return n === 0 ? 'depuis aujourd’hui' : n === 1 ? 'depuis hier' : `depuis ${n} jours`; };
+  const chipText = settle ? (mine ? `Versé par vous à ${o.display_name}` : `${author} vous a versé`) : (mine ? 'Payé par vous' : `${author} a payé`);
+  const steps = [];
+  if (live) {
+    steps.push({ s: 'done', t: `${it.history?.length ? 'Corrigée' : 'Saisie'} par ${author}`, sub: fmtStamp(it.created_at) });
+    for (const r of it.reviews || []) {
+      const by = r.reviewer === S.user.id ? 'vous' : nameOf(r.reviewer);
+      steps.push(r.decision === 'accepted'
+        ? { s: 'done', t: `${settle ? 'Réception confirmée' : 'Validée'} par ${by}`, sub: fmtStamp(r.created_at), quote: r.comment }
+        : { s: 'bad', t: `Contestée par ${by}`, sub: fmtStamp(r.created_at), quote: r.comment });
+    }
+    if (it.status === 'pending') {
+      steps.push(mine ? { s: 'now', t: `Validation par ${o.display_name}`, sub: `En attente ${since(it.created_at)}` }
+        : { s: 'now', t: 'Votre validation', sub: `C’est à vous, ${since(it.created_at)}` });
+    }
+    steps.push(it.status === 'accepted' ? { s: 'done', t: 'Comptée dans le solde' }
+      : it.status === 'contested' ? { s: 'off', t: 'Hors solde', sub: mine ? 'À corriger ou à annuler par vous' : `En attente d’une correction de ${author}` }
+        : { s: 'todo', t: 'Comptée dans le solde', sub: 'Une fois validée' });
+  }
+  const DOT = { done: 'check', bad: 'cross', off: 'cross' };
+  const timeline = steps.length ? h('section', { class: 'panel tl' }, h('h3', {}, settle ? 'Où en est ce virement' : 'Où en est cette dépense'),
+    h('ol', { class: 'tl-list' }, steps.map((x) => h('li', { class: `tl-${x.s}` },
+      h('span', { class: 'tl-dot', 'aria-hidden': 'true' }, DOT[x.s] ? icon(DOT[x.s], 13) : null),
+      h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, x.t),
+        x.sub ? h('span', { class: 'tl-sub' }, x.sub) : null,
+        x.quote ? h('span', { class: 'tl-quote' }, `« ${x.quote} »`) : null))))) : null;
+  const pct = it.author_share_pct;
+  const lines = [
+    ['Date', fmtDay(it.spent_on)],
+    settle ? null : ['Catégorie', it.category],
+    settle ? null : ['Répartition', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
+    settle ? null : [mine ? `Part de ${o.display_name}` : 'Votre part', formatEuros(it.valueCents ?? otherOwesCents(it))],
+    it.note ? ['Note', it.note] : null,
+    live ? null : ['Annulée le', fmtStamp(it.voided_at)],
+    !live && it.voided_note ? ['Motif', it.voided_note] : null,
+  ].filter(Boolean);
+  const receipt = it.receipt_path ? h('button', { type: 'button', class: 'kv-row kv-btn', onclick: async () => {
     const { data, error } = await S.sb.storage.from('receipts').createSignedUrl(it.receipt_path, 120);
     if (error) return flash('err', errText(error));
     window.open(data.signedUrl, '_blank', 'noopener');
-  } }, 'Voir le justificatif') : null;
-  const lines = [
-    ['Date', fmtDay(it.spent_on)],
-    [it.kind === 'settlement' ? 'Versé par' : 'Payé par', nameOf(it.author)],
-    it.kind === 'expense' ? ['Catégorie', it.category] : null,
-    it.kind === 'expense' ? ['Répartition', `${it.author_share_pct} % pour ${nameOf(it.author)}, ${100 - it.author_share_pct} % pour l’autre`] : null,
-    it.kind === 'expense' ? ['Dû par l’autre', formatEuros(it.valueCents ?? otherOwesCents(it))] : null,
-    it.note ? ['Note', it.note] : null,
-    ['Saisi le', fmtStamp(it.created_at)],
-  ].filter(Boolean);
+  } }, h('span', { class: 'kv-k' }, icon('file', 18), 'Justificatif'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
   const actions = !live ? null
     : mine
-      ? h('div', { class: 'row' },
+      ? h('div', { class: 'row actions detail-actions' },
         btn('Corriger', () => { S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
         btn('Annuler l’écriture', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
-      : h('div', { class: 'row' },
-        btn(it.kind === 'settlement' ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }),
+      : h('div', { class: 'row actions detail-actions' },
+        btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
         btn('Contester', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn danger'));
   return wrap(
-    h('h2', {}, itemTitle(it)), h('p', { class: 'big-amount' }, formatEuros(it.amount_cents)), live ? statusChip(it) : h('span', { class: 'chip' }, 'Annulée'),
-    h('dl', { class: 'kv' }, lines.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-    receipt,
-    live && it.reviews?.length ? h('div', {}, h('h3', {}, 'Validations'),
-      h('ul', { class: 'plain' }, it.reviews.map((r) => h('li', {}, `${fmtStamp(r.created_at)} · ${nameOf(r.reviewer)} : ${r.decision === 'accepted' ? 'validé' : 'contesté'}${r.comment ? ` : « ${r.comment} »` : ''}`)))) : null,
-    it.history?.length ? h('div', {}, h('h3', {}, 'Historique des versions'),
+    h('section', { class: 'detail-hero' },
+      h('span', { class: 'author-chip' }, avatar(memberOf(it.author), 'xs'), chipText),
+      h('h2', {}, itemTitle(it)),
+      h('p', { class: 'big-amount' }, formatEuros(it.amount_cents)),
+      live ? statusChip(it) : h('span', { class: 'chip' }, 'Annulée')),
+    timeline,
+    h('section', { class: 'panel kv-card' }, lines.map(([k, v]) => h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v))), receipt),
+    it.history?.length ? h('details', { class: 'panel history' }, h('summary', {}, `Historique des versions (${it.history.length})`),
       h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
-    actions,
     S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, 'Questions sur cette écriture'),
       h('ul', { class: 'list' }, S.tview.byEntry.get(it.id).map(threadRow))) : null,
-    S.threadsAvailable ? h('div', {},
-      btn('Poser une question sur cette écriture', () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); }, 'btn'),
-      !mine && live && it.status === 'pending' ? h('p', { class: 'hint' }, 'Pour demander une précision sans contester. L’écriture reste en attente de votre validation.') : null) : null);
+    S.threadsAvailable ? h('button', { type: 'button', class: 'ask-row', onclick: () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); } },
+      icon('chat', 20),
+      h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Poser une question sur cette écriture'),
+        h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Sans contester : elle reste en attente de votre validation.' : `${o.display_name} vous répondra dans le fil.`))) : null,
+    actions);
 }
 
 // ---------------------------------------------------------------- questions / tâches
