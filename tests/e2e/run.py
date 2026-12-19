@@ -71,7 +71,8 @@ with sync_playwright() as p:
     shot('08-depenses-bob')
     # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
-    assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s; shot('09-detail-own')
+    assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s
+    assert 'Payé par vous' in s and 'Saisie par vous' in s and 'Validation par Alice' in s and 'Part de Alice' in s, s; page.wait_for_timeout(400); shot('09-detail-own')
     page.click('button:has-text("Fermer")')
     page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); shot('10-settings')
     digest_b = page.inner_text('.digest')
@@ -93,7 +94,8 @@ with sync_playwright() as p:
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
     page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À vous de valider' in txt() and page.locator('.todo .count').inner_text() == '1'; assert 'Pharmacie' in txt()
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
-    assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s; shot('13-detail-other')
+    assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s
+    assert 'Bob a payé' in s and 'Saisie par Bob' in s and 'Votre validation' in s and 'Votre part' in s, s; page.wait_for_timeout(400); shot('13-detail-other')
     page.click('.sheet button:has-text("Valider")'); page.wait_for_selector('.sheet textarea'); page.click('.sheet form button:has-text("Valider")')
     page.wait_for_selector('.banner.ok'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
@@ -112,7 +114,7 @@ with sync_playwright() as p:
     page.fill('input[name=amount]', '120'); page.fill('input[name=note]', 'Montant corrigé'); shot('16-amend')
     page.click('button:has-text("Enregistrer la correction")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")')
-    page.locator('.item-btn', has_text='Cantine').click(); page.wait_for_selector('text=Historique des versions'); shot('17-history')
+    page.locator('.item-btn', has_text='Cantine').click(); page.wait_for_selector('text=Historique des versions'); page.wait_for_timeout(400); shot('17-history')
     s = page.inner_text('.sheet'); assert '120,00' in s.replace('\xa0', ' ').replace('\u202f', ' ') and 'Montant corrigé' in s
     # Annulation
     page.click('.sheet button:has-text("Annuler l’écriture")'); page.fill('.sheet input[name=note]', 'Doublon'); page.click('.sheet form button:has-text("Annuler l’écriture")')
