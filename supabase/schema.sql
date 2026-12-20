@@ -36,7 +36,17 @@ create table public.households (
   auto_accept_since         timestamptz,
   auto_accept_proposed_days smallint check (auto_accept_proposed_days between 0 and 90),
   auto_accept_proposed_by   uuid references auth.users (id),
-  constraint households_auto_accept_ok check ((auto_accept_days is null) = (auto_accept_since is null))
+  constraint households_auto_accept_ok check ((auto_accept_days is null) = (auto_accept_since is null)),
+  -- Clôture (section 12) : période arrêtée d'un commun accord, et proposition en cours.
+  closed_through            date,
+  closed_net                bigint,
+  closure_proposed_through  date,
+  closure_proposed_net      bigint,
+  closure_proposed_by       uuid references auth.users (id),
+  constraint households_closed_ok check ((closed_through is null) = (closed_net is null)),
+  constraint households_closure_proposal_ok check (
+    (closure_proposed_by is null) = (closure_proposed_through is null)
+    and (closure_proposed_by is null) = (closure_proposed_net is null))
 );
 
 create table public.members (
@@ -293,6 +303,7 @@ as $$
 declare
   v_uid uuid := auth.uid();
   prev public.entries;
+  v_closed date;
 begin
   if v_uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
   -- 1) Identité : jamais prise du client.
@@ -335,6 +346,17 @@ begin
       raise exception 'kind_change_forbidden' using errcode = '22023';
     end if;
   end if;
+
+  -- 5) Clôture : rien ne s'ajoute, ne se corrige ni ne s'annule dans une
+  --    période arrêtée d'un commun accord (verrou partagé : pas de course
+  --    avec l'acceptation d'une clôture).
+  select h.closed_through into v_closed from public.households h
+   where h.id = new.household_id for share;
+  if v_closed is not null and (
+       (new.kind <> 'void' and new.spent_on <= v_closed)
+    or (new.supersedes is not null and prev.spent_on <= v_closed)) then
+    raise exception 'period_closed' using errcode = '42501';
+  end if;
   return new;
 end $$;
 
@@ -360,6 +382,11 @@ begin
   if e.kind = 'void' then raise exception 'cannot_review_void' using errcode = '22023'; end if;
   if exists (select 1 from public.entries n where n.supersedes = e.id) then
     raise exception 'entry_superseded' using errcode = '22023';
+  end if;
+  -- Clôture : une période arrêtée d'un commun accord ne se rediscute plus.
+  if e.spent_on <= (select h.closed_through from public.households h
+                     where h.id = e.household_id for share) then
+    raise exception 'period_closed' using errcode = '42501';
   end if;
   new.household_id := e.household_id;            -- dérivé, jamais pris du client
   new.created_at := now();
@@ -820,6 +847,7 @@ as $$
      and e.kind <> 'void'
      and not exists (select 1 from public.entries n where n.supersedes = e.id)
      and not exists (select 1 from public.reviews r where r.entry_id = e.id)
+     and (h.closed_through is null or e.spent_on > h.closed_through)
      and (h.auto_accept_days is null
           or greatest(e.created_at, h.auto_accept_since) + make_interval(days => h.auto_accept_days) > p_now)
    order by e.spent_on, e.created_at;
@@ -1060,5 +1088,160 @@ begin
   end if;
 end $$;
 -- <<< rappels
+
+-- >>> clôture (section autonome, livrée par supabase/migrations/006_cloture.sql)
+-- ---------------------------------------------------------------------
+-- 12. Clôture : arrêter les comptes à une date, d'un commun accord
+--  L'un propose « comptes arrêtés au 30/11 : tel solde », L'AUTRE accepte.
+--  Ensuite, jusqu'à cette date, plus rien ne s'ajoute, ne se corrige, ne
+--  s'annule ni ne se valide (gardes des sections 4) : le passé est figé.
+--  Conditions : les deux parents ont rejoint l'espace, la date est passée
+--  et postérieure à la clôture précédente, et RIEN n'est en attente jusqu'à
+--  cette date (validé, validé d'office ou « Pas d'accord », qui reste alors
+--  définitivement hors du solde). À l'acceptation, le solde est recalculé :
+--  s'il a changé depuis la proposition, l'acceptation est refusée.
+--  Chaque étape est tracée dans closure_events (ajout seul).
+-- ---------------------------------------------------------------------
+
+create type public.closure_event_kind as enum
+  ('closure_proposed', 'closure_accepted', 'closure_refused', 'closure_withdrawn');
+
+create table public.closure_events (
+  id            uuid primary key default gen_random_uuid(),
+  seq           bigint generated always as identity,
+  household_id  uuid not null references public.households (id),
+  actor         uuid not null references auth.users (id),
+  kind          public.closure_event_kind not null,
+  through       date not null,
+  net_cents     bigint not null,
+  created_at    timestamptz not null default now()
+);
+create index closure_events_household on public.closure_events (household_id, seq);
+
+create trigger closure_events_no_mutation before update or delete on public.closure_events
+  for each row execute function public.forbid_mutation();
+create trigger closure_events_no_truncate before truncate on public.closure_events
+  for each statement execute function public.forbid_mutation();
+
+-- Jusqu'à p_through (inclus, date de la dépense) : nombre d'éléments en
+-- attente, nombre de « Pas d'accord », et solde validé (positif : le
+-- parent 2 doit au parent 1). Mêmes règles que ledger.js (buildState) :
+-- dernière réponse, sinon validée d'office (délai échu, ou période déjà close).
+create or replace function private.closure_totals(p_h uuid, p_through date)
+returns table (pending integer, contested integer, net bigint)
+language sql stable set search_path = ''
+as $$
+  with cur as (
+    select e.kind, e.amount_cents, e.author_share_pct, e.spent_on, e.created_at, m.slot,
+           (select r.decision from public.reviews r where r.entry_id = e.id
+             order by r.created_at desc, r.id desc limit 1) as last
+      from public.entries e
+      join public.members m on m.household_id = e.household_id and m.user_id = e.author
+     where e.household_id = p_h and e.kind <> 'void' and e.spent_on <= p_through
+       and not exists (select 1 from public.entries n where n.supersedes = e.id)
+  ), st as (
+    select cur.*,
+           case when cur.last is not null then cur.last::text
+                when h.closed_through is not null and cur.spent_on <= h.closed_through then 'accepted'
+                when h.auto_accept_days is not null
+                 and greatest(cur.created_at, h.auto_accept_since) + make_interval(days => h.auto_accept_days) <= now()
+                  then 'accepted'
+                else 'pending' end as status
+      from cur cross join public.households h
+     where h.id = p_h
+  )
+  select (count(*) filter (where status = 'pending'))::integer,
+         (count(*) filter (where status = 'contested'))::integer,
+         coalesce(sum(case when status = 'accepted' then
+           (case when slot = 1 then 1 else -1 end)
+           * (case when kind = 'expense' then round(amount_cents * (100 - author_share_pct) / 100.0)
+                   else amount_cents end) end), 0)::bigint
+    from st;
+$$;
+
+-- Proposer de clôturer jusqu'à p_through. Une nouvelle proposition remplace
+-- celle en cours.
+create or replace function public.propose_closure(p_through date)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_h public.households;
+  t record;
+begin
+  if v_uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
+  if not public.aal2() then raise exception 'mfa_required' using errcode = '42501'; end if;
+  select h.* into v_h from public.households h
+    join public.members m on m.household_id = h.id and m.user_id = v_uid
+   for update of h;
+  if not found then raise exception 'not_a_member' using errcode = '42501'; end if;
+  if (select count(*) from public.members where household_id = v_h.id) <> 2 then
+    raise exception 'partner_missing' using errcode = '42501';
+  end if;
+  if p_through is null or p_through >= current_date then raise exception 'bad_date' using errcode = '22023'; end if;
+  if p_through <= v_h.closed_through then raise exception 'already_closed' using errcode = '22023'; end if;
+  select * into t from private.closure_totals(v_h.id, p_through);
+  if t.pending > 0 then raise exception 'pending_items' using errcode = '22023'; end if;
+  update public.households
+     set closure_proposed_through = p_through, closure_proposed_net = t.net, closure_proposed_by = v_uid
+   where id = v_h.id;
+  insert into public.closure_events (household_id, actor, kind, through, net_cents)
+    values (v_h.id, v_uid, 'closure_proposed', p_through, t.net);
+end $$;
+
+-- Répondre à la proposition en cours. Accepter : uniquement l'AUTRE parent,
+-- et seulement si le solde n'a pas changé. Refuser : l'autre ; le parent qui
+-- a proposé peut, lui, retirer sa proposition.
+create or replace function public.answer_closure(p_accept boolean)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_h public.households;
+  t record;
+begin
+  if v_uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
+  if not public.aal2() then raise exception 'mfa_required' using errcode = '42501'; end if;
+  select h.* into v_h from public.households h
+    join public.members m on m.household_id = h.id and m.user_id = v_uid
+   for update of h;
+  if not found then raise exception 'not_a_member' using errcode = '42501'; end if;
+  if v_h.closure_proposed_by is null then raise exception 'no_proposal' using errcode = '22023'; end if;
+  if p_accept then
+    if v_h.closure_proposed_by = v_uid then
+      raise exception 'cannot_accept_own_proposal' using errcode = '42501';
+    end if;
+    select * into t from private.closure_totals(v_h.id, v_h.closure_proposed_through);
+    if t.pending > 0 then raise exception 'pending_items' using errcode = '22023'; end if;
+    if t.net <> v_h.closure_proposed_net then raise exception 'closure_changed' using errcode = '22023'; end if;
+    update public.households
+       set closed_through = v_h.closure_proposed_through, closed_net = v_h.closure_proposed_net,
+           closure_proposed_through = null, closure_proposed_net = null, closure_proposed_by = null
+     where id = v_h.id;
+  else
+    update public.households
+       set closure_proposed_through = null, closure_proposed_net = null, closure_proposed_by = null
+     where id = v_h.id;
+  end if;
+  insert into public.closure_events (household_id, actor, kind, through, net_cents)
+    values (v_h.id, v_uid,
+            case when p_accept then 'closure_accepted'
+                 when v_h.closure_proposed_by = v_uid then 'closure_withdrawn'
+                 else 'closure_refused' end::public.closure_event_kind,
+            v_h.closure_proposed_through, v_h.closure_proposed_net);
+end $$;
+
+alter table public.closure_events enable row level security;
+create policy closure_events_select on public.closure_events for select to authenticated
+  using (public.is_member(household_id));
+create policy closure_events_aal2   on public.closure_events as restrictive for all to authenticated
+  using (public.aal2()) with check (public.aal2());
+
+revoke all on public.closure_events from public, anon, authenticated;
+revoke all on function private.closure_totals(uuid, date) from public, anon, authenticated;
+revoke all on function public.propose_closure(date), public.answer_closure(boolean) from public, anon, authenticated;
+grant select on public.closure_events to authenticated;
+grant execute on function public.propose_closure(date), public.answer_closure(boolean) to authenticated;
+-- <<< clôture
 
 commit;

@@ -53,8 +53,14 @@ function latestReview(reviews) {
  *                 d'office » (status accepted, tacit true). Comme une validation
  *                 explicite, l'autre parent peut ensuite répondre « Pas d'accord ».
  * @param now      instant de référence (ms), pour les tests
+ * @param closedThrough  date de clôture AAAA-MM-JJ (comptes arrêtés d'un commun
+ *                 accord), ou null. Jusqu'à cette date (incluse) tout est figé
+ *                 (closed true) ; ce qui n'avait reçu aucune réponse avait
+ *                 forcément été validé d'office (la base refuse de clôturer
+ *                 tant que quelque chose attend), et le reste même si la règle
+ *                 est retirée ensuite.
  */
-export function buildState(entries, reviews, members, { rule = null, now = Date.now() } = {}) {
+export function buildState(entries, reviews, members, { rule = null, now = Date.now(), closedThrough = null } = {}) {
   const ruleOn = rule && rule.days > 0 && rule.since;
   const deadlineOf = (e) => {
     if (!ruleOn) return null;
@@ -90,13 +96,15 @@ export function buildState(entries, reviews, members, { rule = null, now = Date.
     }
     const list = reviewsByEntry.get(e.id) ?? [];
     const last = latestReview(list);
+    const closed = !!closedThrough && e.spent_on <= closedThrough;
     const deadline = last ? null : deadlineOf(e);
-    const tacit = !!deadline && Date.parse(deadline) <= now;
+    const tacit = !last && (closed || (!!deadline && Date.parse(deadline) <= now));
     items.push({
       ...e,
       authorSlot: slotOf.get(e.author),
       status: last ? last.decision : tacit ? 'accepted' : 'pending',   // pending | accepted | contested
       tacit,                                      // validée d'office, faute de réponse
+      closed,                                     // période close : plus rien ne change
       autoAcceptAt: deadline,                     // échéance (passée si tacit), sinon null
       lastReview: last,
       reviews: [...list].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)),
@@ -120,6 +128,41 @@ export function buildState(entries, reviews, members, { rule = null, now = Date.
     contestedCount: items.filter((i) => i.status === 'contested').length,
     pendingCount: items.filter((i) => i.status === 'pending').length,
   };
+}
+
+/**
+ * Ce que donnerait une clôture au `through` (AAAA-MM-JJ, inclus) : mêmes
+ * règles que private.closure_totals dans la base.
+ * @param items  `buildState(...).items`
+ * @returns {{ pending, contested, net, count }}  net : positif = le parent 2 doit au parent 1
+ */
+export function closurePreview(items, through) {
+  const inside = items.filter((i) => i.spent_on <= through);
+  return {
+    count: inside.length,
+    pending: inside.filter((i) => i.status === 'pending').length,
+    contested: inside.filter((i) => i.status === 'contested').length,
+    net: inside.filter((i) => i.status === 'accepted')
+      .reduce((sum, i) => sum + (i.authorSlot === 1 ? i.valueCents : -i.valueCents), 0),
+  };
+}
+
+/** Derniers jours des mois que l'on peut clôturer : après la clôture précédente
+ *  (ou la première dépense), jusqu'au mois dernier. Plus récent en premier. */
+export function closureChoices(items, { closedThrough = null, today }) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const monthEnd = (y, m) => `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+  const start = closedThrough
+    ? closedThrough
+    : items.reduce((min, i) => (i.spent_on < min ? i.spent_on : min), today);
+  let [y, m] = start.split('-').map(Number);
+  const out = [];
+  for (let d = monthEnd(y, m); d < today; ) {
+    if (!closedThrough || d > closedThrough) out.push(d);
+    m += 1; if (m > 12) { m = 1; y += 1; }
+    d = monthEnd(y, m);
+  }
+  return out.reverse();
 }
 
 /**
@@ -343,6 +386,7 @@ function kindOf(v) {
  * @param myName    prénom de l'utilisateur courant
  * @param otherName prénom de l'autre parent
  * @param today     date du jour AAAA-MM-JJ (dates de dépense futures refusées)
+ * @param closedThrough  date de clôture AAAA-MM-JJ : dépenses jusqu'à cette date refusées
  * @param existing  dépenses et remboursements déjà saisis par l'utilisateur (doublons écartés)
  * @param myId      identifiant de l'utilisateur (doublons de réponses)
  * @param items     dépenses de l'espace ({id, description}) pour « À propos de »
@@ -353,7 +397,7 @@ function kindOf(v) {
  *   (indice dans `entries` d'une dépense créée par ce même import) ;
  *   posts[].post a soit `threadId`, soit `threadIndex`, sur le même principe.
  */
-export function importCsv(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [] }) {
+export function importCsv(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [], closedThrough = null }) {
   const out = { entries: [], threads: [], posts: [], skipped: [], errors: [], warnings: [] };
   const rows = parseCsv(text);
   if (!rows.length) { out.errors.push({ line: 0, reason: 'Fichier vide.' }); return out; }
@@ -450,6 +494,9 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     const spent_on = parseDay(get('date'));
     if (!spent_on) return fail(`Date invalide « ${get('date')} » (ex. 2026-11-30 ou 30/11/2026).`);
     if (today && spent_on > today) return fail(`Date dans le futur (${spent_on}).`);
+    if (closedThrough && spent_on <= closedThrough) {
+      return fail(`Comptes arrêtés au ${closedThrough.split('-').reverse().join('/')} : plus d’ajout jusqu’à cette date.`);
+    }
     const amount_cents = parseEuros(get('amount'));
     if (!amount_cents) return fail(`Montant invalide « ${get('amount')} » (ex. 42,50).`);
     const description = get('description');

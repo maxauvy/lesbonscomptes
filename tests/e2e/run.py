@@ -234,6 +234,40 @@ with sync_playwright() as p:
     assert 'À vous de valider' not in txt(), txt()
     print('Validation rapide OK')
 
+    # --- Clôture : Alice note une dépense du mois dernier ; tant que Bob n'a pas répondu, impossible d'arrêter les comptes
+    import datetime
+    t0 = datetime.date.today(); last_end = t0.replace(day=1) - datetime.timedelta(days=1); mid_last = last_end.replace(day=15)
+    page.click('nav .tab-add'); page.fill('input[name=amount]', '60'); page.fill('input[name=desc]', 'Cours de piano')
+    page.click('summary:has-text("Plus d’options")'); page.fill('input[name=date]', mid_last.isoformat())
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.banner.ok')
+    page.click('nav button:has-text("Réglages")'); t = page.inner_text('.closure-panel')
+    assert 'Aucun arrêt des comptes' in norm(t) and 'attend encore une réponse' in norm(t), t
+    assert page.locator('.closure-form button').is_disabled()
+    # Bob valide, puis propose d'arrêter les comptes à la fin du mois dernier
+    relogin('b@ex.fr'); page.click('.todo-card:has-text("Cours de piano") .todo-actions button:has-text("Valider")'); page.wait_for_selector('.banner.ok')
+    page.click('nav button:has-text("Réglages")'); assert page.input_value('#closure-through') == last_end.isoformat()
+    t = norm(page.inner_text('.closure-panel')); assert 'À cette date, vous devez' in t, t
+    page.locator('.closure-panel').screenshot(path=f'{OUT}/35-closure-propose.png')
+    page.click('.closure-form button'); page.wait_for_selector('.banner.ok')
+    t = norm(page.inner_text('.closure-panel')); assert 'Vous avez proposé d’arrêter les comptes' in t and 'Retirer ma proposition' in t, t
+    # Alice accepte depuis l'accueil ; le mois dernier est figé
+    relogin('a@ex.fr'); page.wait_for_selector('.closure-callout'); t = norm(page.inner_text('.closure-callout'))
+    assert 'Bob propose d’arrêter les comptes' in t and 'Bob vous doit' in t, t
+    page.screenshot(path=f'{OUT}/36-closure-card.png')
+    page.click('.closure-callout button:has-text("Accepter")'); page.wait_for_selector('.banner.ok:has-text("Comptes arrêtés")')
+    assert page.locator('.closure-callout').count() == 0 and 'Comptes arrêtés au' in norm(page.inner_text('.balance'))
+    page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.locator('.item-btn', has_text='Cours de piano').click()
+    t = norm(page.inner_text('.sheet')); assert 'ne peut plus être corrigée' in t and 'Corriger' not in t, t
+    page.wait_for_timeout(500); page.locator('.sheet').screenshot(path=f'{OUT}/37-closure-locked.png'); page.click('.sheet button:has-text("Fermer")')
+    page.click('nav .tab-add'); page.fill('input[name=amount]', '5'); page.fill('input[name=desc]', 'Oubli')
+    page.click('summary:has-text("Plus d’options")'); page.fill('input[name=date]', mid_last.isoformat())
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.banner.bad:has-text("arrêtés")')
+    page.click('button.round-btn:has-text("Retour")')
+    page.click('nav button:has-text("Réglages")'); page.click('.closure-panel summary:has-text("Historique (2)")')
+    page.locator('.closure-panel').screenshot(path=f'{OUT}/38-closure-done.png')
+    t = norm(page.inner_text('.closure-panel')); assert 'Bob a proposé' in t and 'Vous avez accepté' in t and 'Rien à arrêter' in t, t
+    print('Clôture OK')
+
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')

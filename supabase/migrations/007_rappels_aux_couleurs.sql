@@ -1,11 +1,11 @@
 -- =====================================================================
---  Migration 006 : e-mails de rappel aux couleurs de l'application.
+--  Migration 007 : e-mails de rappel aux couleurs de l'application.
 --  Même contenu qu'avant, mis en page avec la palette de styles.css et le
 --  logo (icons/icon-192.png, servi par l'application publiée à app_url).
---  Pour une installation EXISTANTE (migration 005 déjà passée) :
+--  Pour une installation EXISTANTE (migration 006 déjà passée) :
 --  Supabase > SQL Editor > coller ce fichier > Run. Une nouvelle
 --  installation n'en a pas besoin : schema.sql l'inclut. npm test vérifie
---  qu'après 003 à 006, une base existante est identique à schema.sql.
+--  qu'après 003 à 007, une base existante est identique à schema.sql.
 -- =====================================================================
 
 begin;

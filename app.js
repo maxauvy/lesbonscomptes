@@ -6,6 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
+  closurePreview, closureChoices,
 } from './ledger.js';
 
 const root = document.getElementById('app');
@@ -87,6 +88,12 @@ const ERR = {
   bad_days: 'Durée invalide (de 1 à 90 jours).',
   no_proposal: 'Il n’y a plus de proposition en cours : actualisez.',
   cannot_accept_own_proposal: 'C’est à l’autre parent d’accepter votre proposition.',
+  period_closed: 'Les comptes sont arrêtés jusqu’à cette date : plus rien ne peut y être ajouté, corrigé ou contesté.',
+  pending_items: 'Des dépenses attendent encore une réponse jusqu’à cette date : validez-les ou répondez « Pas d’accord » d’abord.',
+  closure_changed: 'Les comptes ont changé depuis la proposition : refusez-la, puis proposez-en une nouvelle.',
+  already_closed: 'Les comptes sont déjà arrêtés à cette date.',
+  partner_missing: 'Possible une fois que l’autre parent a rejoint l’espace.',
+  bad_date: 'Choisissez une date passée.',
 };
 function errText(e) {
   const m = String(e?.message || e || '');
@@ -207,7 +214,7 @@ function teardown() {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
     tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
-    household: null, hevents: [], rulesAvailable: false,
+    household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
   });
 }
 
@@ -266,17 +273,29 @@ async function fetchRule() {
     S.household = hh || null;
     S.hevents = ev || [];
     S.rulesAvailable = !!hh && 'auto_accept_days' in hh;
+    // Clôture (migration 006).
+    S.closuresAvailable = !!hh && 'closed_through' in hh;
+    S.cevents = [];
+    if (S.closuresAvailable) {
+      const { data, error: e3 } = await S.sb.from('closure_events').select('*').order('seq');
+      if (e3) throw e3;
+      S.cevents = data || [];
+    }
   } catch (e) {
     if (!missingTable(e)) throw e;
     S.rulesAvailable = false; S.hevents = [];
+    S.closuresAvailable = false; S.cevents = [];
   }
 }
+const closedThrough = () => S.household?.closed_through || null;
+const closureProposal = () => (S.household?.closure_proposed_by
+  ? { through: S.household.closure_proposed_through, net: Number(S.household.closure_proposed_net), by: S.household.closure_proposed_by } : null);
 const ruleOf = (hh) => (hh?.auto_accept_days ? { days: hh.auto_accept_days, since: hh.auto_accept_since } : null);
 const ruleProposal = () => (S.household?.auto_accept_proposed_by ? { days: S.household.auto_accept_proposed_days, by: S.household.auto_accept_proposed_by } : null);
 const daysLabel = (d) => (d ? `${d} jours` : 'désactiver');
 
 function recompute() {
-  S.view = buildState(S.entries, S.reviews, S.members, { rule: ruleOf(S.household) });
+  S.view = buildState(S.entries, S.reviews, S.members, { rule: ruleOf(S.household), closedThrough: closedThrough() });
   S.tview = buildThreads(S.threads, S.posts, S.user.id, S.entries);
 }
 async function digestNow() {
@@ -690,6 +709,89 @@ function remindersPanel() {
     h('p', { class: 'muted small' }, `Un e-mail à ${S.me.email} quand quelque chose attend votre réponse depuis plus d’un jour, puis au plus tous les 3 jours tant que ça attend, et 2 jours avant une validation d’office. Il reprend les libellés et les montants concernés.`));
 }
 
+// Clôture (migration 006) : arrêter les comptes à une date, d'un commun accord.
+// past : « devait » (clôture acceptée) ; sinon « doit » (à cette date).
+function closureSentence(net, past = false) {
+  const d = describeNet(net, S.members);
+  if (d.settled) return past ? 'vous étiez à jour' : 'vous êtes à jour';
+  const v = past ? 'deviez' : 'devez', v3 = past ? 'devait' : 'doit';
+  return d.debtor.user_id === S.user.id
+    ? `vous ${v} ${formatEuros(d.cents)} à ${d.creditor.display_name}`
+    : `${d.debtor.display_name} vous ${v3} ${formatEuros(d.cents)}`;
+}
+const closureEffect = (contested) => 'Ensuite, plus rien ne pourra être ajouté, corrigé, annulé ou contesté jusqu’à cette date.'
+  + (contested ? ` ${contested === 1 ? 'Une dépense avec un « Pas d’accord » restera' : `${contested} dépenses avec un « Pas d’accord » resteront`} définitivement hors des comptes.` : '');
+function answerClosure(accept) {
+  const mineP = closureProposal()?.by === S.user.id;
+  busy(async () => {
+    const { error } = await S.sb.rpc('answer_closure', { p_accept: accept });
+    if (error) return flash('err', errText(error));
+    await refreshData();
+    flash('ok', accept ? 'Comptes arrêtés.' : mineP ? 'Proposition retirée.' : 'Proposition refusée.');
+  });
+}
+// Proposition de l'autre parent, sur l'accueil. Si les comptes ont bougé depuis,
+// l'acceptation serait refusée par la base : on ne propose alors que de refuser.
+function closureProposalCard() {
+  const p = closureProposal();
+  const now = closurePreview(S.view.items, p.through);
+  const changed = now.pending > 0 || now.net !== p.net;
+  return h('section', { class: 'callout closure-callout' },
+    h('p', {}, h('strong', {}, `${nameOf(p.by)} propose d’arrêter les comptes au ${fmtDay(p.through)}.`)),
+    h('p', {}, `À cette date, ${closureSentence(p.net)}.`),
+    h('p', { class: 'muted small' }, closureEffect(now.contested)),
+    changed ? h('p', { class: 'warn' }, 'Les comptes ont changé depuis cette proposition : refusez-la, puis proposez-en une nouvelle.') : null,
+    h('div', { class: 'row' },
+      changed ? null : btn('Accepter', () => answerClosure(true), 'ok'),
+      btn('Refuser', () => answerClosure(false), 'btn')));
+}
+function closurePanel() {
+  if (!S.closuresAvailable) return null;
+  const hh = S.household;
+  const o = other();
+  const p = closureProposal();
+  const ct = closedThrough();
+  const choices = closureChoices(S.view.items, { closedThrough: ct, today: todayLocal() });
+  if (!choices.includes(S.closureSel)) S.closureSel = choices[0] || null;
+  const pre = S.closureSel ? closurePreview(S.view.items, S.closureSel) : null;
+  const event = (e) => {
+    const me = e.actor === S.user.id;
+    const what = { closure_proposed: 'proposé', closure_accepted: 'accepté', closure_refused: 'refusé', closure_withdrawn: 'retiré' }[e.kind];
+    return h('li', {}, `${fmtStamp(e.created_at)} · ${me ? 'Vous avez' : `${nameOf(e.actor)} a`} ${what} l’arrêt au ${fmtDay(e.through)} (${formatEuros(Math.abs(Number(e.net_cents)))})`);
+  };
+  return h('section', { class: 'panel closure-panel' }, h('h2', {}, 'Arrêter les comptes'),
+    h('p', {}, h('strong', {}, ct ? `Comptes arrêtés au ${fmtDay(ct)} : ${closureSentence(Number(hh.closed_net), true)}.` : 'Aucun arrêt des comptes pour l’instant.')),
+    h('p', { class: 'muted small' }, 'Par exemple chaque mois : vous arrêtez ensemble les comptes à une date. Jusqu’à cette date, plus rien ne peut être ajouté, corrigé ou contesté : on ne revient plus sur le passé.'),
+    isInviteePending() ? h('p', { class: 'muted small' }, `Possible quand ${o.display_name} aura rejoint l’espace.`)
+    : p ? h('div', { class: 'callout' },
+      p.by === S.user.id
+        ? [h('p', {}, `Vous avez proposé d’arrêter les comptes au ${fmtDay(p.through)} (${closureSentence(p.net)}). En attente de la réponse de ${o.display_name}.`),
+          btn('Retirer ma proposition', () => answerClosure(false), 'btn')]
+        : [h('p', {}, `${nameOf(p.by)} propose d’arrêter les comptes au ${fmtDay(p.through)} : ${closureSentence(p.net)}.`),
+          h('div', { class: 'row' }, btn('Accepter', () => answerClosure(true), 'ok'), btn('Refuser', () => answerClosure(false), 'btn'))])
+    : !choices.length ? h('p', { class: 'muted small' }, 'Rien à arrêter pour l’instant : un mois peut être arrêté une fois terminé.')
+    : h('form', {
+      class: 'closure-form stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        busy(async () => {
+          const { error } = await S.sb.rpc('propose_closure', { p_through: S.closureSel });
+          if (error) return flash('err', errText(error));
+          await refreshData();
+          flash('ok', `Proposition envoyée à ${o.display_name}.`);
+        });
+      },
+    },
+    h('label', { class: 'muted small', for: 'closure-through' }, 'Arrêter les comptes au :'),
+    h('select', { id: 'closure-through', name: 'through', onchange: (ev) => { S.closureSel = ev.target.value; render(); } },
+      choices.map((d) => h('option', { value: d, selected: d === S.closureSel }, fmtDay(d)))),
+    pre.pending
+      ? h('p', { class: 'warn' }, `${pre.pending === 1 ? 'Une dépense attend' : `${pre.pending} dépenses attendent`} encore une réponse jusqu’à cette date : il faut d’abord la valider ou répondre « Pas d’accord ».`)
+      : [h('p', {}, `À cette date, ${closureSentence(pre.net)}.`), h('p', { class: 'muted small' }, closureEffect(pre.contested))],
+    h('button', { class: 'btn', disabled: S.busy || pre.pending > 0 }, `Proposer à ${o.display_name}`)),
+    S.cevents.length ? h('details', {}, h('summary', {}, `Historique (${S.cevents.length})`), h('ul', { class: 'plain small' }, S.cevents.map(event))) : null);
+}
+
 // En attendant l'autre parent : un encart sur l'accueil (au lieu d'un écran bloquant).
 function inviteCallout() {
   const o = other();
@@ -870,7 +972,8 @@ function balanceCard() {
     h('p', { class: 'bal-cap' }, icon('check', 14), isInviteePending() ? `Validé par vous deux (rien tant que ${other().display_name} n’a pas rejoint)` : 'Validé par vous deux'),
     pending && v.projectedNet !== v.confirmedNet
       ? h('p', { class: 'bal-next' }, `En comptant ce qui attend une validation : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
-      : null);
+      : null,
+    closedThrough() ? h('p', { class: 'bal-next bal-closed' }, icon('check', 13), `Comptes arrêtés au ${fmtDay(closedThrough())}`) : null);
 }
 
 // Une écriture de l'autre parent à valider : on peut valider ou contester sans ouvrir la fiche.
@@ -961,6 +1064,7 @@ function viewHome() {
   return h('div', { class: 'stack' },
     isInviteePending() ? inviteCallout() : null,
     ruleProposal() && ruleProposal().by !== S.user.id && !isInviteePending() ? ruleProposalCard() : null,
+    closureProposal() && closureProposal().by !== S.user.id ? closureProposalCard() : null,
     balanceCard(),
     todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
@@ -1089,6 +1193,7 @@ function viewAdd() {
       const fd = new FormData(ev.target);
       const cents = parseEuros(fd.get('amount'));
       if (!cents) return flash('err', 'Montant invalide (ex. 42,50).');
+      if (closedThrough() && String(fd.get('date')) <= closedThrough()) return flash('err', `Les comptes sont arrêtés au ${fmtDay(closedThrough())} : choisissez une date après.`);
       const row = {
         id: uuid(), household_id: S.members[0].household_id, kind, amount_cents: cents,
         spent_on: String(fd.get('date')), supersedes: amend || null,
@@ -1209,6 +1314,7 @@ function viewSettings() {
     let text;
     try { text = await file.text(); } catch { return flash('err', 'Fichier illisible.'); }
     const result = importCsv(text, {
+      closedThrough: closedThrough(),
       myName: S.me.display_name, otherName: o.display_name, today: todayLocal(),
       existing: S.view.items.filter(isMine), myId: S.user.id,
       items: [...S.view.items].reverse(),           // la plus ancienne d'abord en cas de descriptions identiques
@@ -1223,6 +1329,7 @@ function viewSettings() {
       isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
       h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
     rulePanel(),
+    closurePanel(),
     remindersPanel(),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
@@ -1437,6 +1544,7 @@ function sheetView() {
     window.open(data.signedUrl, '_blank', 'noopener');
   } }, h('span', { class: 'kv-k' }, icon('file', 18), 'Ticket ou facture'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
   const actions = !live ? null
+    : it.closed ? h('p', { class: 'muted small closed-note' }, `Comptes arrêtés au ${fmtDay(closedThrough())} : elle ne peut plus être corrigée ni contestée.`)
     : mine
       ? h('div', { class: 'row actions detail-actions' },
         btn('Corriger', () => { S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),

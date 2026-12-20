@@ -453,3 +453,8 @@ details.more[open] > * + * { margin-top: 1rem; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
 .tour-bubble .row > * { flex: 0 0 auto; }
 .lp-foot a { color: var(--me-text); font-weight: 600; }
+
+/* Clôture (arrêter les comptes) */
+.closure-callout .warn, .closure-panel .warn { color: var(--bad); font-weight: 600; }
+.bal-closed { display: inline-flex; align-items: center; gap: .3rem; }
+.closed-note { margin: .5rem 0 0; }

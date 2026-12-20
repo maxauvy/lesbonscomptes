@@ -470,12 +470,13 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 006 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 007 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
   const mig5 = readFileSync(new URL('../supabase/migrations/005_rappels_email.sql', import.meta.url), 'utf8');
-  const mig6 = readFileSync(new URL('../supabase/migrations/006_rappels_aux_couleurs.sql', import.meta.url), 'utf8');
+  const mig6 = readFileSync(new URL('../supabase/migrations/006_cloture.sql', import.meta.url), 'utf8');
+  const mig7 = readFileSync(new URL('../supabase/migrations/007_rappels_aux_couleurs.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -489,6 +490,7 @@ test('migrations 003 à 006 : une base existante migrée est identique à schema
   await old.exec(mig4);
   await old.exec(mig5);
   await old.exec(mig6);
+  await old.exec(mig7);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -708,4 +710,99 @@ test('rappels : l’envoi passe par l’API Brevo, est noté, et ne repart pas d
   } finally {
     await db.exec(`drop schema net cascade; drop schema vault cascade;`);
   }
+});
+
+// ---------------------------------------------------------------- clôture
+const K1 = '00000000-0000-4000-8000-0000000000d1';
+const K2 = '00000000-0000-4000-8000-0000000000d2';
+let HK;
+const ago = async (n) => (await q(`select (current_date - $1::int)::text as d`, [n])).rows[0].d;
+async function addOn(uid, h, on, over = {}) {
+  const x = expense(h, over);
+  return (await as(uid, () => q(
+    `insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, supersedes)
+     values ($1,'expense',$2,$3,$4,$5,$6,$7) returning id`,
+    [x.h, x.amount, on, x.desc, x.cat, x.share, x.supersedes ?? null]))).rows[0].id;
+}
+const review = (uid, entry, decision) => as(uid, () => q(`insert into public.reviews (entry_id, decision, comment) values ($1,$2,$3)`,
+  [entry, decision, decision === 'contested' ? 'Pas ce montant' : null]));
+const hk = async () => (await q(`select closed_through::text as ct, closed_net::int as cn, closure_proposed_through::text as pt,
+  closure_proposed_net::int as pn, closure_proposed_by as pb from public.households where id = $1`, [HK])).rows[0];
+
+test('clôture : seulement quand plus rien n’attend ; l’un propose, SEUL l’autre accepte, au solde inchangé', async () => {
+  Object.assign(EMAIL, { [K1]: 'k1@ex.fr', [K2]: 'k2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'k1@ex.fr',now()), ($2,'k2@ex.fr',now())`, [K1, K2]);
+  HK = (await as(K1, () => q(`select public.create_household('Clôture','Kim','k2@ex.fr') as id`))).rows[0].id;
+  await rejects(as(K1, async () => q(`select public.propose_closure($1::date)`, [await ago(45)])), /partner_missing/);
+  await as(K2, () => q(`select public.accept_invitation($1, 'Lou')`, [HK]));
+  const a = await addOn(K1, HK, await ago(60), { amount: 10000 });          // Lou doit 50 €
+  const b = await addOn(K2, HK, await ago(50), { amount: 3000 });           // Kim doit 15 €
+  await addOn(K1, HK, await ago(10), { desc: 'Après la clôture' });
+  const d45 = await ago(45);
+
+  await rejects(as(K1, () => q(`select public.propose_closure($1::date)`, [d45])), /pending_items/);
+  await review(K2, a, 'accepted');
+  await review(K1, b, 'contested');
+  await rejects(as(K1, async () => q(`select public.propose_closure(current_date)`)), /bad_date/);
+  await rejects(as(K1, () => q(`select public.propose_closure($1::date)`, [d45]), { aal: 'aal1' }), /mfa_required/);
+  await as(K1, () => q(`select public.propose_closure($1::date)`, [d45]));
+  assert.deepEqual(await hk(), { ct: null, cn: null, pt: d45, pn: 5000, pb: K1 });   // « Pas d'accord » : hors du solde
+  await rejects(as(K1, () => q(`select public.answer_closure(true)`)), /cannot_accept_own_proposal/);
+  await rejects(as(E, () => q(`select public.answer_closure(true)`)), /not_a_member/);
+  await rejects(as(C, () => q(`select public.answer_closure(true)`)), /no_proposal/);
+
+  // Le solde change entre la proposition et l'acceptation : refusé.
+  await review(K1, b, 'accepted');
+  await rejects(as(K2, () => q(`select public.answer_closure(true)`)), /closure_changed/);
+  await as(K2, () => q(`select public.answer_closure(false)`));
+  await as(K1, () => q(`select public.propose_closure($1::date)`, [d45]));
+  await as(K2, () => q(`select public.answer_closure(true)`));
+  assert.deepEqual(await hk(), { ct: d45, cn: 3500, pt: null, pn: null, pb: null });
+  const ev = await as(K2, () => q(`select kind, through::text as t, net_cents::int as n, actor from public.closure_events order by seq`));
+  assert.deepEqual(ev.rows.map((r) => [r.kind, r.t, r.n, r.actor === K1 ? 'K1' : 'K2']), [
+    ['closure_proposed', d45, 5000, 'K1'], ['closure_refused', d45, 5000, 'K2'],
+    ['closure_proposed', d45, 3500, 'K1'], ['closure_accepted', d45, 3500, 'K2']]);
+  await rejects(as(K1, () => q(`select public.propose_closure($1::date)`, [d45])), /already_closed/);
+  await rejects(as(K1, async () => q(`select public.propose_closure($1::date)`, [await ago(46)])), /already_closed/);
+});
+
+test('clôture : la période close ne bouge plus (ajout, correction, annulation, validation), la suite si', async () => {
+  const [a] = (await q(`select id from public.entries where household_id = $1 and amount_cents = 10000`, [HK])).rows.map((r) => r.id);
+  await rejects(addOn(K1, HK, await ago(45)), /period_closed/);
+  await rejects(addOn(K2, HK, await ago(200)), /period_closed/);
+  await rejects(addOn(K1, HK, await ago(5), { supersedes: a }), /period_closed/);              // la corriger, même vers une date ouverte
+  await rejects(as(K1, () => q(`insert into public.entries (household_id, kind, supersedes) values ($1,'void',$2)`, [HK, a])), /period_closed/);
+  await rejects(review(K2, a, 'contested'), /period_closed/);
+  const later = await addOn(K1, HK, await ago(44));                                           // le lendemain : ouvert
+  await addOn(K1, HK, await ago(44), { supersedes: later, desc: 'Corrigée' });
+  const [open] = (await q(`select id from public.entries where household_id = $1 and description = 'Après la clôture'`, [HK])).rows.map((r) => r.id);
+  await review(K2, open, 'accepted');
+  // Rien ne se modifie à la main, et un autre espace ne voit rien.
+  await rejects(as(K1, () => q(`update public.households set closed_through = null where id = $1`, [HK])), /permission denied/);
+  await rejects(as(K1, () => q(`insert into public.closure_events (household_id, actor, kind, through, net_cents) values ($1,$2,'closure_accepted',current_date,0)`, [HK, K1])), /permission denied/);
+  await rejects(q(`update public.closure_events set net_cents = 0`), /ledger_is_append_only/);
+  await rejects(q(`delete from public.closure_events`), /ledger_is_append_only/);
+  assert.equal((await as(C, () => q(`select * from public.closure_events where household_id = $1`, [HK]))).rows.length, 0);
+  await rejects(as(K1, () => q(`select * from private.closure_totals($1, current_date)`, [HK])), /permission denied/);
+});
+
+test('clôture : ce qui a été validé d’office compte, et reste validé (plus de rappel) même si la règle est retirée', async () => {
+  const [T1, T2] = ['00000000-0000-4000-8000-0000000000d3', '00000000-0000-4000-8000-0000000000d4'];
+  Object.assign(EMAIL, { [T1]: 't1@ex.fr', [T2]: 't2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'t1@ex.fr',now()), ($2,'t2@ex.fr',now())`, [T1, T2]);
+  const h = (await as(T1, () => q(`select public.create_household('Tacite','Tom','t2@ex.fr') as id`))).rows[0].id;
+  await as(T2, () => q(`select public.accept_invitation($1, 'Zoé')`, [h]));
+  const e = await addOn(T1, h, await ago(40), { amount: 2000 });
+  await rejects(as(T1, async () => q(`select public.propose_closure($1::date)`, [await ago(30)])), /pending_items/);
+  // Règle de 7 jours acceptée il y a 20 jours, dépense saisie il y a 20 jours : échéance passée.
+  await q(`alter table public.entries disable trigger entries_no_mutation`);
+  await q(`update public.entries set created_at = now() - interval '20 days' where id = $1`, [e]);
+  await q(`alter table public.entries enable trigger entries_no_mutation`);
+  await q(`update public.households set auto_accept_days = 7, auto_accept_since = now() - interval '20 days' where id = $1`, [h]);
+  await as(T1, async () => q(`select public.propose_closure($1::date)`, [await ago(30)]));
+  await as(T2, () => q(`select public.answer_closure(true)`));
+  assert.equal((await q(`select closed_net::int as n from public.households where id = $1`, [h])).rows[0].n, 1000);
+  await q(`update public.households set auto_accept_days = null, auto_accept_since = null where id = $1`, [h]);
+  assert.equal((await q(`select count(*)::int as n from private.pending_for($1, now())`, [T2])).rows[0].n, 0);
+  assert.equal((await q(`select pending from private.closure_totals($1, current_date - 1)`, [h])).rows[0].pending, 0);
 });
