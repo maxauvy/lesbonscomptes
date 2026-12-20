@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
-  otherOwesCents, journalDigest, discussionDigest, buildThreads, csvToEntries, spendByCategory, statusGroups,
+  otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
 } from './ledger.js';
 
 const root = document.getElementById('app');
@@ -1015,14 +1015,8 @@ function setTheme(t) {
 function viewSettings() {
   const o = other();
   const csv = () => {
-    const rows = [['Date', 'Type', 'Payé/versé par', 'Description', 'Catégorie', 'Montant (€)', 'Part de l’auteur (%)', 'Dû par l’autre (€)', 'Statut', 'Note']];
-    for (const it of S.view.items) {
-      rows.push([it.spent_on, it.kind === 'settlement' ? 'Remboursement' : 'Dépense', nameOf(it.author), it.description || '', it.category || '',
-        (it.amount_cents / 100).toFixed(2).replace('.', ','), it.author_share_pct ?? '', (it.valueCents / 100).toFixed(2).replace('.', ','),
-        { accepted: 'Validé', pending: 'En attente', contested: 'Contesté' }[it.status], it.note || '']);
-    }
-    const esc = (v) => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
-    const blob = new Blob(['\ufeff', rows.map((r) => r.map(esc).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const text = exportCsv({ items: S.view.items, threads: S.threadsAvailable ? S.tview.list : [], nameOf });
+    const blob = new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' });   // BOM : accents corrects dans Excel
     const a = h('a', { href: URL.createObjectURL(blob), download: `lesbonscomptes-${todayLocal()}.csv` });
     document.body.append(a); a.click(); a.remove();
   };
@@ -1033,7 +1027,7 @@ function viewSettings() {
     if (file.size > 2 * 1024 * 1024) return flash('err', 'Fichier trop volumineux (2 Mo maximum).');
     let text;
     try { text = await file.text(); } catch { return flash('err', 'Fichier illisible.'); }
-    const result = csvToEntries(text, {
+    const result = importCsv(text, {
       myName: S.me.display_name, otherName: o.display_name, today: todayLocal(),
       existing: S.view.items.filter(isMine), myId: S.user.id,
       items: [...S.view.items].reverse(),           // la plus ancienne d'abord en cas de descriptions identiques
@@ -1058,7 +1052,7 @@ function viewSettings() {
         btn('Exporter en CSV', csv, 'btn'),
         h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
           h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
-        h('p', { class: 'muted small' }, `Import : uniquement ce que vous avez vous-même payé ou écrit (colonnes Date, Type, Description, Catégorie, Montant, Part de l’auteur, Note ; même format que l’export). Type « Question », « Tâche » ou « Réponse » pour les discussions (voir le README). Les lignes de ${o.display_name} sont ignorées ; vos dépenses arrivent « en attente » de sa validation.`),
+        h('p', { class: 'muted small' }, `L’export est une sauvegarde complète (dépenses, remboursements, questions, réponses), lisible dans un tableur. Gardez-en chacun une copie chaque mois. L’import relit ce même format : vous n’importez que ce que vous avez payé ou écrit ; les lignes de ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
         btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
         btn('Se déconnecter', () => {
           if (S.queue.length && !confirm(`${S.queue.length} envoi(s) non transmis seront perdus. Se déconnecter quand même ?`)) return;

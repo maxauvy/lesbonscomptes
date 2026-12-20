@@ -74,7 +74,7 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 **Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
 
 ## Vocabulaire de l'interface
-L'interface évite le jargon comptable. Correspondance avec le code et la base : *écriture* (`entries`) = « dépense » ou « remboursement » ; *contester* (`contested`) = « Pas d'accord » ; *second facteur* (TOTP) = « code de sécurité » / « application de codes » ; *justificatif* = « ticket ou facture » ; *empreinte* = « code de vérification ». L'export CSV garde ses intitulés (Type, Statut « Contesté »…) pour rester stable.
+L'interface évite le jargon comptable. Correspondance avec le code et la base : *écriture* (`entries`) = « dépense » ou « remboursement » ; *contester* (`contested`) = « Pas d'accord » ; *second facteur* (TOTP) = « code de sécurité » / « application de codes » ; *justificatif* = « ticket ou facture » ; *empreinte* = « code de vérification ». Le CSV utilise les mêmes mots que l'interface.
 
 ## Mettre à jour une installation existante
 Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (SQL Editor → New query → coller → Run), **avant** de publier le nouveau code :
@@ -82,23 +82,29 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
-## Importer un CSV
+## Exporter et importer (CSV)
 
-**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note` (et `Écriture` pour les questions, voir plus bas). Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
+**Réglages → Exporter en CSV** produit une **sauvegarde complète** lisible dans un tableur : dépenses et remboursements en cours, puis chaque question ou tâche suivie de ses réponses. **Réglages → Importer un CSV** relit exactement ce format. Séparateur `;`, virgule décimale, dates `AAAA-MM-JJ` (ou `JJ/MM/AAAA` à l'import).
 
-- Chacun n'importe que **ce que lui-même a payé ou versé** : si une colonne « Payé/versé par » est présente, les lignes de l'autre parent sont ignorées (c'est à lui de les importer). Tout arrive **en attente** de validation par l'autre.
-- Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une ligne identique à une écriture déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien.
-- Rien ne s'efface : une écriture importée par erreur s'annule une par une.
-
-**Questions, tâches et réponses** : même fichier, avec la colonne `Type` :
-
-| Type | Description | Note | Date | Écriture (colonne facultative) |
+| Colonne | Dépense | Remboursement | Question / Tâche | Réponse |
 |---|---|---|---|---|
-| `Question` | titre de la question | détails | ignorée | description d'une écriture à laquelle rattacher la question |
-| `Tâche` | ce qu'il faut faire | détails | échéance (facultative) | idem |
-| `Réponse` | titre de la question visée | le message | ignorée | — |
+| `Date` | date de la dépense | date du remboursement | date de création (ignorée à l'import) | date d'envoi (ignorée à l'import) |
+| `Type` | `Dépense` | `Remboursement` | `Question` ou `Tâche` | `Réponse` |
+| `Par` | qui a payé | qui a remboursé | qui l'a posée | qui a répondu |
+| `Description` | ce qui a été payé | libellé (facultatif) | le titre | le titre de la question visée |
+| `Catégorie` | `École`, `Santé`… (sinon `Autre`) | — | — | — |
+| `Montant (€)` | montant | montant | — | — |
+| `Part du payeur (%)` | part supportée par celui qui a payé (50 par défaut) | — | — | — |
+| `Dû par l’autre (€)`, `Statut` | calculées à l'export, ignorées à l'import | | | |
+| `Note` | note | note | détails | le message |
+| `Échéance` | — | — | pour une tâche (facultative) | — |
+| `À propos de` | — | — | description d'une dépense à laquelle rattacher la question | — |
 
-Comme pour les dépenses, chacun n'importe que ce qu'il a écrit lui-même. Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les questions et réponses déjà présentes sont ignorées. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
+- Chacun n'importe que **ce que lui-même a payé, versé ou écrit** : les lignes dont `Par` est l'autre parent sont ignorées (c'est à lui de les importer) ; `Par` vide ou `moi` = vous. Tout arrive **en attente** de validation par l'autre.
+- Un fichier fait à la main peut n'avoir que quelques colonnes : au minimum `Date` et `Montant` (sans colonne `Type`, chaque ligne est une dépense). Une colonne inconnue est signalée puis ignorée.
+- Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une dépense identique à une dépense déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien. Les questions et réponses déjà présentes sont ignorées aussi.
+- Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
+- Rien ne s'efface : ce qui a été importé par erreur s'annule une par une.
 
 **Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs, plus des questions, des tâches et leurs réponses. À importer **dans cet ordre** :
 1. le parent qui a créé l'espace importe `demo-parent-1.csv` (ses réponses sont ignorées : les questions de l'autre n'existent pas encore) ;
@@ -143,7 +149,7 @@ Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie a
 
 ```bash
 npm install
-npm test            # 61 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
+npm test            # 62 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

@@ -154,6 +154,7 @@ with sync_playwright() as p:
     with page.expect_download() as dl: page.click('button:has-text("Exporter en CSV")')
     csv = open(dl.value.path(), encoding='utf-8-sig').read()
     assert "\"'=HYPERLINK" in csv, csv   # formule neutralisée
+    assert csv.splitlines()[0].startswith('"Date";"Type";"Par";"Description"') and 'Part du payeur (%)' in csv.splitlines()[0], csv
     assert csv.count(chr(10)) >= 3
     print('CSV OK, XSS inerte')
     # --- Questions / tâches : Bob pose une question
