@@ -14,7 +14,9 @@
 --      parent. On ne peut jamais valider ses propres écritures.
 --   4. Isolation : chaque foyer ne voit que ses lignes (RLS).
 --   5. Foyer fermé à 2 membres, rejoint uniquement via une invitation
---      liée à l'e-mail vérifié de la personne invitée.
+--      liée à l'e-mail vérifié de la personne invitée. Le premier parent
+--      peut commencer seul : tout ce qu'il saisit attend la validation
+--      de l'autre.
 --   6. MFA (TOTP) obligatoire : sans session "aal2", aucune donnée lisible.
 -- =====================================================================
 
@@ -48,7 +50,9 @@ create table public.invitations (
   email         text not null,           -- en minuscules
   invited_by    uuid not null references auth.users (id),
   expires_at    timestamptz not null,
-  used_at       timestamptz
+  used_at       timestamptz,
+  -- Prénom provisoire donné par le créateur, en attendant que l'invité choisisse le sien.
+  partner_name  text check (partner_name is null or char_length(btrim(partner_name)) between 1 and 40)
 );
 
 create type public.entry_kind as enum ('expense', 'settlement', 'void');
@@ -132,13 +136,24 @@ as $$
   select coalesce((select auth.jwt() ->> 'aal'), '') = 'aal2';
 $$;
 
+-- Tant que le second parent n'a pas rejoint, chaque écriture du premier
+-- prolonge l'invitation de 7 jours : elle n'expire pas pendant qu'il utilise
+-- l'outil. Appelée uniquement par les gardes (aucun droit d'exécution donné).
+create or replace function public.keep_invitation_alive(h uuid)
+returns void language sql security definer set search_path = ''
+as $$
+  update public.invitations
+     set expires_at = greatest(expires_at, now() + interval '7 days')
+   where household_id = h and used_at is null;
+$$;
+
 -- ---------------------------------------------------------------------
 -- 3. Création du foyer / invitation / adhésion (seul chemin pour écrire
 --    dans households, members, invitations)
 -- ---------------------------------------------------------------------
 
 create or replace function public.create_household(
-  p_household_name text, p_my_name text, p_partner_email text)
+  p_household_name text, p_my_name text, p_partner_email text, p_partner_name text default null)
 returns uuid language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -164,14 +179,14 @@ begin
     values (p_household_name, v_uid) returning id into v_h;
   insert into public.members (household_id, user_id, slot, display_name, email)
     values (v_h, v_uid, 1, p_my_name, v_email);
-  insert into public.invitations (household_id, email, invited_by, expires_at)
-    values (v_h, v_partner, v_uid, now() + interval '7 days');
+  insert into public.invitations (household_id, email, invited_by, expires_at, partner_name)
+    values (v_h, v_partner, v_uid, now() + interval '7 days', nullif(btrim(coalesce(p_partner_name, '')), ''));
   return v_h;
 end $$;
 
--- Corriger l'e-mail invité / prolonger : uniquement par le créateur, tant que
--- le second parent n'a pas rejoint.
-create or replace function public.renew_invitation(p_partner_email text)
+-- Corriger l'e-mail invité (et le prénom provisoire) / prolonger : uniquement
+-- par le créateur, tant que le second parent n'a pas rejoint.
+create or replace function public.renew_invitation(p_partner_email text, p_partner_name text default null)
 returns void language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -193,16 +208,18 @@ begin
     raise exception 'same_email' using errcode = '22023';
   end if;
   update public.invitations
-     set email = v_partner, expires_at = now() + interval '7 days', used_at = null
+     set email = v_partner, expires_at = now() + interval '7 days', used_at = null,
+         partner_name = coalesce(nullif(btrim(coalesce(p_partner_name, '')), ''), partner_name)
    where household_id = v_h;
 end $$;
 
 -- Invitations en attente pour l'e-mail VÉRIFIÉ de l'appelant. On renvoie
 -- aussi l'e-mail et le prénom de la personne qui invite : l'invité doit
--- pouvoir vérifier de visu à qui il s'apprête à se lier.
+-- pouvoir vérifier de visu à qui il s'apprête à se lier. suggested_name : le
+-- prénom provisoire choisi par le créateur, proposé (modifiable) à l'invité.
 create or replace function public.my_pending_invitations()
 returns table (household_id uuid, household_name text, inviter_name text,
-               inviter_email text, expires_at timestamptz)
+               inviter_email text, expires_at timestamptz, suggested_name text)
 language plpgsql stable security definer set search_path = ''
 as $$
 declare
@@ -214,7 +231,7 @@ begin
   select lower(u.email) into v_email from auth.users u
    where u.id = v_uid and u.email_confirmed_at is not null;
   return query
-    select i.household_id, h.name, m.display_name, m.email, i.expires_at
+    select i.household_id, h.name, m.display_name, m.email, i.expires_at, i.partner_name
       from public.invitations i
       join public.households h on h.id = i.household_id
       join public.members m on m.household_id = i.household_id and m.user_id = i.invited_by
@@ -278,14 +295,13 @@ begin
   end if;
   new.created_at := now();                       -- horodatage serveur
 
-  -- 2) Foyer : l'auteur en est membre et le foyer est complet (2 parents).
+  -- 2) Foyer : l'auteur en est membre. Le premier parent peut commencer seul :
+  --    ses écritures restent en attente jusqu'à ce que l'autre arrive et valide.
   if not exists (select 1 from public.members
                   where household_id = new.household_id and user_id = v_uid) then
     raise exception 'not_a_member' using errcode = '42501';
   end if;
-  if (select count(*) from public.members where household_id = new.household_id) <> 2 then
-    raise exception 'household_incomplete' using errcode = '42501';
-  end if;
+  perform public.keep_invitation_alive(new.household_id);
 
   -- 3) Justificatif : doit être dans le dossier de CE foyer.
   if new.receipt_path is not null
@@ -412,8 +428,8 @@ grant select on public.households, public.members, public.invitations,
 grant insert on public.entries, public.reviews to authenticated;
 grant execute on function
   public.is_member(uuid), public.aal2(),
-  public.create_household(text, text, text),
-  public.renew_invitation(text),
+  public.create_household(text, text, text, text),
+  public.renew_invitation(text, text),
   public.my_pending_invitations(),
   public.accept_invitation(uuid, text)
   to authenticated;
@@ -455,7 +471,8 @@ begin
   end if;
 end $$;
 
--- >>> questions (section autonome, reprise telle quelle dans supabase/migrations/002_questions.sql)
+-- >>> questions (section autonome, d'abord livrée par supabase/migrations/002_questions.sql ;
+--     threads_guard modifié ensuite par 003_demarrer_seul.sql)
 -- ---------------------------------------------------------------------
 -- 9. Questions / tâches et discussions
 --  threads      : une question ou une tâche posée par un parent (l'"auteur"),
@@ -514,9 +531,7 @@ begin
                   where household_id = new.household_id and user_id = v_uid) then
     raise exception 'not_a_member' using errcode = '42501';
   end if;
-  if (select count(*) from public.members where household_id = new.household_id) <> 2 then
-    raise exception 'household_incomplete' using errcode = '42501';
-  end if;
+  perform public.keep_invitation_alive(new.household_id);
   -- Une question sur une écriture : l'écriture doit être de CE foyer.
   if new.entry_id is not null and not exists (
        select 1 from public.entries e

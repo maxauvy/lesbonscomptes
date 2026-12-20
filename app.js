@@ -61,7 +61,7 @@ const ERR = {
   only_author_can_amend: 'Seul l’auteur d’une écriture peut la corriger ou l’annuler.',
   entry_superseded: 'Cette écriture vient d’être corrigée. Actualisez pour voir la dernière version.',
   not_a_member: 'Accès refusé à cet espace.',
-  household_incomplete: 'L’autre parent n’a pas encore rejoint l’espace.',
+  household_incomplete: 'L’autre parent n’a pas encore rejoint l’espace (base à mettre à jour : migration 003).',
   no_invitation: 'Aucune invitation valide pour votre adresse e-mail.',
   household_full: 'Cet espace a déjà ses deux parents.',
   same_email: 'Indiquez l’adresse e-mail de l’AUTRE parent.',
@@ -168,18 +168,31 @@ async function loadHousehold() {
     S.invites = inv || [];
     return show(S.invites.length ? 'join' : 'create');
   }
-  S.members = members;
   S.me = members.find((m) => m.user_id === S.user.id);
-  if (members.length < 2) {
-    const { data: inv } = await S.sb.from('invitations').select('*').maybeSingle();
-    return show('waiting', { invitation: inv });
-  }
+  await setMembers(members);
   await refreshData();
   subscribe();
   clearInterval(pollTimer);
   pollTimer = setInterval(() => { if (!document.hidden) refreshData(); }, 90000);
   flushQueue();
   show('main');
+  maybeWelcome();
+}
+
+// Le premier parent peut commencer seul. En attendant l'autre, on le représente
+// par un membre provisoire (slot 2) : le solde, « X vous devra… » et les questions
+// fonctionnent normalement. Il n'existe que dans cette page, jamais en base.
+const INVITEE = 'invite-en-attente';
+const isInviteePending = () => S.members.some((m) => m.placeholder);
+async function setMembers(members) {
+  S.invitation = null;
+  if (members.length >= 2) { S.members = members; return; }
+  const { data: inv } = await S.sb.from('invitations').select('*').maybeSingle();
+  S.invitation = inv || null;
+  S.members = [...members, {
+    household_id: members[0].household_id, user_id: INVITEE, slot: 2, placeholder: true,
+    display_name: inv?.partner_name || 'L’autre parent', email: inv?.email || '',
+  }];
 }
 
 function teardown() {
@@ -187,7 +200,7 @@ function teardown() {
   clearInterval(pollTimer);
   Object.assign(S, {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
-    tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], lastSync: null,
+    tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
   });
 }
@@ -217,6 +230,13 @@ async function fetchThreads() {
 async function refreshData() {
   if (S.offline || !S.sb) return;
   try {
+    if (isInviteePending()) {
+      const { data: members } = await S.sb.from('members').select('*').order('slot');
+      if (members?.length) {
+        await setMembers(members);
+        if (!isInviteePending()) { flash('ok', `${other().display_name} a rejoint l’espace.`); subscribe(); }
+      }
+    }
     const [entries, reviews, { threads, posts }] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads()]);
     Object.assign(S, { entries, reviews, threads, posts, lastSync: new Date() });
     LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts });
@@ -430,6 +450,7 @@ function viewMfaChallenge() {
 function viewCreate() {
   return card(brand(), h('h1', {}, 'Créer votre espace partagé'),
     h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’AUTRE parent : lui seul (après vérification de cette adresse par code) pourra rejoindre l’espace. L’espace est limité à vous deux, définitivement.'),
+    h('p', { class: 'muted' }, 'Vous pourrez commencer tout de suite, sans attendre l’autre parent : il validera en arrivant.'),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -438,6 +459,7 @@ function viewCreate() {
         busy(async () => {
           const { error } = await S.sb.rpc('create_household', {
             p_household_name: String(fd.get('hname')).trim(), p_my_name: String(fd.get('me')).trim(), p_partner_email: String(fd.get('partner')).trim(),
+            p_partner_name: String(fd.get('pname')).trim(),
           });
           if (error) return flash('err', errText(error));
           await loadHousehold();
@@ -446,6 +468,7 @@ function viewCreate() {
     },
     field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name' })),
     field('Nom de l’espace', h('input', { name: 'hname', required: true, maxlength: 80, value: 'Frais des enfants' })),
+    field('Prénom de l’autre parent', h('input', { name: 'pname', required: true, maxlength: 40 }), 'Provisoire : l’autre parent pourra le changer en arrivant.'),
     field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : elle ne peut être corrigée que tant que l’autre parent n’a pas rejoint.'),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Créer l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
@@ -469,14 +492,15 @@ function viewJoin() {
         });
       },
     },
-    field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name' })),
+    field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name', value: inv.suggested_name || '' }),
+      inv.suggested_name ? `Proposé par ${inv.inviter_name} : modifiez-le si besoin.` : null),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Rejoindre l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
 
-function inviteMessage(email) {
+function inviteMessage(email, started) {
   const url = location.href.split('#')[0];
-  return `Bonjour, je t’invite sur Les Bons Comptes pour qu’on note les frais des enfants au même endroit. Chacun note ce qu’il a payé, l’autre valide d’un clic.
+  return `Bonjour, je t’invite sur Les Bons Comptes pour qu’on note les frais des enfants au même endroit. Chacun note ce qu’il a payé, l’autre valide d’un clic.${started ? ' J’ai déjà commencé : tu n’auras qu’à vérifier et valider.' : ''}
 
 Il faut environ 3 minutes, une seule fois :
 1. Ouvre ce lien sur ton téléphone : ${url}
@@ -486,12 +510,27 @@ Il faut environ 3 minutes, une seule fois :
 
 Ensuite tu restes connecté : plus de code à taper.`;
 }
+const invitationExpired = () => !!S.invitation && new Date(S.invitation.expires_at) <= new Date();
 
-function viewWaiting() {
-  const inv = S.ctx.invitation;
-  const msg = inviteMessage(inv?.email);
-  return card(brand(), h('h1', {}, 'En attente de l’autre parent'),
-    h('p', {}, 'Invitation envoyée à ', h('strong', {}, inv?.email || '…'), inv ? ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')})` : '', '.'),
+// En attendant l'autre parent : un encart sur l'accueil (au lieu d'un écran bloquant).
+function inviteCallout() {
+  const o = other();
+  return h('section', { class: 'callout invite-callout' },
+    h('p', {}, h('strong', {}, `${o.display_name} n’a pas encore rejoint l’espace.`)),
+    h('p', {}, `Vous pouvez déjà tout enregistrer : rien ne compte dans le solde tant que ${o.display_name} n’a pas validé.`),
+    invitationExpired() ? h('p', { class: 'warn' }, 'L’invitation a expiré : renouvelez-la ci-dessous.') : null,
+    btn(`Inviter ${o.display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn'));
+}
+
+function inviteSheet() {
+  if (!isInviteePending()) { S.sheet = null; return null; }
+  const inv = S.invitation;
+  const o = other();
+  const msg = inviteMessage(inv?.email, S.entries.length > 0);
+  return sheetWrap(h('h2', {}, `Inviter ${o.display_name}`),
+    inv ? h('p', {}, 'Invitation pour ', h('strong', {}, inv.email), invitationExpired()
+      ? ' : expirée. Renouvelez-la ci-dessous.'
+      : ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')}, prolongée à chaque fois que vous enregistrez quelque chose).`) : null,
     h('p', {}, 'Envoyez-lui ce message (SMS, WhatsApp, e-mail…). Il explique tout, étape par étape :'),
     h('pre', { class: 'secret invite-msg' }, msg),
     navigator.share
@@ -502,19 +541,55 @@ function viewWaiting() {
       class: 'stack',
       onsubmit: (ev) => {
         ev.preventDefault();
-        const email = String(new FormData(ev.target).get('email')).trim();
+        const fd = new FormData(ev.target);
         busy(async () => {
-          const { error } = await S.sb.rpc('renew_invitation', { p_partner_email: email });
+          const { error } = await S.sb.rpc('renew_invitation', { p_partner_email: String(fd.get('email')).trim(), p_partner_name: String(fd.get('pname')).trim() });
           if (error) return flash('err', errText(error));
-          flash('ok', 'Invitation mise à jour.');
-          await loadHousehold();
+          const { data: members } = await S.sb.from('members').select('*').order('slot');
+          await setMembers(members || S.members.filter((m) => !m.placeholder));
+          recompute();
+          flash('ok', 'Invitation mise à jour et prolongée de 7 jours.');
         });
       },
-    }, h('details', {}, h('summary', {}, 'Corriger l’adresse / prolonger l’invitation'),
-      field('Adresse e-mail de l’autre parent', h('input', { name: 'email', type: 'email', required: true })),
-      h('button', { class: 'btn' }, 'Mettre à jour')),
-    ),
-    h('div', { class: 'row' }, btn('Actualiser', () => busy(loadHousehold), 'btn'), btn('Se déconnecter', () => S.sb.auth.signOut(), 'link')));
+    }, h('details', { open: invitationExpired() }, h('summary', {}, invitationExpired() ? 'Renouveler l’invitation' : 'Corriger l’adresse ou le prénom / prolonger'),
+      field('Prénom de l’autre parent', h('input', { name: 'pname', required: true, maxlength: 40, value: inv?.partner_name || '' })),
+      field('Adresse e-mail de l’autre parent', h('input', { name: 'email', type: 'email', required: true, value: inv?.email || '' })),
+      h('button', { class: 'btn', disabled: S.busy }, invitationExpired() ? 'Renouveler' : 'Mettre à jour'))));
+}
+
+// À l'arrivée du second parent : ce que l'autre a déjà saisi, une seule fois par appareil.
+function maybeWelcome() {
+  if (!S.me || S.me.slot !== 2 || isInviteePending()) return;
+  const key = `welcomed:${S.user.id}`;
+  if (LS.get(key, false)) return;
+  const joined = S.me.joined_at || new Date().toISOString();
+  const before = (x) => new Date(x.created_at) <= new Date(joined);
+  const ids = S.view.items.filter((i) => !isMine(i) && i.status === 'pending' && before(i)).map((i) => i.id);
+  LS.set(key, true);
+  if (!ids.length) return;
+  S.sheet = { type: 'welcome', ids, joined }; render();
+}
+function welcomeSheet() {
+  const o = other();
+  const items = S.sheet.ids.map((id) => S.view.items.find((x) => x.id === id)).filter((it) => it && it.status === 'pending');
+  if (!items.length) { S.sheet = null; return null; }
+  const exp = items.filter((i) => i.kind === 'expense');
+  const set = items.filter((i) => i.kind === 'settlement');
+  const sum = (l) => l.reduce((n, i) => n + i.amount_cents, 0);
+  const part = exp.reduce((n, i) => n + (i.valueCents ?? otherOwesCents(i)), 0);
+  const since = items.map((i) => i.spent_on).sort()[0];
+  const asked = (S.tview?.list || []).filter((t) => !t.mine && t.status === 'open' && new Date(t.created_at) <= new Date(S.sheet.joined)).length;
+  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  return sheetWrap(h('h2', {}, `Bienvenue, ${S.me.display_name} !`),
+    h('p', {}, `${o.display_name} a commencé à noter les frais en attendant votre arrivée${since ? `, depuis le ${fmtDay(since)}` : ''} :`),
+    h('ul', { class: 'plain recap' },
+      exp.length ? h('li', {}, h('span', {}, plural(exp.length, 'dépense', 'dépenses')), h('span', { class: 'amount' }, formatEuros(sum(exp)))) : null,
+      set.length ? h('li', {}, h('span', {}, plural(set.length, `virement à vous`, `virements à vous`)), h('span', { class: 'amount' }, formatEuros(sum(set)))) : null,
+      asked ? h('li', {}, h('span', {}, plural(asked, 'question ou tâche pour vous', 'questions ou tâches pour vous'))) : null),
+    exp.length ? h('p', {}, 'Votre part de ces dépenses : ', h('strong', {}, formatEuros(part)), '.') : null,
+    h('p', { class: 'hint' }, 'Rien n’est compté tant que vous n’avez pas validé. Vérifiez une par une et contestez ce qui ne va pas, ou validez tout d’un coup.'),
+    btn('Voir le détail', () => { S.sheet = null; S.tab = 'journal'; S.filter = 'todo'; render(); }),
+    btn(`Tout valider (${items.length})`, () => { S.sheet = { type: 'review-all', ids: items.map((i) => i.id) }; render(); }, 'btn'));
 }
 
 // ---------------------------------------------------------------- vue principale
@@ -607,7 +682,7 @@ function balanceCard() {
   return h('section', { class: `balance${d.settled ? ' even' : ''}` },
     h('p', { class: 'bal-label' }, label),
     h('p', { class: 'bal-amount' }, formatEuros(d.cents)),
-    h('p', { class: 'bal-cap' }, icon('check', 14), 'Validé par vous deux'),
+    h('p', { class: 'bal-cap' }, icon('check', 14), isInviteePending() ? `Validé par vous deux (rien tant que ${other().display_name} n’a pas rejoint)` : 'Validé par vous deux'),
     pending && v.projectedNet !== v.confirmedNet
       ? h('p', { class: 'bal-next' }, `${pending > 1 ? `Avec les ${pending} écritures en attente` : 'Avec l’écriture en attente'} : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
       : null);
@@ -698,6 +773,7 @@ function viewHome() {
   const recent = rest.slice(0, 5);
   recent.push(...rest.slice(5).filter((i) => i.status === 'contested'));
   return h('div', { class: 'stack' },
+    isInviteePending() ? inviteCallout() : null,
     balanceCard(),
     todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
@@ -961,7 +1037,9 @@ function viewSettings() {
   };
   return h('div', { class: 'stack' },
     h('section', { class: 'panel' }, h('h2', {}, 'Les deux parents'),
-      h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email))),
+      h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email,
+        m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
+      isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
       h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
@@ -1077,6 +1155,8 @@ function sheetView() {
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
   if (S.sheet.type === 'review-all') return reviewAllSheet();
+  if (S.sheet.type === 'invite') return inviteSheet();
+  if (S.sheet.type === 'welcome') return welcomeSheet();
   const it = S.view.items.find((x) => x.id === S.sheet.id) || S.view.voided.find((x) => x.id === S.sheet.id);
   const wrap = sheetWrap;
   if (!it) { S.sheet = null; return null; }
@@ -1406,7 +1486,7 @@ function banner() {
 }
 const SCREENS = {
   config: viewConfig, login: viewLogin, 'mfa-enroll': viewMfaEnroll, 'mfa-challenge': viewMfaChallenge,
-  create: viewCreate, join: viewJoin, waiting: viewWaiting, main: viewMain,
+  create: viewCreate, join: viewJoin, main: viewMain,
   boot: () => card(brand(), h('p', { class: 'muted' }, 'Chargement…')),
 };
 function render() {
