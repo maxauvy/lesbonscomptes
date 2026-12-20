@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest, discussionDigest, buildThreads, currentEntryId, statusGroups } from '../ledger.js';
+import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest, discussionDigest, buildThreads, currentEntryId, statusGroups, closurePreview, closureChoices } from '../ledger.js';
 
 const A = 'user-a', B = 'user-b';
 const members = [
@@ -424,4 +424,38 @@ test('validation automatique : sans aucune réponse après N jours, validée d�
   // Un « Pas d'accord » après coup l'emporte, comme sur une validation explicite.
   const late = buildState(entries, [...reviews, rev('r2', 'vieille', B, 'contested', { comment: 'en fait non', created_at: at(20) })], members, { rule, now: t0 + 20 * day });
   assert.deepEqual([late.items.find((i) => i.id === 'vieille').status, late.items.find((i) => i.id === 'vieille').tacit], ['contested', false]);
+});
+
+test('clôture : période figée, aperçu identique à la base, mois proposés', () => {
+  const entries = [
+    exp('oct-ok', A, 10000, 50, { spent_on: '2026-10-10' }),
+    exp('oct-non', B, 3000, 50, { spent_on: '2026-10-20' }),
+    exp('oct-muet', A, 2000, 50, { spent_on: '2026-10-25' }),        // aucune réponse : validée d'office avant la clôture
+    exp('nov', A, 800, 50, { spent_on: '2026-11-05' }),
+    { id: 'remb', author: B, kind: 'settlement', supersedes: null, amount_cents: 1500, spent_on: '2026-10-30', description: '', category: null, author_share_pct: null, created_at: ts() },
+  ];
+  const reviews = [rev('r1', 'oct-ok', B, 'accepted'), rev('r2', 'oct-non', A, 'contested', { comment: 'non' }), rev('r3', 'remb', A, 'accepted')];
+  // Sans clôture : la muette attend ; l'aperçu le signale.
+  let s = buildState(entries, reviews, members);
+  assert.deepEqual(closurePreview(s.items, '2026-10-31'), { count: 4, pending: 1, contested: 1, net: 5000 - 1500 });
+  // Clôturé au 31/10 : tout octobre est figé, la muette compte comme validée, novembre reste ouvert.
+  s = buildState(entries, reviews, members, { closedThrough: '2026-10-31' });
+  const by = Object.fromEntries(s.items.map((i) => [i.id, [i.status, i.closed]]));
+  assert.deepEqual(by, { 'oct-ok': ['accepted', true], 'oct-non': ['contested', true], 'oct-muet': ['accepted', true], nov: ['pending', false], remb: ['accepted', true] });
+  assert.equal(s.items.find((i) => i.id === 'oct-muet').tacit, true);
+  assert.deepEqual(closurePreview(s.items, '2026-10-31'), { count: 4, pending: 0, contested: 1, net: 5000 + 1000 - 1500 });
+  assert.equal(s.confirmedNet, 5000 + 1000 - 1500);
+  // Mois proposés : fins de mois après la clôture (ou la première dépense), jusqu'au mois dernier, à cheval sur l'année.
+  assert.deepEqual(closureChoices(s.items, { today: '2027-01-15' }), ['2026-12-31', '2026-11-30', '2026-10-31']);
+  assert.deepEqual(closureChoices(s.items, { closedThrough: '2026-10-31', today: '2027-01-15' }), ['2026-12-31', '2026-11-30']);
+  assert.deepEqual(closureChoices(s.items, { closedThrough: '2026-12-31', today: '2027-01-15' }), []);
+  assert.deepEqual(closureChoices([], { today: '2027-03-01' }), []);
+  assert.deepEqual(closureChoices([{ spent_on: '2028-02-10' }], { today: '2028-03-31' }), ['2028-02-29']);
+});
+
+test('clôture : l’import refuse les dates d’une période close', () => {
+  const csv = 'Date;Montant;Description\n2026-10-31;12;Avant\n2026-11-01;12;Après\n';
+  const r = importCsv(csv, { myName: 'Alice', otherName: 'Bob', today: '2026-12-20', closedThrough: '2026-10-31' });
+  assert.deepEqual(r.errors.map((e) => [e.line, e.reason]), [[2, 'Comptes arrêtés au 31/10/2026 : plus d’ajout jusqu’à cette date.']]);
+  assert.deepEqual(r.entries.map((x) => x.entry?.description ?? x.description), ['Après']);
 });
