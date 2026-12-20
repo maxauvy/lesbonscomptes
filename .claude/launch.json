@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "demo",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["tests/e2e/serve.py", "--demo", "--port", "8765"],
+      "port": 8765
+    },
+    {
+      "name": "vide",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["tests/e2e/serve.py", "--port", "8766"],
+      "port": 8766
+    }
+  ]
+}

@@ -1,0 +1,998 @@
+{
+ "users": {
+  "camille@exemple.fr": {
+   "id": "76fa5c31-1afe-4ae8-a36c-19e4105c9423"
+  },
+  "thomas@exemple.fr": {
+   "id": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d"
+  }
+ },
+ "session": null,
+ "factors": {
+  "76fa5c31-1afe-4ae8-a36c-19e4105c9423": [
+   {
+    "id": "39ec1aeb-9ef4-4732-9e9d-28eaaad5af21",
+    "status": "verified",
+    "factorType": "totp"
+   }
+  ],
+  "bb43fb4e-5cdc-4842-b860-3ffb05d5561d": [
+   {
+    "id": "9209b363-1472-49cb-a8d7-1675f658fae0",
+    "status": "verified",
+    "factorType": "totp"
+   }
+  ]
+ },
+ "members": [
+  {
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "user_id": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "slot": 1,
+   "display_name": "Camille",
+   "email": "camille@exemple.fr"
+  },
+  {
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "user_id": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "slot": 2,
+   "display_name": "Thomas",
+   "email": "thomas@exemple.fr"
+  }
+ ],
+ "invitations": [
+  {
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "email": "thomas@exemple.fr",
+   "invited_by": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "expires_at": "2026-12-27T09:40:16.870Z",
+   "name": "Frais des enfants",
+   "used_at": "2026-12-20T09:40:17.054Z"
+  }
+ ],
+ "entries": [
+  {
+   "id": "4b34ef40-43b7-427a-8285-76c45fa20991",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 8740,
+   "spent_on": "2026-09-01",
+   "note": "Cahiers, trousse, calculatrice",
+   "description": "Fournitures scolaires (liste de rentrée)",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:01.000000+00:00"
+  },
+  {
+   "id": "a295f61a-fa7b-44fd-abee-935563246a09",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 5490,
+   "spent_on": "2026-09-03",
+   "note": null,
+   "description": "Cartable",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:02.000000+00:00"
+  },
+  {
+   "id": "69ed5aae-cbad-45b9-8cc9-ede398a8cc0a",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 4999,
+   "spent_on": "2026-09-05",
+   "note": null,
+   "description": "Baskets de sport",
+   "category": "Vêtements",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:03.000000+00:00"
+  },
+  {
+   "id": "cb305559-c912-48d1-9740-f05bcf42e273",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 18500,
+   "spent_on": "2026-09-10",
+   "note": "Licence + cotisation club",
+   "description": "Licence judo 2026-2027",
+   "category": "Activités",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:04.000000+00:00"
+  },
+  {
+   "id": "53e54ff0-a7c1-46f5-8f6d-181eadec3240",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 3200,
+   "spent_on": "2026-09-15",
+   "note": null,
+   "description": "Kimono judo",
+   "category": "Activités",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:05.000000+00:00"
+  },
+  {
+   "id": "807f1890-3364-4fda-8194-82d8d09ed3a0",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 6825,
+   "spent_on": "2026-09-30",
+   "note": null,
+   "description": "Cantine septembre",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:06.000000+00:00"
+  },
+  {
+   "id": "d4b1d2f9-76cf-4132-b0d1-b12dcaa0353f",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 3000,
+   "spent_on": "2026-10-02",
+   "note": "Reste à charge après mutuelle",
+   "description": "Pédiatre (vaccin rappel)",
+   "category": "Santé",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:07.000000+00:00"
+  },
+  {
+   "id": "e95188a0-d8bb-45fb-bb96-aa52212e93e4",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 1460,
+   "spent_on": "2026-10-04",
+   "note": null,
+   "description": "Pharmacie (sirop + doliprane)",
+   "category": "Santé",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:08.000000+00:00"
+  },
+  {
+   "id": "d95fab43-b0c6-4320-8e50-e9a16ad0353c",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 2500,
+   "spent_on": "2026-10-12",
+   "note": "Cadeau offert de mon côté",
+   "description": "Anniversaire de Léa (cadeau)",
+   "category": "Loisirs",
+   "author_share_pct": 100,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:09.000000+00:00"
+  },
+  {
+   "id": "c49d2721-c9ba-48d6-ab8c-6b75f631af44",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 6995,
+   "spent_on": "2026-10-18",
+   "note": null,
+   "description": "Manteau d’hiver",
+   "category": "Vêtements",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:10.000000+00:00"
+  },
+  {
+   "id": "7eac829d-d230-4de7-a0aa-579635eb054f",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 6110,
+   "spent_on": "2026-10-31",
+   "note": null,
+   "description": "Cantine octobre",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:11.000000+00:00"
+  },
+  {
+   "id": "b590ff75-6c80-4ed8-94ea-1d3cb43c6c04",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 1800,
+   "spent_on": "2026-11-05",
+   "note": null,
+   "description": "Photo de classe",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:12.000000+00:00"
+  },
+  {
+   "id": "bce9dae7-2ebe-4d75-9b83-ce35af812c99",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 3750,
+   "spent_on": "2026-11-08",
+   "note": null,
+   "description": "Pass transport jeune (trimestre)",
+   "category": "Transport",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:13.000000+00:00"
+  },
+  {
+   "id": "97fb9d2f-0130-4bc8-ad68-7c8167eeebf2",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 4500,
+   "spent_on": "2026-11-14",
+   "note": null,
+   "description": "Orthodontiste (1re consultation)",
+   "category": "Santé",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:14.000000+00:00"
+  },
+  {
+   "id": "84c1e9bc-8b5b-430e-ad57-c0b265a0acdd",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 2380,
+   "spent_on": "2026-11-22",
+   "note": null,
+   "description": "Livres de lecture",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:15.000000+00:00"
+  },
+  {
+   "id": "c61eef90-0f9f-4431-bc0c-ed51687faf11",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 7280,
+   "spent_on": "2026-11-30",
+   "note": null,
+   "description": "Cantine novembre",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:16.000000+00:00"
+  },
+  {
+   "id": "058d6abc-f49d-4faf-a556-e89acd417e4b",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "settlement",
+   "amount_cents": 12000,
+   "spent_on": "2026-12-04",
+   "note": null,
+   "description": "Virement solde octobre",
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:17.000000+00:00"
+  },
+  {
+   "id": "879d18aa-d9b5-410a-8e13-6acfea02c52c",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 1200,
+   "spent_on": "2026-12-06",
+   "note": null,
+   "description": "Spectacle de Noël de l’école",
+   "category": "Loisirs",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:18.000000+00:00"
+  },
+  {
+   "id": "3a902815-f2dc-40d2-b7f9-5f7926ded839",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 2150,
+   "spent_on": "2026-12-10",
+   "note": null,
+   "description": "Bonnet et gants",
+   "category": "Vêtements",
+   "author_share_pct": 50,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:19.000000+00:00"
+  },
+  {
+   "id": "cd873352-ee03-4be7-9a38-be768d8f28dd",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 2840,
+   "spent_on": "2026-12-15",
+   "note": "Semaine de garde chez moi",
+   "description": "Courses goûters semaine",
+   "category": "Alimentation",
+   "author_share_pct": 70,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:20.000000+00:00"
+  },
+  {
+   "id": "2f0b798b-b6b7-46e1-933b-fe30029745aa",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 1200,
+   "spent_on": "2026-09-02",
+   "note": null,
+   "description": "Assurance scolaire",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:24.000000+00:00"
+  },
+  {
+   "id": "fe434bdb-2b4a-441d-afef-23c0f7795c53",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 5830,
+   "spent_on": "2026-09-06",
+   "note": null,
+   "description": "Jean et t-shirts",
+   "category": "Vêtements",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:25.000000+00:00"
+  },
+  {
+   "id": "22b56f97-6948-469c-ba57-018ba8ec881d",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 1600,
+   "spent_on": "2026-09-12",
+   "note": null,
+   "description": "Coiffeur",
+   "category": "Autre",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:26.000000+00:00"
+  },
+  {
+   "id": "272f2c05-6bbf-4659-87ac-cabe0383fbc6",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 3500,
+   "spent_on": "2026-09-20",
+   "note": null,
+   "description": "Piscine (carte 10 entrées)",
+   "category": "Loisirs",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:27.000000+00:00"
+  },
+  {
+   "id": "9b48dd21-b3a3-4af9-b64f-08b1a50e2a67",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 9450,
+   "spent_on": "2026-09-26",
+   "note": null,
+   "description": "Garde périscolaire septembre",
+   "category": "Garde",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:28.000000+00:00"
+  },
+  {
+   "id": "a006f75c-03b4-4d6c-87a9-7c2515c453da",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 2500,
+   "spent_on": "2026-10-09",
+   "note": null,
+   "description": "Ophtalmologiste",
+   "category": "Santé",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:29.000000+00:00"
+  },
+  {
+   "id": "45b9e836-c466-4160-9aa3-b27652590b5a",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 8900,
+   "spent_on": "2026-10-14",
+   "note": null,
+   "description": "Lunettes (reste à charge)",
+   "category": "Santé",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:30.000000+00:00"
+  },
+  {
+   "id": "45dfaded-4e94-4777-b0c6-59a684c4cf64",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 14000,
+   "spent_on": "2026-10-21",
+   "note": null,
+   "description": "Stage multisport vacances de Toussaint",
+   "category": "Activités",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:31.000000+00:00"
+  },
+  {
+   "id": "dfe578b2-ce0e-474e-b520-04271b9e6983",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 8100,
+   "spent_on": "2026-10-28",
+   "note": null,
+   "description": "Garde périscolaire octobre",
+   "category": "Garde",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:32.000000+00:00"
+  },
+  {
+   "id": "fc580a96-02d8-4f70-a48c-e922e9c9629a",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 850,
+   "spent_on": "2026-11-03",
+   "note": null,
+   "description": "Sortie scolaire au musée",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:33.000000+00:00"
+  },
+  {
+   "id": "fdd13d3a-4f82-44c8-a40b-2c3e027658a4",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "settlement",
+   "amount_cents": 9500,
+   "spent_on": "2026-11-11",
+   "note": null,
+   "description": "Virement remboursement septembre",
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:34.000000+00:00"
+  },
+  {
+   "id": "a37ce98f-ece0-47bb-ba45-7082239b2c63",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 2790,
+   "spent_on": "2026-11-16",
+   "note": null,
+   "description": "Pyjamas",
+   "category": "Vêtements",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:35.000000+00:00"
+  },
+  {
+   "id": "58aa8946-dba3-4612-b619-cb2d44decf21",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 8820,
+   "spent_on": "2026-11-25",
+   "note": null,
+   "description": "Garde périscolaire novembre",
+   "category": "Garde",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:36.000000+00:00"
+  },
+  {
+   "id": "bcd019d8-82dc-41a2-8f72-d7ede04d677c",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 4600,
+   "spent_on": "2026-11-29",
+   "note": "Billet enfant, j’en prends la plus grande part",
+   "description": "Train week-end grands-parents",
+   "category": "Transport",
+   "author_share_pct": 30,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:37.000000+00:00"
+  },
+  {
+   "id": "e171aa3f-7fb2-44f8-9dd3-a3293ddffe7d",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 1975,
+   "spent_on": "2026-12-03",
+   "note": null,
+   "description": "Pharmacie (gastro)",
+   "category": "Santé",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:38.000000+00:00"
+  },
+  {
+   "id": "80065fc9-4309-4f30-944f-cfdc7f8e0508",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 990,
+   "spent_on": "2026-12-08",
+   "note": null,
+   "description": "Calendrier de l’Avent",
+   "category": "Alimentation",
+   "author_share_pct": 100,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:39.000000+00:00"
+  },
+  {
+   "id": "5460a1d5-ec2d-4907-be66-811f639b458a",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 12000,
+   "spent_on": "2026-12-12",
+   "note": "Solde de 80 € à payer en janvier",
+   "description": "Classe verte (acompte)",
+   "category": "École",
+   "author_share_pct": 50,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:40.000000+00:00"
+  },
+  {
+   "id": "a1d24317-7fb5-4558-9b11-1dd36c3dc887",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "supersedes": null,
+   "kind": "expense",
+   "amount_cents": 1700,
+   "spent_on": "2026-12-16",
+   "note": null,
+   "description": "Cinéma pendant la garde",
+   "category": "Loisirs",
+   "author_share_pct": 70,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:41.000000+00:00"
+  }
+ ],
+ "reviews": [
+  {
+   "id": "5d67aa66-1965-4460-95db-a4c451c28f9d",
+   "entry_id": "4b34ef40-43b7-427a-8285-76c45fa20991",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:48.000000+00:00"
+  },
+  {
+   "id": "0ad1a444-9d2c-46bf-963c-d14af39fca75",
+   "entry_id": "a295f61a-fa7b-44fd-abee-935563246a09",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:49.000000+00:00"
+  },
+  {
+   "id": "489fb953-a8cb-458c-8db7-cc718dbcf8e4",
+   "entry_id": "69ed5aae-cbad-45b9-8cc9-ede398a8cc0a",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:50.000000+00:00"
+  },
+  {
+   "id": "4fa8268b-3851-4e77-87b9-9d6762522b1c",
+   "entry_id": "cb305559-c912-48d1-9740-f05bcf42e273",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:51.000000+00:00"
+  },
+  {
+   "id": "0dc6a1f7-6dbc-4455-8e99-3555cc569822",
+   "entry_id": "53e54ff0-a7c1-46f5-8f6d-181eadec3240",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:52.000000+00:00"
+  },
+  {
+   "id": "72675933-37b9-4947-b8fb-af1a05f2351a",
+   "entry_id": "807f1890-3364-4fda-8194-82d8d09ed3a0",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:53.000000+00:00"
+  },
+  {
+   "id": "c43721d4-c0e9-4a6f-a059-bb824aef2eb0",
+   "entry_id": "d4b1d2f9-76cf-4132-b0d1-b12dcaa0353f",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:54.000000+00:00"
+  },
+  {
+   "id": "147a14f3-e1e1-4ceb-84f1-49866efd2c5b",
+   "entry_id": "e95188a0-d8bb-45fb-bb96-aa52212e93e4",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:55.000000+00:00"
+  },
+  {
+   "id": "9ca56c4d-ab15-4a37-abf4-f05ebc17f39c",
+   "entry_id": "d95fab43-b0c6-4320-8e50-e9a16ad0353c",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:56.000000+00:00"
+  },
+  {
+   "id": "b8ba4f55-a9f2-48b9-8b31-f7cc4c52db6e",
+   "entry_id": "c49d2721-c9ba-48d6-ab8c-6b75f631af44",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:57.000000+00:00"
+  },
+  {
+   "id": "0de70046-686a-4d45-a4a7-b22a02296bf6",
+   "entry_id": "7eac829d-d230-4de7-a0aa-579635eb054f",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:58.000000+00:00"
+  },
+  {
+   "id": "3b0bbfd9-04bb-4bf9-870b-48646cecafbf",
+   "entry_id": "b590ff75-6c80-4ed8-94ea-1d3cb43c6c04",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:59.000000+00:00"
+  },
+  {
+   "id": "6cddc840-2c2a-4614-a7a0-716d520a9f3f",
+   "entry_id": "bce9dae7-2ebe-4d75-9b83-ce35af812c99",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:01:00.000000+00:00"
+  },
+  {
+   "id": "7e86a8eb-bd20-4032-9e42-231687f7117f",
+   "entry_id": "97fb9d2f-0130-4bc8-ad68-7c8167eeebf2",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:01:01.000000+00:00"
+  },
+  {
+   "id": "2d0ee774-8d73-4a40-970f-931a6015122e",
+   "entry_id": "84c1e9bc-8b5b-430e-ad57-c0b265a0acdd",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:01:02.000000+00:00"
+  },
+  {
+   "id": "8f36dcec-64fb-4d76-a795-fc9254b81c63",
+   "entry_id": "c61eef90-0f9f-4431-bc0c-ed51687faf11",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:01:03.000000+00:00"
+  },
+  {
+   "id": "d53d5132-9a98-4b02-a42f-11ee9df69364",
+   "entry_id": "058d6abc-f49d-4faf-a556-e89acd417e4b",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:01:04.000000+00:00"
+  },
+  {
+   "id": "679eeeaa-fd09-4fe8-9ba6-0d15a0e49c71",
+   "entry_id": "2f0b798b-b6b7-46e1-933b-fe30029745aa",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:08.000000+00:00"
+  },
+  {
+   "id": "973f606e-7700-4f1f-b55c-530958073a55",
+   "entry_id": "fe434bdb-2b4a-441d-afef-23c0f7795c53",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:09.000000+00:00"
+  },
+  {
+   "id": "0e5f43db-fdd6-4dee-9e95-d93310e723d4",
+   "entry_id": "22b56f97-6948-469c-ba57-018ba8ec881d",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:10.000000+00:00"
+  },
+  {
+   "id": "ad7c87f6-fb13-47ac-93d2-0bfb863f0681",
+   "entry_id": "272f2c05-6bbf-4659-87ac-cabe0383fbc6",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:11.000000+00:00"
+  },
+  {
+   "id": "e3f94b6d-f92a-4916-9443-9023054bff11",
+   "entry_id": "9b48dd21-b3a3-4af9-b64f-08b1a50e2a67",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:12.000000+00:00"
+  },
+  {
+   "id": "45e6bd6b-b8de-4c07-ae10-fe0e50249450",
+   "entry_id": "a006f75c-03b4-4d6c-87a9-7c2515c453da",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:13.000000+00:00"
+  },
+  {
+   "id": "ee78e724-3516-4dd8-b860-2f90351e03d0",
+   "entry_id": "45b9e836-c466-4160-9aa3-b27652590b5a",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:14.000000+00:00"
+  },
+  {
+   "id": "8cb5a4ff-6f4d-45f2-97d4-20a77b2116f2",
+   "entry_id": "45dfaded-4e94-4777-b0c6-59a684c4cf64",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:15.000000+00:00"
+  },
+  {
+   "id": "8178823f-4d2e-4613-99d8-1596e74f690f",
+   "entry_id": "dfe578b2-ce0e-474e-b520-04271b9e6983",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:16.000000+00:00"
+  },
+  {
+   "id": "8b9c257b-cfa4-4459-8034-d392cf023d99",
+   "entry_id": "fc580a96-02d8-4f70-a48c-e922e9c9629a",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:17.000000+00:00"
+  },
+  {
+   "id": "b5bd47df-457a-40b8-8b23-0d6ae87729c2",
+   "entry_id": "fdd13d3a-4f82-44c8-a40b-2c3e027658a4",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:18.000000+00:00"
+  },
+  {
+   "id": "f5af5bd5-1e92-417c-bcbd-03ee9e19ad21",
+   "entry_id": "a37ce98f-ece0-47bb-ba45-7082239b2c63",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:19.000000+00:00"
+  },
+  {
+   "id": "86076393-1f92-4704-8a53-82438defb2c5",
+   "entry_id": "58aa8946-dba3-4612-b619-cb2d44decf21",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:20.000000+00:00"
+  },
+  {
+   "id": "74a2f664-8b89-4231-bda4-522ca93ef011",
+   "entry_id": "bcd019d8-82dc-41a2-8f72-d7ede04d677c",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:21.000000+00:00"
+  },
+  {
+   "id": "34094aa1-2038-43f3-9e66-65e4ded52b9d",
+   "entry_id": "e171aa3f-7fb2-44f8-9dd3-a3293ddffe7d",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "decision": "accepted",
+   "comment": null,
+   "reviewer": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:22.000000+00:00"
+  }
+ ],
+ "seq": 82,
+ "threads": [
+  {
+   "id": "eb1c8ea9-334a-468c-a0b1-32db17cf54c9",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "question",
+   "title": "Tu peux récupérer le manteau à l’école ?",
+   "body": "Il est resté au portemanteau de la classe.",
+   "due_on": null,
+   "entry_id": null,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:21.000000+00:00"
+  },
+  {
+   "id": "5965b5a6-058a-475b-8e94-6ee0ebf45d18",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "task",
+   "title": "Inscrire au stage de février",
+   "body": "Les inscriptions ouvrent le 5 janvier.",
+   "due_on": "2027-01-15",
+   "entry_id": null,
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:22.000000+00:00"
+  },
+  {
+   "id": "2306a2cb-37c2-4306-99e9-77675cca2cb9",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "question",
+   "title": "Orthodontiste : la mutuelle rembourse combien ?",
+   "body": "J’ai envoyé la feuille de soins.",
+   "due_on": null,
+   "entry_id": "97fb9d2f-0130-4bc8-ad68-7c8167eeebf2",
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:00:23.000000+00:00"
+  },
+  {
+   "id": "b6bb9c95-6215-4658-91c5-b3b521e1bad5",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "question",
+   "title": "Licence judo : tu as le reçu pour le CE ?",
+   "body": "Mon CE rembourse 50 € sur présentation.",
+   "due_on": null,
+   "entry_id": "cb305559-c912-48d1-9740-f05bcf42e273",
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:42.000000+00:00"
+  },
+  {
+   "id": "fa09b05d-e13f-4304-b356-81b3da19b777",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "question",
+   "title": "Garde périscolaire : on garde le forfait ?",
+   "body": "Le forfait mensuel reviendrait moins cher que les tickets.",
+   "due_on": null,
+   "entry_id": "58aa8946-dba3-4612-b619-cb2d44decf21",
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:43.000000+00:00"
+  },
+  {
+   "id": "d321d1e0-7881-4825-b502-b77a6a65bdbc",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "task",
+   "title": "Prendre rendez-vous chez le dentiste",
+   "body": "Contrôle annuel, le dernier date de juin.",
+   "due_on": "2027-01-10",
+   "entry_id": null,
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:44.000000+00:00"
+  }
+ ],
+ "thread_posts": [
+  {
+   "id": "a947b481-d058-4610-8a96-7747238f334c",
+   "thread_id": "eb1c8ea9-334a-468c-a0b1-32db17cf54c9",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "reply",
+   "body": "Oui, je passe vendredi.",
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:45.000000+00:00"
+  },
+  {
+   "id": "82811dd8-00fb-4199-b387-23d4c87771cb",
+   "thread_id": "2306a2cb-37c2-4306-99e9-77675cca2cb9",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "reply",
+   "body": "60 % d’après leur site, je vérifie.",
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:46.000000+00:00"
+  },
+  {
+   "id": "eb2a21b2-74ab-48fa-aa6d-41f628a94d7a",
+   "thread_id": "5965b5a6-058a-475b-8e94-6ee0ebf45d18",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "reply",
+   "body": "Je préfère le stage multisport, comme à la Toussaint.",
+   "author": "bb43fb4e-5cdc-4842-b860-3ffb05d5561d",
+   "created_at": "2026-12-18T10:00:47.000000+00:00"
+  },
+  {
+   "id": "ebf9e6dc-587d-45a0-a901-4e72da47d2c4",
+   "thread_id": "b6bb9c95-6215-4658-91c5-b3b521e1bad5",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "reply",
+   "body": "Oui, je te le scanne ce soir.",
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:05.000000+00:00"
+  },
+  {
+   "id": "1ac07247-bbe6-42b9-8553-f7533e2946a0",
+   "thread_id": "fa09b05d-e13f-4304-b356-81b3da19b777",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "reply",
+   "body": "Oui, ça nous arrange tous les deux.",
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:06.000000+00:00"
+  },
+  {
+   "id": "052a7c40-d714-483e-8fce-7d0a070fc2ea",
+   "thread_id": "d321d1e0-7881-4825-b502-b77a6a65bdbc",
+   "household_id": "fd2b1fea-531a-4424-9a81-d8b03d0cedd2",
+   "kind": "reply",
+   "body": "Je peux l’emmener si c’est un mercredi.",
+   "author": "76fa5c31-1afe-4ae8-a36c-19e4105c9423",
+   "created_at": "2026-12-18T10:01:07.000000+00:00"
+  }
+ ]
+}

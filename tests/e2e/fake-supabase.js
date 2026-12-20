@@ -2,7 +2,7 @@
 (() => {
   const KEY = 'fake_db';
   const load = () => {
-    const db = JSON.parse(localStorage.getItem(KEY) || 'null') || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
+    const db = JSON.parse(localStorage.getItem(KEY) || 'null') || (window.__FAKE_SEED && structuredClone(window.__FAKE_SEED)) || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
     db.threads ||= []; db.thread_posts ||= [];
     return db;
   };
