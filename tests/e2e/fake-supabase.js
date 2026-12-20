@@ -75,14 +75,28 @@
       },
     };
     const table = (name) => {
-      const q = { name, op: 'select', rows: null, single: false, lo: 0, hi: 1e9 };
+      const q = { name, op: 'select', rows: null, single: false, lo: 0, hi: 1e9, eq: null, patch: null };
       const run = () => {
         const db = load();
+        db.recurrences ||= [];
         if (!aal2(db)) return name === 'entries' || name === 'reviews' || name === 'members' ? ok([]) : ok([]);
         const hh = myHh(db);
+        if (q.op === 'update' && name === 'recurrences') {           // seul l'auteur modifie son modèle
+          const r = db.recurrences.find((x) => x[q.eq[0]] === q.eq[1] && x.household_id === hh && x.author === db.session.uid);
+          if (r) Object.assign(r, q.patch, { updated_at: nowIso(db) });
+          save(db); return ok(null);
+        }
         if (q.op === 'insert') {
           const row = { ...q.rows };
+          if (name === 'recurrences') {
+            if (!hh || row.household_id !== hh) return err('new row violates row-level security policy', '42501');
+            if (db.recurrences.some((r) => r.id === row.id)) return err('duplicate', '23505');
+            Object.assign(row, { author: db.session.uid, active: true, ends_on: row.ends_on ?? null, created_at: nowIso(db), updated_at: nowIso(db) });
+            db.recurrences.push(row);
+            save(db); return ok(null);
+          }
           if (name === 'entries') {
+            if (row.recurrence_id && !db.recurrences.some((r) => r.id === row.recurrence_id && r.author === db.session.uid && r.kind === row.kind)) return err('bad_recurrence', '22023');
             if (!hh || row.household_id !== hh) return err('new row violates row-level security policy', '42501');
             if (db.entries.some((e) => e.id === row.id)) return err('duplicate', '23505');
             if (db.entries.some((e) => e.supersedes && e.supersedes === row.supersedes)) return err('entries_one_successor', '23505');
@@ -124,13 +138,14 @@
           const row = hhRow(db, hh); save(db);
           return ok(q.single ? row : [row]);
         }
-        const src = { members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
+        const src = { recurrences: db.recurrences, members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
         const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
         return q.single ? ok(rows[0] || null) : ok(rows);
       };
       const api = {
         select() { return api; }, order() { return api; }, range(a, b) { q.lo = a; q.hi = b; return api; }, maybeSingle() { q.single = true; return api; },
         insert(r) { q.op = 'insert'; q.rows = r; return api; },
+        update(p) { q.op = 'update'; q.patch = p; return api; }, eq(c, v) { q.eq = [c, v]; return api; },
         then(res, rej) { return Promise.resolve().then(run).then(res, rej); },
       };
       return api;

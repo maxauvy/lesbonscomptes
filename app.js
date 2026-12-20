@@ -6,7 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
-  closurePreview, closureChoices, statement, receiptNames,
+  closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue,
 } from './ledger.js';
 import { makeZip } from './zip.js';
 import { statementDocument } from './releve.js';
@@ -73,6 +73,10 @@ const ERR = {
   email_not_confirmed: 'Adresse e-mail non vérifiée.',
   already_member: 'Vous avez déjà un espace partagé.',
   bad_receipt_path: 'Fichier joint invalide.',
+  bad_recurrence: 'Mouvement de chaque mois introuvable : actualisez.',
+  entries_income_ok: 'Revenu incomplet : description, catégorie et part sont nécessaires.',
+  only_author_can_edit: 'Seul le parent qui l’a créé peut le modifier.',
+  recurrence_fixed_fields: 'Ce champ ne peut pas changer.',
   date_in_future: 'Date trop éloignée dans le futur.',
   ledger_is_append_only: 'L’historique ne peut pas être modifié : ajoutez une correction.',
   reviews_contest_needs_comment: 'Expliquez brièvement ce qui ne va pas.',
@@ -121,6 +125,8 @@ const S = {
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
   threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), compose: {}, threadsAvailable: true,
+  // Mouvements de chaque mois (modèles). recurrencesAvailable = false tant que la migration 009 n'est pas passée.
+  recurrences: [], recurrencesAvailable: false,
 };
 let channel = null;
 let pollTimer = null;
@@ -159,7 +165,7 @@ async function route() {
   const cache = LS.get('cache', null);
   if (!navigator.onLine && cache && cache.uid) {            // lancement hors ligne : lecture seule + file d'attente
     Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews,
-      threads: cache.threads || [], posts: cache.posts || [], household: cache.household || null });
+      threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length, household: cache.household || null });
     S.me = S.members.find((m) => m.user_id === cache.uid);
     recompute();
     return show('main');
@@ -217,6 +223,7 @@ function teardown() {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
     tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), compose: {}, threadsAvailable: true,
+    recurrences: [], recurrencesAvailable: false,
     household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
   });
 }
@@ -243,6 +250,36 @@ async function fetchThreads() {
     return { threads: [], posts: [] };
   }
 }
+// Mouvements de chaque mois (migration 009) : absents, l'application fonctionne sans.
+async function fetchRecurrences() {
+  try {
+    const rows = await fetchAll('recurrences');
+    S.recurrencesAvailable = true;
+    return rows;
+  } catch (e) {
+    if (!missingTable(e)) throw e;
+    S.recurrencesAvailable = false;
+    return [];
+  }
+}
+async function updateRecurrence(id, patch) {
+  if (S.offline) throw new Error('Hors ligne : réessayez quand la connexion revient.');
+  const { error } = await S.sb.from('recurrences').update(patch).eq('id', id);
+  if (error) throw error;
+  const r = S.recurrences.find((x) => x.id === id);
+  if (r) Object.assign(r, patch);
+}
+// Après l'enregistrement d'une échéance : on propose la suivante (le mois d'après).
+async function advanceRecurrence(rec) {
+  try { await updateRecurrence(rec.id, { next_on: nextMonthDay(rec.next_on, rec.day_of_month) }); }
+  catch { /* rattrapé au prochain chargement : le mois enregistré compte comme fait */ }
+}
+// Mois déjà enregistrés depuis un modèle (ex. hors ligne, ou depuis un autre appareil) : on avance.
+async function catchUpRecurrences() {
+  if (!S.recurrencesAvailable || S.offline) return;
+  const { advance } = recurrencesDue(S.recurrences, S.entries, S.user.id, todayLocal());
+  for (const a of advance) { try { await updateRecurrence(a.id, { next_on: a.next_on }); } catch { /* plus tard */ } }
+}
 async function refreshData() {
   if (S.offline || !S.sb) return;
   try {
@@ -253,10 +290,11 @@ async function refreshData() {
         if (!isInviteePending()) { flash('ok', `${other().display_name} a rejoint l’espace.`); subscribe(); }
       }
     }
-    const [entries, reviews, { threads, posts }] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRule()]);
-    Object.assign(S, { entries, reviews, threads, posts, lastSync: new Date() });
-    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, household: S.household });
+    const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule()]);
+    Object.assign(S, { entries, reviews, threads, posts, recurrences, lastSync: new Date() });
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, household: S.household });
     recompute();
+    await catchUpRecurrences();
     await digestNow();
     if (S.screen === 'main') rerender();
   } catch (e) {
@@ -316,12 +354,13 @@ function subscribe() {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reviews', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'threads', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'thread_posts', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'recurrences', filter: `household_id=eq.${hid}` }, onChange)
     .subscribe();
 }
 
 // ---------------------------------------------------------------- file d'attente d'envoi (hors ligne)
 // Chaque ligne a un identifiant généré ici : renvoyer deux fois est sans effet (23505).
-const QUEUE_TABLES = { entry: 'entries', review: 'reviews', thread: 'threads', post: 'thread_posts' };
+const QUEUE_TABLES = { entry: 'entries', review: 'reviews', thread: 'threads', post: 'thread_posts', rec: 'recurrences' };
 function saveQueue() { LS.set('queue', S.queue); }
 async function flushQueue() {
   if (S.offline || !S.sb || !S.queue.length) return;
@@ -708,6 +747,69 @@ function rulePanel() {
 }
 
 // Rappels par e-mail (migration 005) : chacun coupe ou rétablit les siens.
+// Mouvements de chaque mois : les siens (modifiables, à arrêter) et ceux de l'autre (lecture seule).
+function recurrencesPanel() {
+  if (!S.recurrencesAvailable) return null;
+  const o = other();
+  const live = S.recurrences.filter((r) => r.active);
+  const mine = live.filter((r) => r.author === S.user.id);
+  const theirs = live.filter((r) => r.author !== S.user.id);
+  const row = (r, edit) => h('li', { class: 'item' },
+    h(edit ? 'button' : 'div', { class: 'item-btn', ...(edit ? { type: 'button', onclick: () => { S.sheet = { type: 'rec-edit', id: r.id }; render(); } } : {}) },
+      h('div', { class: 'item-main' },
+        h('span', { class: 'item-title' }, r.description),
+        h('span', { class: 'item-sub' }, `${recKind(r)} · le ${r.day_of_month} de chaque mois · ${r.category} · part ${r.author_share_pct} %`
+          + (edit ? ` · prochaine fois : ${fmtDay(r.next_on)}` : '') + (r.ends_on ? ` · jusqu’au ${fmtDay(r.ends_on)}` : ''))),
+      h('div', { class: 'item-side' }, h('span', { class: 'amount' }, formatEuros(r.amount_cents)))));
+  return h('section', { class: 'panel rec-panel' }, h('h2', {}, 'Chaque mois'),
+    mine.length ? h('ul', { class: 'list' }, mine.map((r) => row(r, true)))
+      : h('p', { class: 'muted' }, 'Aucun pour l’instant.'),
+    theirs.length ? [h('h3', {}, `Ceux de ${o.display_name}`), h('ul', { class: 'list' }, theirs.map((r) => row(r, false)))] : null,
+    h('p', { class: 'muted small' }, 'Pour en ajouter un : enregistrez une dépense ou un revenu (cantine, assurance, allocation CAF…) et cochez « Me le reproposer chaque mois ». '
+      + 'Chaque mois, il vous est proposé sur l’accueil ; une fois enregistré, l’autre parent le valide comme d’habitude.'));
+}
+function recurrenceSheet() {
+  const r = S.recurrences.find((x) => x.id === S.sheet.id);
+  if (!r || r.author !== S.user.id) { S.sheet = null; return null; }
+  const pad = (n) => String(n).padStart(2, '0');
+  return sheetWrap(h('h2', {}, `${recKind(r)} de chaque mois`),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const cents = parseEuros(fd.get('amount'));
+        if (!cents) return flash('err', 'Montant invalide (ex. 42,50).');
+        const day = Math.min(28, Math.max(1, Math.round(Number(fd.get('day')))));
+        const patch = {
+          amount_cents: cents, description: String(fd.get('desc')).trim(), category: String(fd.get('cat')),
+          author_share_pct: Math.min(100, Math.max(0, Math.round(Number(fd.get('share'))))),
+          day_of_month: day, next_on: `${r.next_on.slice(0, 8)}${pad(day)}`, ends_on: String(fd.get('ends') || '') || null,
+        };
+        busy(async () => {
+          try { await updateRecurrence(r.id, patch); } catch (e) { return flash('err', e.message || errText(e)); }
+          S.sheet = null; flash('ok', 'Modifié. Les mois déjà enregistrés ne changent pas.');
+        });
+      },
+    },
+    field('Description', h('input', { name: 'desc', required: true, maxlength: 200, value: r.description })),
+    field('Montant habituel', h('input', { name: 'amount', inputmode: 'decimal', required: true, value: String(r.amount_cents / 100).replace('.', ',') }),
+      'Proposé chaque mois ; vous pourrez toujours le corriger au moment d’enregistrer.'),
+    field('Catégorie', h('select', { name: 'cat' }, CATEGORIES.map((c) => h('option', { value: c, selected: c === r.category }, c)))),
+    field(r.kind === 'income' ? 'Part que vous gardez, en %' : 'Votre part, en %', h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, value: r.author_share_pct })),
+    h('div', { class: 'two-cols' },
+      field('Jour du mois', h('input', { name: 'day', type: 'number', min: 1, max: 28, step: 1, required: true, value: r.day_of_month })),
+      field('Jusqu’au (facultatif)', h('input', { name: 'ends', type: 'date', value: r.ends_on || '' }))),
+    h('p', { class: 'hint' }, `Prochaine proposition : ${fmtDay(r.next_on)}. Les mois déjà enregistrés ne changent pas.`),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Enregistrer')),
+    btn('Arrêter ce mouvement', () => {
+      if (!confirm(`Ne plus proposer « ${r.description} » chaque mois ? Ce qui a déjà été enregistré reste.`)) return;
+      busy(async () => {
+        try { await updateRecurrence(r.id, { active: false }); } catch (e) { return flash('err', e.message || errText(e)); }
+        S.sheet = null; flash('ok', `« ${r.description} » ne sera plus proposé.`);
+      });
+    }, 'btn danger'));
+}
 function remindersPanel() {
   if (typeof S.me?.email_reminders !== 'boolean') return null;   // base pas encore à jour
   const on = S.me.email_reminders;
@@ -869,6 +971,7 @@ function welcomeSheet() {
   if (!items.length) { S.sheet = null; return null; }
   const exp = items.filter((i) => i.kind === 'expense');
   const set = items.filter((i) => i.kind === 'settlement');
+  const inc = items.filter((i) => i.kind === 'income');
   const sum = (l) => l.reduce((n, i) => n + i.amount_cents, 0);
   const part = exp.reduce((n, i) => n + (i.valueCents ?? otherOwesCents(i)), 0);
   const since = items.map((i) => i.spent_on).sort()[0];
@@ -879,6 +982,7 @@ function welcomeSheet() {
     h('ul', { class: 'plain recap' },
       exp.length ? h('li', {}, h('span', {}, plural(exp.length, 'dépense', 'dépenses')), h('span', { class: 'amount' }, formatEuros(sum(exp)))) : null,
       set.length ? h('li', {}, h('span', {}, plural(set.length, 'remboursement à vous', 'remboursements à vous')), h('span', { class: 'amount' }, formatEuros(sum(set)))) : null,
+      inc.length ? h('li', {}, h('span', {}, plural(inc.length, 'revenu reçu (allocation…)', 'revenus reçus (allocations…)')), h('span', { class: 'amount' }, formatEuros(sum(inc)))) : null,
       asked ? h('li', {}, h('span', {}, plural(asked, 'question ou tâche pour vous', 'questions ou tâches pour vous'))) : null),
     exp.length ? h('p', {}, 'Votre part de ces dépenses : ', h('strong', {}, formatEuros(part)), '.') : null,
     h('p', { class: 'hint' }, 'Rien n’est pris en compte tant que vous n’avez pas validé. Vérifiez une par une et répondez « Pas d’accord » à ce qui ne va pas, ou validez tout d’un coup.'),
@@ -923,8 +1027,9 @@ function icon(name, size = 20) {
 // Statut d'une écriture : toujours une icône ET un mot (jamais la couleur seule).
 function statusChip(it, short = false) {
   const chip = (cls, ic, text, full) => h('span', { class: `chip ${cls}`, title: full || null }, icon(ic, 13), text);
-  if (it.status === 'accepted') return chip('ok', 'check', it.tacit ? 'Validée d’office' : it.kind === 'settlement' ? 'Reçu' : 'Validée',
-    it.tacit ? 'Pas de réponse dans le délai convenu : validée automatiquement' : null);
+  const fem = it.kind === 'expense' ? 'e' : '';      // « dépense » est féminin ; « revenu », « remboursement » non
+  if (it.status === 'accepted') return chip('ok', 'check', it.tacit ? `Validé${fem} d’office` : it.kind === 'settlement' ? 'Reçu' : `Validé${fem}`,
+    it.tacit ? `Pas de réponse dans le délai convenu : validé${fem} automatiquement` : null);
   if (it.status === 'contested') return chip('bad', 'cross', 'Pas d’accord');
   if (!isMine(it)) return chip('todo', 'alert', 'À valider');
   const o = other().display_name;
@@ -933,8 +1038,10 @@ function statusChip(it, short = false) {
 // « 3 dépenses, 1 remboursement » : plus parlant qu'un terme générique.
 function countLabel(items) {
   const n = items.filter((i) => i.kind === 'expense').length;
-  const r = items.length - n;
-  return [n ? `${n} dépense${n > 1 ? 's' : ''}` : null, r ? `${r} remboursement${r > 1 ? 's' : ''}` : null].filter(Boolean).join(', ') || '0 dépense';
+  const v = items.filter((i) => i.kind === 'income').length;
+  const r = items.length - n - v;
+  return [n ? `${n} dépense${n > 1 ? 's' : ''}` : null, v ? `${v} revenu${v > 1 ? 's' : ''}` : null,
+    r ? `${r} remboursement${r > 1 ? 's' : ''}` : null].filter(Boolean).join(', ') || '0 dépense';
 }
 const whoLabel = (it) => (isMine(it) ? 'Vous' : nameOf(it.author));
 function itemTitle(it) {
@@ -944,7 +1051,7 @@ function itemTitle(it) {
 }
 function itemRow(it) {
   const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
-  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.category)
+  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.kind === 'income' ? `Revenu · ${it.category}` : it.category)
     + (talks ? ` · ${talks} question${talks > 1 ? 's' : ''} en cours` : '');
   return h('li', { class: `item ${it.status}` },
     h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
@@ -1002,8 +1109,8 @@ function todoCard(it) {
         h('span', { class: 'item-sub' }, `${whoLabel(it)} · ${fmtDay(it.spent_on)}`)),
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
-        settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(it.valueCents ?? otherOwesCents(it))}`))),
-    it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), `Sans réponse, validée d’office le ${fmtStamp(it.autoAcceptAt)}`) : null,
+        settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))}`))),
+    it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), `Sans réponse, validé${it.kind === 'expense' ? 'e' : ''} d’office le ${fmtStamp(it.autoAcceptAt)}`) : null,
     // « Valider » envoie directement (un geste) ; contester demande toujours un motif.
     h('div', { class: 'todo-actions' },
       btn(settlement ? '✓ Bien reçu' : '✓ Valider', () => quickAccept(it), 'ok'),
@@ -1085,11 +1192,60 @@ function viewHome() {
       h('ul', { class: 'cards' }, todo.slice(0, 3).map(todoCard)),
       todo.length > 3 ? btn(`Voir les ${todo.length}`, () => { S.tab = 'journal'; S.filter = 'todo'; render(); }, 'btn') : null,
       todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
+    recurrenceCard(),
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
       h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
         : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour enregistrer ce que vous avez payé ; l’autre parent validera.')));
+}
+
+// -- mouvements de chaque mois
+const recKind = (r) => (r.kind === 'income' ? 'Revenu' : 'Dépense');
+// Proposés à leur auteur : un clic pour enregistrer l'échéance telle quelle,
+// la ligne pour l'ouvrir et corriger (montant du mois…), ou « Pas ce mois-ci ».
+function recurrenceCard() {
+  if (!S.recurrencesAvailable) return null;
+  const { due } = recurrencesDue(S.recurrences, S.entries, S.user.id, todayLocal());
+  if (!due.length) return null;
+  return h('section', { class: 'todo rec-due' },
+    h('h2', { class: 'sec-head' }, 'À enregistrer ce mois-ci', h('span', { class: 'count' }, String(due.length))),
+    h('ul', { class: 'cards' }, due.map(({ rec, on }) => h('li', { class: 'item todo-card' },
+      h('button', { class: 'item-btn', type: 'button', 'aria-label': `Modifier avant d’enregistrer : ${rec.description}`, onclick: () => editOccurrence(rec, on) },
+        avatar(S.me),
+        h('div', { class: 'item-main' },
+          h('span', { class: 'item-title' }, rec.description),
+          h('span', { class: 'item-sub' }, `${recKind(rec)} · ${fmtDay(on)} · ${rec.category}`)),
+        h('div', { class: 'item-side' }, h('span', { class: 'amount' }, formatEuros(rec.amount_cents)))),
+      h('div', { class: 'todo-actions' },
+        btn('✓ Enregistrer', () => recordOccurrence(rec, on), 'ok'),
+        btn('Pas ce mois-ci', () => skipOccurrence(rec), 'btn'))))),
+    h('p', { class: 'hint' }, `Touchez une ligne pour changer le montant ou la date de ce mois-ci. ${other().display_name} validera, comme pour tout ajout.`));
+}
+function recordOccurrence(rec, on) {
+  if (closedThrough() && on <= closedThrough()) return flash('err', `Les comptes sont arrêtés au ${fmtDay(closedThrough())} : touchez la ligne pour choisir une date après, ou « Pas ce mois-ci ».`);
+  busy(async () => {
+    const row = {
+      id: uuid(), household_id: rec.household_id, kind: rec.kind, amount_cents: rec.amount_cents, spent_on: on,
+      description: rec.description, category: rec.category, author_share_pct: rec.author_share_pct,
+      note: null, supersedes: null, recurrence_id: rec.id,
+    };
+    const sent = await submitRow('entry', row);
+    if (sent) { await advanceRecurrence(rec); flash('ok', `« ${rec.description} » enregistré. ${other().display_name} doit maintenant le valider.`); }
+  });
+}
+function editOccurrence(rec, on) {
+  S.addFrom = S.tab;
+  S.draft = { kind: rec.kind, amount_cents: rec.amount_cents, description: rec.description, category: rec.category,
+    author_share_pct: rec.author_share_pct, spent_on: on, recurrence_id: rec.id, _more: true };
+  S.ctx.kind = rec.kind; S.tab = 'add'; S.sheet = null; render();
+}
+function skipOccurrence(rec) {
+  busy(async () => {
+    try { await updateRecurrence(rec.id, { next_on: nextMonthDay(rec.next_on, rec.day_of_month) }); }
+    catch (e) { return flash('err', e.message || errText(e)); }
+    flash('ok', `Rien pour « ${rec.description} » ce mois-ci : il vous sera reproposé le mois prochain.`);
+  });
 }
 
 // Résumé du mois : combien a été dépensé, et par qui (les contestées sont exclues).
@@ -1163,8 +1319,11 @@ function viewAdd() {
   const d = S.draft || {};
   const v = (name, fallback) => d._vals?.[name] ?? fallback;
   const kind = d.kind || S.ctx.kind || 'expense';
+  const shared = kind !== 'settlement';            // dépense ou revenu : description, catégorie, partage
+  const income = kind === 'income';
   const o = other();
   const amend = d.supersedes;
+  const fromRec = !amend && d.recurrence_id ? (S.recurrences || []).find((r) => r.id === d.recurrence_id) : null;
   const share0 = Number(v('share', d.author_share_pct ?? 50));
   const PRESETS = ['0', '30', '50', '70'];
   const preset0 = v('sharep', PRESETS.includes(String(share0)) ? String(share0) : 'autre');
@@ -1178,19 +1337,25 @@ function viewAdd() {
     const cents = parseEuros(form.elements.amount?.value);
     result.hidden = !cents;
     if (!cents) return;
-    if (kind === 'expense') {
+    if (shared) {
       const p = form.querySelector('input[name=sharep]:checked')?.value;
       if (p && p !== 'autre') form.elements.share.value = p;
       const share = Math.min(100, Math.max(0, Number(form.elements.share.value)));
-      const owed = otherOwesCents({ kind: 'expense', amount_cents: cents, author_share_pct: share });
-      resMain.textContent = owed ? `${o.display_name} vous devra ${formatEuros(owed)}` : `${o.display_name} ne vous devra rien`;
-      resSub.textContent = `Après sa validation. Votre part : ${formatEuros(cents - owed)}`;
+      const owed = otherOwesCents({ kind, amount_cents: cents, author_share_pct: share });
+      if (income) {
+        resMain.textContent = owed ? `Vous devrez ${formatEuros(-owed)} à ${o.display_name}` : `Vous ne devrez rien à ${o.display_name}`;
+        resSub.textContent = `Après sa validation. Vous gardez : ${formatEuros(cents + owed)}`;
+      } else {
+        resMain.textContent = owed ? `${o.display_name} vous devra ${formatEuros(owed)}` : `${o.display_name} ne vous devra rien`;
+        resSub.textContent = `Après sa validation. Votre part : ${formatEuros(cents - owed)}`;
+      }
     } else {
       resMain.textContent = `${o.display_name} devra confirmer la réception`;
       resSub.textContent = `Vous déclarez lui avoir versé ${formatEuros(cents)}.`;
     }
   };
-  const fileName = h('span', {}, 'Photo du ticket ou facture (facultatif)');
+  const fileLabel = income ? 'Justificatif : attestation, relevé… (facultatif)' : 'Photo du ticket ou facture (facultatif)';
+  const fileName = h('span', {}, fileLabel);
   const form = h('form', {
     class: 'add-form',
     oninput: (ev) => {
@@ -1199,7 +1364,7 @@ function viewAdd() {
       S.draft = { ...(S.draft || {}), kind, supersedes: amend, _vals: vals };
       upd(ev.currentTarget);
     },
-    onchange: (ev) => { if (ev.target.name === 'receipt') fileName.textContent = ev.target.files?.[0]?.name || 'Photo du ticket ou facture (facultatif)'; },
+    onchange: (ev) => { if (ev.target.name === 'receipt') fileName.textContent = ev.target.files?.[0]?.name || fileLabel; },
     onsubmit: (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
@@ -1211,41 +1376,57 @@ function viewAdd() {
         spent_on: String(fd.get('date')), supersedes: amend || null,
         note: String(fd.get('note') || '').trim() || null,
       };
-      if (kind === 'expense') {
+      if (shared && d.recurrence_id) row.recurrence_id = d.recurrence_id;   // correction, ou échéance d'un modèle
+      if (shared) {
         Object.assign(row, {
           description: String(fd.get('desc')).trim(), category: String(fd.get('cat')),
           author_share_pct: Math.min(100, Math.max(0, Math.round(Number(fd.get('share'))))),
         });
       } else row.description = String(fd.get('desc') || '').trim() || null;
+      // « Me le reproposer chaque mois » : un modèle, puis l'écriture qui le désigne.
+      const rec = shared && !amend && !d.recurrence_id && fd.get('repeat') ? {
+        id: uuid(), household_id: row.household_id, kind, amount_cents: cents, description: row.description,
+        category: row.category, author_share_pct: row.author_share_pct,
+        day_of_month: Math.min(28, Number(row.spent_on.slice(8, 10))),
+      } : null;
+      if (rec) { rec.next_on = nextMonthDay(row.spent_on, rec.day_of_month); row.recurrence_id = rec.id; }
       busy(async () => {
         const file = fd.get('receipt');
-        if (kind === 'expense' && file && file.size) {
+        if (shared && file && file.size) {
           if (S.offline) return flash('err', 'Hors ligne : ajoutez la photo plus tard, ou enregistrez sans.');
           try { row.receipt_path = await uploadReceipt(file, row.household_id); } catch (e) { return flash('err', e.message || errText(e)); }
-        } else if (amend && d.receipt_path && kind === 'expense') row.receipt_path = d.receipt_path;
+        } else if (amend && d.receipt_path && shared) row.receipt_path = d.receipt_path;
+        if (rec) S.queue.push({ t: 'rec', row: rec });          // envoyé juste avant l'écriture (même file d'attente)
         const sent = await submitRow('entry', row);
+        if (sent && fromRec) await advanceRecurrence(fromRec, row.spent_on);
         leaveAdd();
-        if (sent) flash('ok', amend ? 'Correction enregistrée : l’autre parent doit la valider à nouveau.' : 'Enregistré. L’autre parent doit maintenant le valider.');
+        if (sent) flash('ok', amend ? 'Correction enregistrée : l’autre parent doit la valider à nouveau.'
+          : `Enregistré. L’autre parent doit maintenant le valider.${rec ? ` Il vous sera reproposé le ${rec.day_of_month} de chaque mois.` : ''}`);
       });
     },
   },
   h('header', { class: 'add-head' },
     h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon('back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
-    h('h1', {}, amend ? (kind === 'expense' ? 'Corriger la dépense' : 'Corriger le remboursement') : 'Ajouter')),
+    h('h1', {}, amend ? { expense: 'Corriger la dépense', income: 'Corriger le revenu', settlement: 'Corriger le remboursement' }[kind]
+      : fromRec ? 'Enregistrer ce mois-ci' : 'Ajouter')),
   amend ? h('div', { class: 'callout' }, `L’ancienne version reste visible, et ${o.display_name} devra valider la nouvelle.`) : null,
-  h('div', { class: 'seg' }, [['expense', 'Dépense'], ['settlement', 'Remboursement']].map(([k, l]) =>
-    h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
+  fromRec ? h('div', { class: 'callout' }, `Mouvement de chaque mois « ${fromRec.description} » : modifiez ce qui change ce mois-ci.`) : null,
+  h('div', { class: 'seg' }, [['expense', 'Dépense'], S.recurrencesAvailable || income ? ['income', 'Revenu'] : null, ['settlement', 'Remboursement']].filter(Boolean).map(([k, l]) =>
+    h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend || !!fromRec, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
   h('section', { class: 'panel add-amount' },
-    h('span', { class: 'payer' }, avatar(S.me, 'xs'), kind === 'expense' ? 'Payé par vous' : `Versé par vous à ${o.display_name}`),
+    h('span', { class: 'payer' }, avatar(S.me, 'xs'), { expense: 'Payé par vous', income: 'Reçu par vous', settlement: `Versé par vous à ${o.display_name}` }[kind]),
     h('label', { class: 'lbl', for: 'add-amount' }, 'Montant'),
     h('span', { class: 'amount-in' },
       h('input', { id: 'add-amount', name: 'amount', inputmode: 'decimal', required: true, autocomplete: 'off', placeholder: '0,00', value: v('amount', d.amount_cents ? String(d.amount_cents / 100).replace('.', ',') : '') }),
       h('span', { 'aria-hidden': 'true' }, '€')),
-    h('span', { class: 'hint' }, kind === 'expense'
-      ? 'Uniquement ce que VOUS avez payé : l’autre parent enregistre ses propres dépenses.'
-      : `Un remboursement que VOUS avez fait à ${o.display_name} (virement, espèces…).`)),
-  kind === 'expense' || amend ? h('section', { class: 'panel add-fields' },
-    kind === 'expense' ? field('Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Cantine novembre' })) : null,
+    h('span', { class: 'hint' }, {
+      expense: 'Uniquement ce que VOUS avez payé : l’autre parent enregistre ses propres dépenses.',
+      income: `Une somme que VOUS avez reçue pour les enfants (allocation CAF…) : ${o.display_name} en recevra sa part.`,
+      settlement: `Un remboursement que VOUS avez fait à ${o.display_name} (virement, espèces…).`,
+    }[kind])),
+  shared || amend ? h('section', { class: 'panel add-fields' },
+    shared ? field(income ? 'Quoi ?' : 'Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''),
+      placeholder: income ? 'ex. Allocation de rentrée scolaire' : 'ex. Cantine novembre' })) : null,
     amend ? field('Motif de la correction (visible par l’autre parent)', h('input', { name: 'note', maxlength: 500, value: v('note', '') })) : null) : null,
   result,
   // Le reste a des valeurs par défaut raisonnables (aujourd'hui, « Autre », moitié-moitié) :
@@ -1254,21 +1435,26 @@ function viewAdd() {
     class: 'more', open: more,
     ontoggle: (ev) => { S.draft = { ...(S.draft || {}), kind, supersedes: amend, _more: ev.target.open }; },
   },
-  h('summary', {}, 'Plus d’options', h('span', { class: 'hint block' }, kind === 'expense'
-    ? 'Date, catégorie, partage (moitié-moitié par défaut), photo du ticket, note'
+  h('summary', {}, 'Plus d’options', h('span', { class: 'hint block' }, shared
+    ? `Date, chaque mois, catégorie, partage (moitié-moitié par défaut), ${income ? 'justificatif' : 'photo du ticket'}, note`
     : 'Date, libellé, note')),
   h('section', { class: 'panel add-fields' },
-    kind === 'expense' ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
+    shared ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
     field('Date', h('input', { name: 'date', type: 'date', required: true, value: v('date', d.spent_on || todayLocal()), max: todayLocal() }), 'Par défaut : aujourd’hui.'),
+    shared && !amend && !d.recurrence_id && S.recurrencesAvailable ? h('label', { class: 'check-row' },
+      h('input', { type: 'checkbox', name: 'repeat', value: '1', checked: v('repeat', '') === '1' }),
+      h('span', {}, h('strong', {}, 'Me le reproposer chaque mois'),
+        h('span', { class: 'hint block' }, 'Même jour du mois (le 28 au plus), sur l’accueil : un clic pour l’enregistrer, ou le montant à corriger.'))) : null,
     amend ? null : field('Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', d.note || '') }))),
-  kind === 'expense' ? [
+  shared ? [
     h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
       CATEGORIES.map((c) => pick('cat', c, c, v('cat', d.category || 'Autre') === c))),
-    h('fieldset', { class: 'picks share-pick' }, h('legend', {}, 'Votre part'),
+    h('fieldset', { class: 'picks share-pick' }, h('legend', {}, income ? 'Part que vous gardez' : 'Votre part'),
       h('div', { class: 'share-row' }, PRESETS.map((p) => pick('sharep', p, `${p} %`, preset0 === p)), pick('sharep', 'autre', 'Autre', preset0 === 'autre')),
-      h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, 'Votre part, en %'),
+      h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, income ? 'Part que vous gardez, en %' : 'Votre part, en %'),
         h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 })),
-      h('span', { class: 'hint' }, '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Il ou elle validera ce partage.')),
+      h('span', { class: 'hint' }, income ? '50 % = moitié-moitié. 0 % = tout revient à l’autre parent. Il ou elle validera ce partage.'
+        : '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Il ou elle validera ce partage.')),
     h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
       h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })),
     h('p', { class: 'hint' }, 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.'),
@@ -1431,6 +1617,7 @@ function viewSettings() {
     rulePanel(),
     closurePanel(),
     remindersPanel(),
+    recurrencesPanel(),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
         const on = (document.documentElement.dataset.theme || 'auto') === k;
@@ -1549,6 +1736,7 @@ function reviewAllSheet() {
 function sheetView() {
   if (S.sheet.type === 'import') return importSheet(sheetWrap);
   if (S.sheet.type === 'statement') return statementSheet();
+  if (S.sheet.type === 'rec-edit') return recurrenceSheet();
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
   if (S.sheet.type === 'review-all') return reviewAllSheet();
@@ -1558,10 +1746,13 @@ function sheetView() {
   const wrap = sheetWrap;
   if (!it) { S.sheet = null; return null; }
   const live = S.view.items.includes(it);
+  // Accords : « dépense » est féminin, « revenu » et « remboursement » masculins.
+  const e = it.kind === 'expense' ? 'e' : '';
+  const ce = { expense: 'cette dépense', income: 'ce revenu', settlement: 'ce remboursement' }[it.kind];
 
   if (S.sheet.type === 'review') {
     const accept = S.sheet.decision === 'accepted';
-    return wrap(h('h2', {}, accept ? (it.kind === 'settlement' ? 'Confirmer la réception' : 'Valider cette dépense') : 'Pas d’accord ?'),
+    return wrap(h('h2', {}, accept ? (it.kind === 'settlement' ? 'Confirmer la réception' : `Valider ${ce}`) : 'Pas d’accord ?'),
       h('p', {}, `${itemTitle(it)} · ${formatEuros(it.amount_cents)}`),
       h('form', {
         class: 'stack',
@@ -1578,9 +1769,9 @@ function sheetView() {
       h('button', { class: 'btn primary', disabled: S.busy }, accept ? 'Valider' : 'Envoyer')));
   }
   if (S.sheet.type === 'void') {
-    return wrap(h('h2', {}, it.kind === 'settlement' ? 'Annuler ce remboursement' : 'Annuler cette dépense'),
+    return wrap(h('h2', {}, `Annuler ${ce}`),
       h('p', {}, `${itemTitle(it)} · ${formatEuros(it.amount_cents)}`),
-      h('p', { class: 'muted' }, 'Elle ne sera plus prise en compte, mais restera visible dans « Annulées ».'),
+      h('p', { class: 'muted' }, `${e ? 'Elle' : 'Il'} ne sera plus pris${e} en compte, mais restera visible dans « Annulées ».`),
       h('form', {
         class: 'stack',
         onsubmit: (ev) => {
@@ -1589,7 +1780,7 @@ function sheetView() {
           busy(async () => {
             const ok = await submitRow('entry', { id: uuid(), household_id: it.household_id, kind: 'void', supersedes: it.id, note });
             S.sheet = null;
-            if (ok) flash('ok', 'Annulée.');
+            if (ok) flash('ok', `Annulé${e}.`);
           });
         },
       }, field('Motif (facultatif)', h('input', { name: 'note', maxlength: 500 })), h('button', { class: 'btn danger', disabled: S.busy }, 'Confirmer l’annulation')));
@@ -1601,31 +1792,32 @@ function sheetView() {
   const settle = it.kind === 'settlement';
   const author = mine ? 'vous' : nameOf(it.author);
   const since = (iso) => { const n = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)); return n === 0 ? 'depuis aujourd’hui' : n === 1 ? 'depuis hier' : `depuis ${n} jours`; };
-  const chipText = settle ? (mine ? `Versé par vous à ${o.display_name}` : `${author} vous a versé`) : (mine ? 'Payé par vous' : `${author} a payé`);
+  const chipText = settle ? (mine ? `Versé par vous à ${o.display_name}` : `${author} vous a versé`)
+    : it.kind === 'income' ? (mine ? 'Reçu par vous' : `${author} a reçu`) : (mine ? 'Payé par vous' : `${author} a payé`);
   const steps = [];
   if (live) {
-    steps.push({ s: 'done', t: `${it.history?.length ? 'Corrigée' : 'Saisie'} par ${author}`, sub: fmtStamp(it.created_at) });
+    steps.push({ s: 'done', t: `${it.history?.length ? 'Corrigé' : 'Saisi'}${e} par ${author}`, sub: fmtStamp(it.created_at) });
     for (const r of it.reviews || []) {
       const by = r.reviewer === S.user.id ? 'vous' : nameOf(r.reviewer);
       steps.push(r.decision === 'accepted'
-        ? { s: 'done', t: `${settle ? 'Réception confirmée' : 'Validée'} par ${by}`, sub: fmtStamp(r.created_at), quote: r.comment }
+        ? { s: 'done', t: `${settle ? 'Réception confirmée' : `Validé${e}`} par ${by}`, sub: fmtStamp(r.created_at), quote: r.comment }
         : { s: 'bad', t: by === 'vous' ? 'Vous n’étiez pas d’accord' : `${by} n’était pas d’accord`, sub: fmtStamp(r.created_at), quote: r.comment });
     }
     if (it.tacit) {
-      steps.push({ s: 'done', t: 'Validée d’office', sub: `${fmtStamp(it.autoAcceptAt)} · pas de réponse dans le délai convenu` });
+      steps.push({ s: 'done', t: `Validé${e} d’office`, sub: `${fmtStamp(it.autoAcceptAt)} · pas de réponse dans le délai convenu` });
     }
     if (it.status === 'pending') {
-      const auto = it.autoAcceptAt ? ` · validée d’office le ${fmtStamp(it.autoAcceptAt)} sans réponse` : '';
+      const auto = it.autoAcceptAt ? ` · validé${e} d’office le ${fmtStamp(it.autoAcceptAt)} sans réponse` : '';
       steps.push(mine ? { s: 'now', t: `Validation par ${o.display_name}`, sub: `En attente ${since(it.created_at)}${auto}` }
         : { s: 'now', t: 'Votre validation', sub: `C’est à vous, ${since(it.created_at)}${auto}` });
     }
-    const counted = settle ? 'Pris en compte' : 'Prise en compte';
+    const counted = `Pris${e} en compte`;
     steps.push(it.status === 'accepted' ? { s: 'done', t: counted }
       : it.status === 'contested' ? { s: 'off', t: `Pas ${counted.toLowerCase()} pour l’instant`, sub: mine ? 'À corriger ou à annuler par vous' : `En attente d’une correction de ${author}` }
-        : { s: 'todo', t: counted, sub: settle ? 'Une fois la réception confirmée' : 'Une fois validée' });
+        : { s: 'todo', t: counted, sub: settle ? 'Une fois la réception confirmée' : `Une fois validé${e}` });
   }
   const DOT = { done: 'check', bad: 'cross', off: 'cross' };
-  const timeline = steps.length ? h('section', { class: 'panel tl' }, h('h3', {}, settle ? 'Où en est ce remboursement' : 'Où en est cette dépense'),
+  const timeline = steps.length ? h('section', { class: 'panel tl' }, h('h3', {}, `Où en est ${ce}`),
     h('ol', { class: 'tl-list' }, steps.map((x) => h('li', { class: `tl-${x.s}` },
       h('span', { class: 'tl-dot', 'aria-hidden': 'true' }, DOT[x.s] ? icon(DOT[x.s], 13) : null),
       h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, x.t),
@@ -1636,7 +1828,7 @@ function sheetView() {
     ['Date', fmtDay(it.spent_on)],
     settle ? null : ['Catégorie', it.category],
     settle ? null : ['Partage', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
-    settle ? null : [mine ? `Part de ${o.display_name}` : 'Votre part', formatEuros(it.valueCents ?? otherOwesCents(it))],
+    settle ? null : [mine ? `Part de ${o.display_name}` : 'Votre part', formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))],
     it.note ? ['Note', it.note] : null,
     live ? null : ['Annulée le', fmtStamp(it.voided_at)],
     !live && it.voided_note ? ['Motif', it.voided_note] : null,
@@ -1645,9 +1837,9 @@ function sheetView() {
     const { data, error } = await S.sb.storage.from('receipts').createSignedUrl(it.receipt_path, 120);
     if (error) return flash('err', errText(error));
     window.open(data.signedUrl, '_blank', 'noopener');
-  } }, h('span', { class: 'kv-k' }, icon('file', 18), 'Ticket ou facture'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
+  } }, h('span', { class: 'kv-k' }, icon('file', 18), it.kind === 'income' ? 'Justificatif' : 'Ticket ou facture'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
   const actions = !live ? null
-    : it.closed ? h('p', { class: 'muted small closed-note' }, `Comptes arrêtés au ${fmtDay(closedThrough())} : elle ne peut plus être corrigée ni contestée.`)
+    : it.closed ? h('p', { class: 'muted small closed-note' }, `Comptes arrêtés au ${fmtDay(closedThrough())} : ${e ? 'elle' : 'il'} ne peut plus être corrigé${e} ni contesté${e}.`)
     : mine
       ? h('div', { class: 'row actions detail-actions' },
         btn('Corriger', () => { S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
@@ -1665,7 +1857,7 @@ function sheetView() {
     h('section', { class: 'panel kv-card' }, lines.map(([k, v]) => h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v))), receipt),
     it.history?.length ? h('details', { class: 'panel history' }, h('summary', {}, `Modifications précédentes (${it.history.length})`),
       h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
-    S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, settle ? 'Questions sur ce remboursement' : 'Questions sur cette dépense'),
+    S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, `Questions sur ${ce}`),
       h('ul', { class: 'list' }, S.tview.byEntry.get(it.id).map(threadRow))) : null,
     S.threadsAvailable ? h('button', { type: 'button', class: 'ask-row', onclick: () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); } },
       icon('chat', 20),
@@ -1759,7 +1951,7 @@ function newThreadSheet() {
   const kind = draftOf('new:kind') || 'question';
   const cat = draftOf('new:cat') || entry?.category || 'Autre';
   const o = other();
-  return sheetWrap(h('h2', {}, entry ? (entry.kind === 'settlement' ? 'Question sur un remboursement' : 'Question sur une dépense') : 'Nouvelle question ou tâche'),
+  return sheetWrap(h('h2', {}, entry ? `Question sur ${{ expense: 'une dépense', income: 'un revenu', settlement: 'un remboursement' }[entry.kind]}` : 'Nouvelle question ou tâche'),
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
     h('div', { class: 'seg' }, [['question', 'Question'], ['task', 'Tâche']].map(([k, l]) =>
       h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': String(kind === k), onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),

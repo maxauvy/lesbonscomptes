@@ -527,3 +527,42 @@ test('sauvegarde : noms des justificatifs lisibles, uniques, toutes versions ; c
   const r = importCsv(exportCsv({ items, nameOf: nameOfTest, receiptNames: names }), { ...OPTS, threads: [] });
   assert.deepEqual(r.warnings, []);
 });
+
+// ------------------------------------------------------------ revenus et mouvements récurrents
+import { nextMonthDay, firstMonthDay, recurrencesDue, isShared } from '../ledger.js';
+
+test('revenus : celui qui reçoit doit sa part à l’autre ; solde, relevé, CSV aller-retour', () => {
+  const inc = exp('caf', A, 12000, 50, { kind: 'income', description: 'Allocation de rentrée', category: 'Scolarité' });   // Alice doit 60
+  const dep = exp('cantine', B, 4000, 50);                                                                                      // Alice doit 20
+  assert.equal(otherOwesCents(inc), -6000);
+  assert.ok(isShared(inc) && isShared(dep) && !isShared({ kind: 'settlement' }));
+  const s = buildState([inc, dep], [rev('r1', 'caf', B, 'accepted'), rev('r2', 'cantine', A, 'accepted')], members);
+  assert.equal(s.confirmedNet, -6000 - 2000);
+  assert.equal(netForUser(s.confirmedNet, members, A), 8000);                       // Alice doit 80 €
+  assert.equal(spendByCategory(s.items).total, 4000);                               // les revenus ne sont pas des dépenses
+  const st = statement(s.items, [], { to: '2026-12-31' });
+  assert.deepEqual([st.received, st.paid, st.closingNet], [{ 1: 12000, 2: 0 }, { 1: 0, 2: 4000 }, -8000]);
+  const rows = parseCsv(exportCsv({ items: s.items, nameOf: nameOfTest }));
+  const r = rows.find((x) => x[CSV_COLUMNS.indexOf('Type')] === 'Revenu');
+  assert.deepEqual(['Par', 'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut'].map((c) => r[CSV_COLUMNS.indexOf(c)]), ['Alice', '50', '-60,00', 'Validé']);
+  const back = importCsv(exportCsv({ items: s.items, nameOf: nameOfTest }), { ...OPTS, threads: [] });
+  assert.deepEqual(back.entries.map((x) => x.entry), [{ kind: 'income', amount_cents: 12000, spent_on: '2026-12-01', note: null,
+    description: 'Allocation de rentrée', category: 'Scolarité', author_share_pct: 50 }]);
+});
+
+test('mouvements récurrents : échéances du mois, rattrapage, déjà enregistré, arrêt et fin', () => {
+  assert.equal(nextMonthDay('2026-12-05', 5), '2027-01-05');
+  assert.equal(nextMonthDay('2026-01-28', 28), '2026-02-28');
+  assert.equal(firstMonthDay('2026-12-04', 5), '2026-12-05');
+  assert.equal(firstMonthDay('2026-12-20', 5), '2027-01-05');
+  const rec = (id, over = {}) => ({ id, author: A, active: true, day_of_month: 5, next_on: '2026-11-05', ends_on: null, ...over });
+  const recs = [rec('cantine'), rec('caf', { next_on: '2026-12-10', day_of_month: 10 }), rec('futur', { next_on: '2027-01-05' }),
+    rec('arrete', { active: false }), rec('fini', { ends_on: '2026-10-31' }), rec('bob', { author: B })];
+  // Novembre déjà enregistré depuis le modèle « cantine » : on avance à décembre, qui est dû.
+  const entries = [{ id: 'e1', recurrence_id: 'cantine', spent_on: '2026-11-06' }];
+  const r = recurrencesDue(recs, entries, A, '2026-12-18');
+  assert.deepEqual(r.due.map((d) => [d.rec.id, d.on]), [['cantine', '2026-12-05'], ['caf', '2026-12-10']]);
+  assert.deepEqual(r.advance, [{ id: 'cantine', next_on: '2026-12-05' }]);
+  assert.deepEqual(recurrencesDue(recs, entries, A, '2026-12-07').due.map((d) => d.rec.id), ['cantine']);   // caf : le 10
+  assert.deepEqual(recurrencesDue(recs, [], B, '2026-12-18').due.map((d) => d.rec.id), ['bob']);            // chacun les siens
+});

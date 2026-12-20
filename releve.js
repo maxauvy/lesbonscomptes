@@ -48,6 +48,7 @@ export function statementDocument(st, ctx) {
     return ctx.links ? h('a', { href: name, title: name }, label) : label;
   };
   const what = (it) => [
+    it.kind === 'income' ? h('span', { class: 'rl-muted' }, 'Revenu : ') : null,
     it.kind === 'settlement' ? `Remboursement à ${members.find((m) => m.user_id !== it.author)?.display_name ?? '?'}${it.description ? ` (${it.description})` : ''}` : it.description,
     it.history?.length ? h('span', { class: 'rl-muted' }, ` · corrigée${it.history.length > 1 ? ` ${it.history.length} fois` : ''}`) : null,
     it.note ? h('div', { class: 'rl-muted' }, `Note : ${it.note}`) : null,
@@ -62,11 +63,11 @@ export function statementDocument(st, ctx) {
     h('tbody', {}, rows.map((it) => h('tr', {}, cols.map(([, cell, cls]) => h('td', { class: cls }, cell(it)))))));
   const base = [
     ['Date', (it) => day(it.spent_on), 'rl-nowrap'],
-    ['Payé par', (it) => nameOf(it.author)],
+    ['Par', (it) => nameOf(it.author)],
     ['Objet', what],
     ['Catégorie', (it) => (it.kind === 'settlement' ? '—' : it.category)],
     ['Montant', (it) => eur(it.amount_cents), 'rl-num'],
-    ['Part du payeur', (it) => (it.kind === 'settlement' ? '—' : `${it.author_share_pct} %`), 'rl-num'],
+    ['Part de l’auteur', (it) => (it.kind === 'settlement' ? '—' : `${it.author_share_pct} %`), 'rl-num'],
     ['Dû par l’autre', (it) => eur(it.valueCents), 'rl-num'],
   ];
   const section = (title, rows, cols, empty, intro) => h('section', {},
@@ -89,12 +90,15 @@ export function statementDocument(st, ctx) {
         st.from ? h('tr', {}, h('th', {}, `Solde au ${day(dayBefore(st.from))}`), h('td', {}, netText(st.openingNet))) : null,
         h('tr', {}, h('th', {}, 'Dépenses validées, payées par'), h('td', {}, `${p[1].display_name} : ${eur(st.paid[1])} · ${p[2].display_name} : ${eur(st.paid[2])}`)),
         h('tr', {}, h('th', {}, 'À la charge de chacun, après partage'), h('td', {}, `${p[1].display_name} : ${eur(st.borne[1])} · ${p[2].display_name} : ${eur(st.borne[2])}`)),
+        st.received[1] || st.received[2] ? h('tr', {}, h('th', {}, 'Revenus validés (allocations…), reçus par'), h('td', {}, `${p[1].display_name} : ${eur(st.received[1])} · ${p[2].display_name} : ${eur(st.received[2])}`)) : null,
         h('tr', {}, h('th', {}, 'Remboursements validés, versés par'), h('td', {}, `${p[1].display_name} : ${eur(st.settled[1])} · ${p[2].display_name} : ${eur(st.settled[2])}`)),
         h('tr', { class: 'rl-total' }, h('th', {}, `Solde au ${day(st.to)}`), h('td', {}, netText(st.closingNet))),
         h('tr', {}, h('th', {}, 'Non comptés dans le solde'), h('td', {},
           `${st.pending.length} en attente de validation (${eur(sum(st.pending))}) · ${st.contested.length} avec « Pas d’accord » (${eur(sum(st.contested))})`)))),
       h('p', { class: 'rl-muted' }, 'Seul ce que l’autre parent a validé (ou ce qui a été validé d’office, selon la règle acceptée par les deux) compte dans le solde. '
-        + 'Le solde tient compte de tout ce qui précède la fin de la période.'
+        + 'Le solde tient compte de tout ce qui précède la fin de la période. '
+        + '« Part de l’auteur » : la part que garde à sa charge le parent qui a payé (ou, pour un revenu, qu’il garde) ; '
+        + '« Dû par l’autre » est négatif pour un revenu : c’est alors celui qui l’a reçu qui doit cette part à l’autre.'
         + (ctx.closedThrough ? ` Comptes arrêtés d’un commun accord au ${day(ctx.closedThrough)} : rien ne peut plus changer jusqu’à cette date.` : ''))),
 
     section('Dépenses et remboursements validés', st.accepted,
@@ -106,7 +110,7 @@ export function statementDocument(st, ctx) {
         it.lastReview?.comment ? h('div', {}, `« ${it.lastReview.comment} »`) : null]], ['Justificatif', receipt, 'rl-small']],
       'Aucun.', 'Exclus du solde.'),
     st.voided.length ? section('Annulés par leur auteur', st.voided,
-      [['Date', (it) => day(it.spent_on), 'rl-nowrap'], ['Payé par', (it) => nameOf(it.author)], ['Objet', what],
+      [['Date', (it) => day(it.spent_on), 'rl-nowrap'], ['Par', (it) => nameOf(it.author)], ['Objet', what],
         ['Montant', (it) => eur(it.amount_cents), 'rl-num'],
         ['Annulé le', (it) => [stamp(it.voided_at), it.voided_note ? h('div', { class: 'rl-muted' }, `Motif : ${it.voided_note}`) : null]]],
       '', 'Restent visibles mais ne comptent pas.') : null,

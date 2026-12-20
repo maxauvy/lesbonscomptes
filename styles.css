@@ -462,3 +462,7 @@ details.more[open] > * + * { margin-top: 1rem; }
 /* Relevé imprimable : choix de la période */
 .chips-row { display: flex; flex-wrap: wrap; gap: .4rem; }
 .two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+
+/* Case à cocher sur une ligne (« Me le reproposer chaque mois ») */
+.check-row { display: flex; gap: .65rem; align-items: flex-start; cursor: pointer; }
+.check-row input { width: 1.3rem; height: 1.3rem; margin: .1rem 0 0; flex: none; accent-color: var(--me); }
