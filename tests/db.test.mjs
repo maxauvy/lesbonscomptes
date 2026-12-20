@@ -470,9 +470,10 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migration 003 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 puis 004 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
+  const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -483,6 +484,7 @@ test('migration 003 : une base existante migrée est identique à schema.sql (fo
   const h = (await old.query(`select public.create_household('Avant','Alice','b@ex.fr') as id`)).rows[0].id;
   await old.query(`reset role`);
   await old.exec(mig);
+  await old.exec(mig4);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' order by 1, 2`)).rows,
@@ -490,10 +492,15 @@ test('migration 003 : une base existante migrée est identique à schema.sql (fo
       where table_schema = 'public' order by 1, 2`)).rows,
     checks: (await pg.query(`select conname, pg_get_constraintdef(oid) as def from pg_constraint
       where connamespace = 'public'::regnamespace and contype = 'c' order by 1`)).rows,
+    tables: (await pg.query(`select c.relname, c.relrowsecurity, coalesce(c.relacl::text, '') as acl,
+        (select string_agg(polname || ':' || polcmd::text || ':' || polpermissive::text, ',' order by polname) from pg_policy where polrelid = c.oid) as pols,
+        (select string_agg(tgname, ',' order by tgname) from pg_trigger where tgrelid = c.oid and not tgisinternal) as trg
+      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1`)).rows,
   });
   const [got, want] = [await snapshot(old), await snapshot(db)];
   assert.deepEqual(got.columns, want.columns);
   assert.deepEqual(got.checks, want.checks);
+  assert.deepEqual(got.tables, want.tables);
   assert.deepEqual(got.functions.map((f) => `${f.proname}(${f.args})`), want.functions.map((f) => `${f.proname}(${f.args})`));
   for (let i = 0; i < want.functions.length; i++) assert.deepEqual(got.functions[i], want.functions[i], want.functions[i].proname);
   // L'espace en attente d'avant la migration peut maintenant être utilisé seul.
@@ -503,4 +510,52 @@ test('migration 003 : une base existante migrée est identique à schema.sql (fo
     values ($1,'expense',100,'2026-12-01','Cantine','École',50)`, [h]);
   await old.query(`reset role`);
   await old.close();
+});
+
+// ---------------------------------------------------------------- validation automatique
+test('validation automatique : l’un propose, SEUL l’autre accepte ; tout est tracé et rien ne se modifie à la main', async () => {
+  const rule = async () => (await q(`select auto_accept_days as d, auto_accept_since is not null as since, auto_accept_proposed_days as pd, auto_accept_proposed_by as pb from public.households where id = $1`, [H])).rows[0];
+  await rejects(as(A, () => q(`select public.propose_auto_accept(0)`)), /no_change/);            // déjà désactivée
+  await rejects(as(A, () => q(`select public.propose_auto_accept(91)`)), /bad_days/);
+  await rejects(as(A, () => q(`select public.answer_auto_accept(true)`)), /no_proposal/);
+  await as(A, () => q(`select public.propose_auto_accept(15)`));
+  assert.deepEqual(await rule(), { d: null, since: false, pd: 15, pb: A });
+  await rejects(as(A, () => q(`select public.answer_auto_accept(true)`)), /cannot_accept_own_proposal/);
+  await rejects(as(E, () => q(`select public.answer_auto_accept(true)`)), /not_a_member/);
+  await rejects(as(C, () => q(`select public.answer_auto_accept(true)`)), /no_proposal/);       // autre espace : rien à accepter
+  await rejects(as(B, () => q(`select public.answer_auto_accept(true)`), { aal: 'aal1' }), /mfa_required/);
+  // Bob refuse ; Alice repropose ; Bob contre-propose 30 ; Alice accepte.
+  await as(B, () => q(`select public.answer_auto_accept(false)`));
+  assert.deepEqual(await rule(), { d: null, since: false, pd: null, pb: null });
+  await as(A, () => q(`select public.propose_auto_accept(7)`));
+  await as(B, () => q(`select public.propose_auto_accept(30)`));
+  await as(A, () => q(`select public.answer_auto_accept(true)`));
+  assert.deepEqual(await rule(), { d: 30, since: true, pd: null, pb: null });
+  // Retirer sa propre proposition ; puis désactiver d'un commun accord.
+  await as(A, () => q(`select public.propose_auto_accept(15)`));
+  await as(A, () => q(`select public.answer_auto_accept(false)`));
+  await as(A, () => q(`select public.propose_auto_accept(0)`));
+  await as(B, () => q(`select public.answer_auto_accept(true)`));
+  assert.deepEqual(await rule(), { d: null, since: false, pd: null, pb: null });
+  const ev = await as(B, () => q(`select kind, days, actor from public.household_events order by seq`));
+  assert.deepEqual(ev.rows.map((r) => [r.kind, r.days, r.actor === A ? 'A' : 'B']), [
+    ['auto_accept_proposed', 15, 'A'], ['auto_accept_refused', 15, 'B'], ['auto_accept_proposed', 7, 'A'], ['auto_accept_proposed', 30, 'B'],
+    ['auto_accept_accepted', 30, 'A'], ['auto_accept_proposed', 15, 'A'], ['auto_accept_withdrawn', 15, 'A'],
+    ['auto_accept_proposed', 0, 'A'], ['auto_accept_accepted', 0, 'B']]);
+  // Personne ne modifie la règle ni l'historique directement, et un autre espace ne les voit pas.
+  await rejects(as(A, () => q(`update public.households set auto_accept_days = 1 where id = $1`, [H])), /permission denied/);
+  await rejects(as(A, () => q(`insert into public.household_events (household_id, actor, kind, days) values ($1,$2,'auto_accept_accepted',1)`, [H, A])), /permission denied/);
+  await rejects(q(`update public.household_events set days = 1`), /append_only|ajout seul|ledger_is_append_only/);
+  await rejects(q(`delete from public.household_events`), /append_only|ajout seul|ledger_is_append_only/);
+  assert.equal((await as(C, () => q(`select * from public.household_events where household_id = $1`, [H]))).rows.length, 0);
+});
+
+test('validation automatique : seul, le premier parent peut proposer mais personne ne peut accepter', async () => {
+  const S = '00000000-0000-4000-8000-0000000000a5';
+  EMAIL[S] = 's5@ex.fr';
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'s5@ex.fr',now())`, [S]);
+  const h = (await as(S, () => q(`select public.create_household('Seul5','S','z5@ex.fr','Zoé') as id`))).rows[0].id;
+  await as(S, () => q(`select public.propose_auto_accept(15)`));
+  await rejects(as(S, () => q(`select public.answer_auto_accept(true)`)), /cannot_accept_own_proposal/);
+  assert.equal((await q(`select auto_accept_days from public.households where id = $1`, [h])).rows[0].auto_accept_days, null);
 });

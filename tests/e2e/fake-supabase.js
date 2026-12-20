@@ -3,7 +3,7 @@
   const KEY = 'fake_db';
   const load = () => {
     const db = JSON.parse(localStorage.getItem(KEY) || 'null') || (window.__FAKE_SEED && structuredClone(window.__FAKE_SEED)) || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
-    db.threads ||= []; db.thread_posts ||= [];
+    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= [];
     return db;
   };
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
@@ -16,6 +16,14 @@
     const sess = () => { const db = load(); return db.session && { user: { id: db.session.uid, email: db.session.email } }; };
     const myHh = (db) => db.members.find((m) => m.user_id === db.session?.uid)?.household_id;
     const aal2 = (db) => db.session?.aal === 'aal2';
+    const hhRow = (db, hid) => {
+      let row = db.households.find((x) => x.id === hid);
+      if (!row) {
+        row = { id: hid, name: db.invitations.find((i) => i.household_id === hid)?.name || 'Famille', auto_accept_days: null, auto_accept_since: null, auto_accept_proposed_days: null, auto_accept_proposed_by: null };
+        db.households.push(row);
+      }
+      return row;
+    };
     const auth = {
       async getSession() { return { data: { session: sess() } }; },
       onAuthStateChange(cb) { cbs.push(cb); return { data: { subscription: {} } }; },
@@ -91,7 +99,12 @@
           }
           save(db); return ok(null);
         }
-        const src = { members: db.members, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
+        if (name === 'households') {
+          if (!hh) return ok(q.single ? null : []);
+          const row = hhRow(db, hh); save(db);
+          return ok(q.single ? row : [row]);
+        }
+        const src = { members: db.members, household_events: db.household_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
         const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
         return q.single ? ok(rows[0] || null) : ok(rows);
       };
@@ -122,6 +135,23 @@
         if (!i) return err('no_invitation');
         i.used_at = new Date().toISOString();
         db.members.push({ household_id: a.p_household, user_id: me.uid, slot: 2, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db) }); save(db); return ok(a.p_household);
+      }
+      if (fn === 'propose_auto_accept' || fn === 'answer_auto_accept') {
+        const hid = myHh(db); if (!hid) return err('not_a_member');
+        const h = hhRow(db, hid);
+        const ev = (kind, days) => db.household_events.push({ id: uid(), household_id: hid, actor: me.uid, kind, days, seq: db.household_events.length + 1, created_at: nowIso(db) });
+        if (fn === 'propose_auto_accept') {
+          if (a.p_days === (h.auto_accept_days || 0)) return err('no_change');
+          Object.assign(h, { auto_accept_proposed_days: a.p_days, auto_accept_proposed_by: me.uid }); ev('auto_accept_proposed', a.p_days);
+        } else {
+          if (!h.auto_accept_proposed_by) return err('no_proposal');
+          const d = h.auto_accept_proposed_days, mine = h.auto_accept_proposed_by === me.uid;
+          if (a.p_accept && mine) return err('cannot_accept_own_proposal');
+          if (a.p_accept) Object.assign(h, { auto_accept_days: d || null, auto_accept_since: d ? nowIso(db) : null });
+          Object.assign(h, { auto_accept_proposed_days: null, auto_accept_proposed_by: null });
+          ev(a.p_accept ? 'auto_accept_accepted' : mine ? 'auto_accept_withdrawn' : 'auto_accept_refused', d);
+        }
+        save(db); return ok(null);
       }
       if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); i.email = a.p_partner_email; i.partner_name = (a.p_partner_name || '').trim() || i.partner_name; i.expires_at = new Date(Date.now() + 7 * 864e5).toISOString(); save(db); return ok(null); }
       return err('unknown rpc');

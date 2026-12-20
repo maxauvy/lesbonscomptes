@@ -230,7 +230,8 @@ with sync_playwright() as p:
         sp.fill('input[name=code]', '654321'); sp.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
     sp.goto(BASE); sp.wait_for_selector('input[name=email]'); slogin('carla@ex.fr', True)
     sp.wait_for_selector('text=Créer votre espace partagé')
-    sp.fill('input[name=me]', 'Carla'); sp.fill('input[name=pname]', 'Dan'); sp.fill('input[name=partner]', 'dan@ex.fr'); sp.click('button:has-text("Créer l’espace")')
+    sp.fill('input[name=me]', 'Carla'); sp.fill('input[name=pname]', 'Dan'); sp.fill('input[name=partner]', 'dan@ex.fr')
+    sp.select_option('select[name=auto]', '15'); sp.click('button:has-text("Créer l’espace")')
     sp.wait_for_selector('.invite-callout')
     for amount, desc in (('60', 'Cantine'), ('30', 'Pharmacie')):
         sp.click('nav .tab-add'); sp.fill('input[name=amount]', amount); sp.fill('input[name=desc]', desc)
@@ -255,9 +256,25 @@ with sync_playwright() as p:
     sp.click('.sheet button:has-text("Tout valider (2)")'); sp.click('.sheet button:has-text("Valider les 2")'); sp.wait_for_selector('.banner.ok')
     t = stxt(); assert 'Vous devez à Carla' in t and '45,00 €' in t and 'À vous de valider' not in t, t
     sp.reload(); sp.wait_for_selector('nav.tabbar'); sp.wait_for_timeout(300); assert sp.locator('.sheet').count() == 0  # une seule fois
+    # Validation automatique proposée par Carla à la création : Dan l'accepte depuis l'accueil
+    t = stxt(); assert 'Carla propose : sans réponse sous 15 jours' in t, t
+    sp.screenshot(path=f'{OUT}/32-rule-proposal.png')
+    sp.click('.rule-callout button:has-text("Accepter")'); sp.wait_for_selector('.banner.ok'); assert '.rule-callout' and sp.locator('.rule-callout').count() == 0
+    sp.click('nav button:has-text("Réglages")'); t = stxt()
+    assert 'En vigueur : validée d’office après 15 jours sans réponse.' in t, t
+    sp.click('.rule-panel summary:has-text("Historique (2)")'); t = sp.inner_text('.rule-panel')
+    assert 'Carla a proposé 15 jours' in t and 'Vous avez accepté 15 jours' in t, t
+    sp.screenshot(path=f'{OUT}/33-rule-settings.png')
     sp.click('nav button:has-text("Réglages")'); sp.click('button:has-text("Se déconnecter")'); sp.wait_for_selector('input[name=email]')
     slogin('carla@ex.fr', False); sp.wait_for_selector('nav.tabbar'); t = stxt()
     assert 'pas encore rejoint' not in t and 'Dan vous doit' in t, t
+    # Une nouvelle dépense affiche sa date de validation d'office ; Carla ne peut pas « accepter » sa propre règle
+    sp.click('nav .tab-add'); sp.fill('input[name=amount]', '20'); sp.fill('input[name=desc]', 'Cinéma'); sp.click('button:has-text("Enregistrer")'); sp.wait_for_selector('.banner.ok')
+    sp.click('nav button:has-text("Dépenses")'); sp.click('.item-btn:has-text("Cinéma")'); t = sp.inner_text('.sheet')
+    assert 'validée d’office le' in t, t
+    sp.click('.sheet button:has-text("Fermer")'); sp.click('nav button:has-text("Réglages")')
+    sp.select_option('#rule-days', '30'); sp.click('.rule-form button'); sp.wait_for_selector('.banner.ok')
+    t = sp.inner_text('.rule-panel'); assert 'Vous avez proposé : 30 jours' in t and 'Accepter' not in t, t
     print('Démarrer seul OK')
     s2.close()
 

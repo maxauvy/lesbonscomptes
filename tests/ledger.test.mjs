@@ -396,3 +396,32 @@ test('statusGroups : groupes vus par chaque parent, cohérents avec les soldes',
   assert.deepEqual([gb.toReview.count, gb.waiting.count], [1, 1]);
   assert.equal(gb.toReview.net, ga.waiting.net);
 });
+
+test('validation automatique : sans aucune réponse après N jours, validée d’office ; jamais rétroactive ; une réponse l’emporte', () => {
+  const day = 86400000;
+  const t0 = Date.parse('2026-12-01T10:00:00Z');
+  const at = (d) => new Date(t0 + d * day).toISOString();
+  const entries = [
+    exp('vieille', A, 1000, 50, { created_at: at(-40) }),   // saisie bien avant l'accord
+    exp('sans-reponse', A, 2000, 50, { created_at: at(1) }),
+    exp('contestee', A, 4000, 50, { created_at: at(1) }),
+    exp('recente', A, 8000, 50, { created_at: at(10) }),
+  ];
+  const reviews = [rev('r1', 'contestee', B, 'contested', { comment: 'non', created_at: at(2) })];
+  const rule = { days: 15, since: at(0) };
+  const st = (now) => Object.fromEntries(buildState(entries, reviews, members, { rule, now: t0 + now * day }).items.map((i) => [i.id, [i.status, i.tacit]]));
+  // Sans règle : rien ne change.
+  assert.equal(buildState(entries, reviews, members).items.find((i) => i.id === 'vieille').status, 'pending');
+  assert.deepEqual(st(14), { vieille: ['pending', false], 'sans-reponse': ['pending', false], contestee: ['contested', false], recente: ['pending', false] });
+  // J+15 : la vieille (décompte depuis l'accord), J+16 : celle saisie à J+1 ; la contestée reste contestée.
+  assert.deepEqual(st(15), { vieille: ['accepted', true], 'sans-reponse': ['pending', false], contestee: ['contested', false], recente: ['pending', false] });
+  assert.deepEqual(st(16), { vieille: ['accepted', true], 'sans-reponse': ['accepted', true], contestee: ['contested', false], recente: ['pending', false] });
+  const s = buildState(entries, reviews, members, { rule, now: t0 + 16 * day });
+  assert.equal(s.confirmedNet, 500 + 1000);                     // validées d'office : comptées
+  assert.equal(s.items.find((i) => i.id === 'recente').autoAcceptAt, at(25));
+  const csvRows = parseCsv(exportCsv({ items: s.items, nameOf: nameOfTest }));
+  assert.ok(csvRows.some((r) => r.includes('vieille') && r.includes('Validée d’office')));
+  // Un « Pas d'accord » après coup l'emporte, comme sur une validation explicite.
+  const late = buildState(entries, [...reviews, rev('r2', 'vieille', B, 'contested', { comment: 'en fait non', created_at: at(20) })], members, { rule, now: t0 + 20 * day });
+  assert.deepEqual([late.items.find((i) => i.id === 'vieille').status, late.items.find((i) => i.id === 'vieille').tacit], ['contested', false]);
+});

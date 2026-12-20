@@ -46,8 +46,21 @@ function latestReview(reviews) {
  * @param entries  lignes de `entries` (toutes versions, y compris void)
  * @param reviews  lignes de `reviews`
  * @param members  lignes de `members` ({user_id, slot, display_name, email})
+ * @param rule     validation automatique sans réponse, acceptée par les deux
+ *                 parents : { days, since } (champs auto_accept_* de households),
+ *                 ou null. Une dépense ou un remboursement resté SANS AUCUNE
+ *                 réponse `days` jours après max(saisie, since) est « validé
+ *                 d'office » (status accepted, tacit true). Comme une validation
+ *                 explicite, l'autre parent peut ensuite répondre « Pas d'accord ».
+ * @param now      instant de référence (ms), pour les tests
  */
-export function buildState(entries, reviews, members) {
+export function buildState(entries, reviews, members, { rule = null, now = Date.now() } = {}) {
+  const ruleOn = rule && rule.days > 0 && rule.since;
+  const deadlineOf = (e) => {
+    if (!ruleOn) return null;
+    const start = Math.max(Date.parse(e.created_at), Date.parse(rule.since));
+    return new Date(start + rule.days * 86400000).toISOString();
+  };
   const slotOf = new Map(members.map((m) => [m.user_id, m.slot]));
   const byId = new Map(entries.map((e) => [e.id, e]));
   const successor = new Map();
@@ -77,10 +90,14 @@ export function buildState(entries, reviews, members) {
     }
     const list = reviewsByEntry.get(e.id) ?? [];
     const last = latestReview(list);
+    const deadline = last ? null : deadlineOf(e);
+    const tacit = !!deadline && Date.parse(deadline) <= now;
     items.push({
       ...e,
       authorSlot: slotOf.get(e.author),
-      status: last ? last.decision : 'pending',   // pending | accepted | contested
+      status: last ? last.decision : tacit ? 'accepted' : 'pending',   // pending | accepted | contested
+      tacit,                                      // validée d'office, faute de réponse
+      autoAcceptAt: deadline,                     // échéance (passée si tacit), sinon null
       lastReview: last,
       reviews: [...list].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)),
       history: chainOf(e).slice(0, -1),
@@ -261,7 +278,7 @@ export function exportCsv({ items, threads = [], nameOf }) {
       Date: it.spent_on, Type: TYPE_LABEL[it.kind], Par: nameOf(it.author), Description: it.description || '',
       Catégorie: it.category || '', 'Montant (€)': euros(it.amount_cents),
       'Part du payeur (%)': settle ? '' : it.author_share_pct, 'Dû par l’autre (€)': euros(otherOwesCents(it)),
-      Statut: { accepted: settle ? 'Reçu' : 'Validée', pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
+      Statut: { accepted: it.tacit ? 'Validée d’office' : settle ? 'Reçu' : 'Validée', pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
       Note: it.note || '' });
   }
   const tStatus = (t) => (t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');

@@ -83,6 +83,10 @@ const ERR = {
   thread_posts_reply_needs_body: 'Écrivez un message.',
   threads_title_check: 'Titre obligatoire (120 caractères maximum).',
   threads_due_only_tasks: 'Seules les tâches ont une échéance.',
+  no_change: 'C’est déjà la règle en vigueur.',
+  bad_days: 'Durée invalide (de 1 à 90 jours).',
+  no_proposal: 'Il n’y a plus de proposition en cours : actualisez.',
+  cannot_accept_own_proposal: 'C’est à l’autre parent d’accepter votre proposition.',
 };
 function errText(e) {
   const m = String(e?.message || e || '');
@@ -145,7 +149,7 @@ async function route() {
   const cache = LS.get('cache', null);
   if (!navigator.onLine && cache && cache.uid) {            // lancement hors ligne : lecture seule + file d'attente
     Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews,
-      threads: cache.threads || [], posts: cache.posts || [] });
+      threads: cache.threads || [], posts: cache.posts || [], household: cache.household || null });
     S.me = S.members.find((m) => m.user_id === cache.uid);
     recompute();
     return show('main');
@@ -202,6 +206,7 @@ function teardown() {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
     tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
+    household: null, hevents: [], rulesAvailable: false,
   });
 }
 
@@ -237,9 +242,9 @@ async function refreshData() {
         if (!isInviteePending()) { flash('ok', `${other().display_name} a rejoint l’espace.`); subscribe(); }
       }
     }
-    const [entries, reviews, { threads, posts }] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads()]);
+    const [entries, reviews, { threads, posts }] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRule()]);
     Object.assign(S, { entries, reviews, threads, posts, lastSync: new Date() });
-    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts });
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, household: S.household });
     recompute();
     await digestNow();
     if (S.screen === 'main') rerender();
@@ -247,8 +252,30 @@ async function refreshData() {
     if (!isNetworkError(e)) flash('err', errText(e));
   }
 }
+// Validation automatique sans réponse (migration 004) : la règle acceptée par les
+// deux parents, la proposition en cours, et l'historique des étapes.
+async function fetchRule() {
+  try {
+    const [{ data: hh, error }, { data: ev, error: e2 }] = await Promise.all([
+      S.sb.from('households').select('*').maybeSingle(),
+      S.sb.from('household_events').select('*').order('seq'),
+    ]);
+    if (error) throw error;
+    if (e2) throw e2;
+    S.household = hh || null;
+    S.hevents = ev || [];
+    S.rulesAvailable = !!hh && 'auto_accept_days' in hh;
+  } catch (e) {
+    if (!missingTable(e)) throw e;
+    S.rulesAvailable = false; S.hevents = [];
+  }
+}
+const ruleOf = (hh) => (hh?.auto_accept_days ? { days: hh.auto_accept_days, since: hh.auto_accept_since } : null);
+const ruleProposal = () => (S.household?.auto_accept_proposed_by ? { days: S.household.auto_accept_proposed_days, by: S.household.auto_accept_proposed_by } : null);
+const daysLabel = (d) => (d ? `${d} jours` : 'désactiver');
+
 function recompute() {
-  S.view = buildState(S.entries, S.reviews, S.members);
+  S.view = buildState(S.entries, S.reviews, S.members, { rule: ruleOf(S.household) });
   S.tview = buildThreads(S.threads, S.posts, S.user.id, S.entries);
 }
 async function digestNow() {
@@ -462,6 +489,11 @@ function viewCreate() {
             p_partner_name: String(fd.get('pname')).trim(),
           });
           if (error) return flash('err', errText(error));
+          const days = Number(fd.get('auto') || 0);
+          if (days) {                                       // simple proposition : l'autre parent l'acceptera ou non en arrivant
+            const { error: e2 } = await S.sb.rpc('propose_auto_accept', { p_days: days });
+            if (e2) flash('err', errText(e2));
+          }
           await loadHousehold();
         });
       },
@@ -470,6 +502,9 @@ function viewCreate() {
     field('Nom de l’espace', h('input', { name: 'hname', required: true, maxlength: 80, value: 'Frais des enfants' })),
     field('Prénom de l’autre parent', h('input', { name: 'pname', required: true, maxlength: 40 }), 'Provisoire : l’autre parent pourra le changer en arrivant.'),
     field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : elle ne peut être corrigée que tant que l’autre parent n’a pas rejoint.'),
+    field('Si l’autre parent ne répond pas', h('select', { name: 'auto' },
+      h('option', { value: 0 }, 'Tout se valide à la main'), [7, 15, 30].map((d) => h('option', { value: d }, `Validée d’office après ${d} jours`))),
+      'Simple proposition : l’autre parent devra l’accepter. Modifiable ensuite d’un commun accord, dans Réglages.'),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Créer l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
@@ -511,6 +546,78 @@ Il faut environ 3 minutes, une seule fois :
 Ensuite tu restes connecté : plus de code à taper.`;
 }
 const invitationExpired = () => !!S.invitation && new Date(S.invitation.expires_at) <= new Date();
+
+// Validation automatique : proposition de l'autre parent, à accepter ou refuser.
+function ruleExplain(days) {
+  return days
+    ? `Une dépense ou un remboursement resté sans aucune réponse ${days} jours après sa saisie sera validé d’office. On peut toujours répondre « Pas d’accord » ensuite. Pour ce qui attend déjà, le délai part du jour de l’acceptation.`
+    : 'Plus rien ne sera validé d’office : tout devra être validé à la main.';
+}
+function answerRule(accept) {
+  const mineP = ruleProposal()?.by === S.user.id;
+  busy(async () => {
+    const { error } = await S.sb.rpc('answer_auto_accept', { p_accept: accept });
+    if (error) return flash('err', errText(error));
+    await refreshData();
+    flash('ok', accept ? 'Règle acceptée : elle s’applique dès maintenant.' : mineP ? 'Proposition retirée.' : 'Proposition refusée.');
+  });
+}
+function ruleProposalCard() {
+  const p = ruleProposal();
+  const who = nameOf(p.by);
+  return h('section', { class: 'callout rule-callout' },
+    h('p', {}, h('strong', {}, p.days
+      ? `${who} propose : sans réponse sous ${p.days} jours, une dépense est validée d’office.`
+      : `${who} propose de désactiver la validation automatique.`)),
+    h('p', {}, ruleExplain(p.days)),
+    h('div', { class: 'row' },
+      btn('Accepter', () => answerRule(true), 'ok'),
+      btn('Refuser', () => answerRule(false), 'btn')));
+}
+const RULE_CHOICES = [[7, '7 jours'], [15, '15 jours'], [30, '30 jours'], [0, 'Désactiver']];
+function rulePanel() {
+  if (!S.rulesAvailable) return null;
+  const hh = S.household;
+  const p = ruleProposal();
+  const o = other();
+  const event = (e) => {
+    const me = e.actor === S.user.id;
+    const who = me ? 'Vous' : nameOf(e.actor);
+    const what = {
+      auto_accept_proposed: e.days ? `proposé ${e.days} jours` : 'proposé de désactiver',
+      auto_accept_accepted: e.days ? `accepté ${e.days} jours` : 'accepté de désactiver',
+      auto_accept_refused: 'refusé la proposition', auto_accept_withdrawn: 'retiré sa proposition' }[e.kind];
+    return h('li', {}, `${fmtStamp(e.created_at)} · ${who} ${me ? 'avez' : 'a'} ${me ? what.replace('sa proposition', 'votre proposition') : what}`);
+  };
+  return h('section', { class: 'panel rule-panel' }, h('h2', {}, 'Validation automatique'),
+    h('p', {}, h('strong', {}, hh?.auto_accept_days
+      ? `En vigueur : validée d’office après ${hh.auto_accept_days} jours sans réponse.`
+      : 'Désactivée : tout se valide à la main.')),
+    h('p', { class: 'muted small' }, 'Pour qu’une dépense ne reste pas bloquée faute de réponse. La règle ne s’applique que si vous l’avez acceptée tous les deux, et ne change que d’un commun accord.'),
+    p ? h('div', { class: 'callout' },
+      p.by === S.user.id
+        ? [h('p', {}, `Vous avez proposé : ${daysLabel(p.days)}. ${isInviteePending() ? `${o.display_name} pourra accepter ou refuser en arrivant.` : `En attente de la réponse de ${o.display_name}.`}`),
+          btn('Retirer ma proposition', () => answerRule(false), 'btn')]
+        : [h('p', {}, `${nameOf(p.by)} propose : ${daysLabel(p.days)}.`), h('p', { class: 'muted small' }, ruleExplain(p.days)),
+          h('div', { class: 'row' }, btn('Accepter', () => answerRule(true), 'ok'), btn('Refuser', () => answerRule(false), 'btn'))]) : null,
+    h('form', {
+      class: 'row-inline rule-form',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const days = Number(new FormData(ev.target).get('days'));
+        busy(async () => {
+          const { error } = await S.sb.rpc('propose_auto_accept', { p_days: days });
+          if (error) return flash('err', errText(error));
+          await refreshData();
+          flash('ok', `Proposition envoyée à ${o.display_name}.`);
+        });
+      },
+    },
+    h('label', { class: 'muted small', for: 'rule-days' }, hh?.auto_accept_days ? 'Changer la règle :' : 'Proposer la règle :'),
+    h('select', { id: 'rule-days', name: 'days' }, RULE_CHOICES.filter(([d]) => d !== (hh?.auto_accept_days || 0)).map(([d, l]) => h('option', { value: d }, l))),
+    h('button', { class: 'btn', disabled: S.busy }, p?.by === S.user.id ? 'Changer ma proposition' : `Proposer à ${o.display_name}`)),
+    S.hevents.length ? h('details', {}, h('summary', {}, `Historique (${S.hevents.length})`), h('ul', { class: 'plain small' }, S.hevents.map(event))) : null);
+}
 
 // En attendant l'autre parent : un encart sur l'accueil (au lieu d'un écran bloquant).
 function inviteCallout() {
@@ -629,7 +736,8 @@ function icon(name, size = 20) {
 // Statut d'une écriture : toujours une icône ET un mot (jamais la couleur seule).
 function statusChip(it, short = false) {
   const chip = (cls, ic, text, full) => h('span', { class: `chip ${cls}`, title: full || null }, icon(ic, 13), text);
-  if (it.status === 'accepted') return chip('ok', 'check', it.kind === 'settlement' ? 'Reçu' : 'Validée');
+  if (it.status === 'accepted') return chip('ok', 'check', it.tacit ? 'Validée d’office' : it.kind === 'settlement' ? 'Reçu' : 'Validée',
+    it.tacit ? 'Pas de réponse dans le délai convenu : validée automatiquement' : null);
   if (it.status === 'contested') return chip('bad', 'cross', 'Pas d’accord');
   if (!isMine(it)) return chip('todo', 'alert', 'À valider');
   const o = other().display_name;
@@ -707,6 +815,7 @@ function todoCard(it) {
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
         settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(it.valueCents ?? otherOwesCents(it))}`))),
+    it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), `Sans réponse, validée d’office le ${fmtStamp(it.autoAcceptAt)}`) : null,
     // « Valider » envoie directement (un geste) ; contester demande toujours un motif.
     h('div', { class: 'todo-actions' },
       btn(settlement ? '✓ Bien reçu' : '✓ Valider', () => quickAccept(it), 'ok'),
@@ -780,6 +889,7 @@ function viewHome() {
   recent.push(...rest.slice(5).filter((i) => i.status === 'contested'));
   return h('div', { class: 'stack' },
     isInviteePending() ? inviteCallout() : null,
+    ruleProposal() && ruleProposal().by !== S.user.id && !isInviteePending() ? ruleProposalCard() : null,
     balanceCard(),
     todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
@@ -1041,6 +1151,7 @@ function viewSettings() {
         m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
       isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
       h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
+    rulePanel(),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
         const on = (document.documentElement.dataset.theme || 'auto') === k;
@@ -1217,9 +1328,13 @@ function sheetView() {
         ? { s: 'done', t: `${settle ? 'Réception confirmée' : 'Validée'} par ${by}`, sub: fmtStamp(r.created_at), quote: r.comment }
         : { s: 'bad', t: by === 'vous' ? 'Vous n’étiez pas d’accord' : `${by} n’était pas d’accord`, sub: fmtStamp(r.created_at), quote: r.comment });
     }
+    if (it.tacit) {
+      steps.push({ s: 'done', t: 'Validée d’office', sub: `${fmtStamp(it.autoAcceptAt)} · pas de réponse dans le délai convenu` });
+    }
     if (it.status === 'pending') {
-      steps.push(mine ? { s: 'now', t: `Validation par ${o.display_name}`, sub: `En attente ${since(it.created_at)}` }
-        : { s: 'now', t: 'Votre validation', sub: `C’est à vous, ${since(it.created_at)}` });
+      const auto = it.autoAcceptAt ? ` · validée d’office le ${fmtStamp(it.autoAcceptAt)} sans réponse` : '';
+      steps.push(mine ? { s: 'now', t: `Validation par ${o.display_name}`, sub: `En attente ${since(it.created_at)}${auto}` }
+        : { s: 'now', t: 'Votre validation', sub: `C’est à vous, ${since(it.created_at)}${auto}` });
     }
     const counted = settle ? 'Pris en compte' : 'Prise en compte';
     steps.push(it.status === 'accepted' ? { s: 'done', t: counted }
@@ -1254,7 +1369,7 @@ function sheetView() {
         btn('Corriger', () => { S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
         btn('Annuler', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
       : h('div', { class: 'row actions detail-actions' },
-        btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
+        it.tacit ? null : btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
         btn('Pas d’accord', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn danger'));
   return wrap(
     h('section', { class: 'detail-hero' },
