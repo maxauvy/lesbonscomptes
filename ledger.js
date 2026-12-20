@@ -138,6 +138,31 @@ export function describeNet(net, members) {
     : { settled: false, cents: -net, debtor: p1, creditor: p2 };
 }
 
+/**
+ * Écritures regroupées par statut, du point de vue de l'utilisateur `userId`.
+ *  - accepted  : validées par l'autre parent (comptent dans le solde)
+ *  - toReview  : écrites par l'autre, en attente de la validation de `userId`
+ *  - waiting   : écrites par `userId`, en attente de l'autre
+ *  - contested : contestées (ne comptent dans aucun solde)
+ * Chaque groupe : { count, cents (somme des montants), net (effet sur le
+ * solde, même convention que `confirmedNet`), oldest (created_at le plus ancien) }.
+ * @param items `buildState(...).items`
+ */
+export function statusGroups(items, userId) {
+  const empty = () => ({ count: 0, cents: 0, net: 0, oldest: null });
+  const g = { accepted: empty(), toReview: empty(), waiting: empty(), contested: empty() };
+  for (const it of items) {
+    const key = it.status === 'accepted' ? 'accepted' : it.status === 'contested' ? 'contested'
+      : it.author === userId ? 'waiting' : 'toReview';
+    const x = g[key];
+    x.count += 1;
+    x.cents += it.amount_cents;
+    x.net += it.authorSlot === 1 ? it.valueCents : -it.valueCents;
+    if (!x.oldest || it.created_at < x.oldest) x.oldest = it.created_at;
+  }
+  return g;
+}
+
 /** Ce que doit l'utilisateur courant : > 0 il doit, < 0 on lui doit. */
 export function netForUser(net, members, userId) {
   const me = members.find((m) => m.user_id === userId);
@@ -195,6 +220,7 @@ const HEADERS = [
   ['amount', (k) => k.startsWith('montant')],
   ['share', (k) => k.startsWith('part de l auteur') || k.startsWith('ma part') || k === 'part' || k === 'part %'],
   ['note', (k) => k === 'note' || k === 'notes' || k === 'commentaire'],
+  ['entry', (k) => k === 'ecriture' || k.startsWith('ecriture liee') || k === 'sur l ecriture'],
 ];
 
 function parseDay(v) {
@@ -215,16 +241,34 @@ const unprotect = (v) => String(v ?? '').replace(/^'(?=[=+\-@\t\r])/, '').trim()
 export const dupKey = (e) => [e.kind, e.spent_on, e.amount_cents, norm(e.description)].join('|');
 
 /**
- * Transforme un CSV en écritures prêtes à envoyer (sans id ni foyer).
+ * Transforme un CSV en écritures, questions / tâches et réponses prêtes à envoyer
+ * (sans id ni foyer).
+ *
+ * Colonne « Type » :
+ *  - Dépense / Remboursement : écriture (Date et Montant obligatoires).
+ *  - Question / Tâche : Description = titre, Note = détails ; pour une tâche,
+ *    Date = échéance (facultative). Colonne facultative « Écriture » : description
+ *    d'une écriture du foyer à laquelle rattacher la question.
+ *  - Réponse : Description = titre de la question visée, Note = message.
+ *    La question doit déjà exister (ou figurer plus haut dans le fichier).
+ * Chacun n'importe que ce qu'il a lui-même écrit (colonne « Payé/versé par »,
+ * « Auteur »…) ; tout le reste est écarté, comme l'exigerait la base.
+ *
  * @param text      contenu du fichier
- * @param myName    prénom de l'utilisateur courant (colonne « Payé/versé par »)
+ * @param myName    prénom de l'utilisateur courant
  * @param otherName prénom de l'autre parent
- * @param today     date du jour AAAA-MM-JJ (les dates futures sont refusées)
+ * @param today     date du jour AAAA-MM-JJ (dates de dépense futures refusées)
  * @param existing  écritures déjà présentes de l'utilisateur (doublons écartés)
- * @returns {{ entries, skipped: [{line, reason}], errors: [{line, reason}], warnings: [{line, reason}] }}
+ * @param myId      identifiant de l'utilisateur (doublons de réponses)
+ * @param items     écritures du foyer ({id, description}) pour la colonne « Écriture »
+ * @param threads   questions du foyer ({id, title, posts:[{author, kind, body}]}),
+ *                  ou null si la fonctionnalité n'est pas activée sur la base
+ * @returns {{ entries, threads, posts, skipped, errors, warnings }}
+ *   posts[].post a soit `threadId` (question existante), soit `threadIndex`
+ *   (indice dans `threads` d'une question créée par ce même import).
  */
-export function csvToEntries(text, { myName, otherName, today, existing = [] }) {
-  const out = { entries: [], skipped: [], errors: [], warnings: [] };
+export function csvToEntries(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [] }) {
+  const out = { entries: [], threads: [], posts: [], skipped: [], errors: [], warnings: [] };
   const rows = parseCsv(text);
   if (!rows.length) { out.errors.push({ line: 0, reason: 'Fichier vide.' }); return out; }
   const col = {};
@@ -233,10 +277,12 @@ export function csvToEntries(text, { myName, otherName, today, existing = [] }) 
     const hit = HEADERS.find(([name, test]) => col[name] == null && test(k));
     if (hit) col[hit[0]] = i;
   });
-  for (const req of ['date', 'amount']) {
-    if (col[req] == null) {
-      out.errors.push({ line: 1, reason: `Colonne « ${req === 'date' ? 'Date' : 'Montant'} » introuvable dans l’en-tête.` });
-      return out;
+  if (col.kind == null) {              // sans colonne Type : uniquement des écritures
+    for (const req of ['date', 'amount']) {
+      if (col[req] == null) {
+        out.errors.push({ line: 1, reason: `Colonne « ${req === 'date' ? 'Date' : 'Montant'} » introuvable dans l’en-tête.` });
+        return out;
+      }
     }
   }
   if (rows.length - 1 > IMPORT_MAX_ROWS) {
@@ -246,6 +292,16 @@ export function csvToEntries(text, { myName, otherName, today, existing = [] }) 
   const seen = new Set(existing.map(dupKey));
   const me = norm(myName), them = norm(otherName);
   const catOf = new Map(CATEGORIES.map((c) => [norm(c), c]));
+  const threadsOn = Array.isArray(threads);
+  const threadByTitle = new Map((threads || []).map((t) => [norm(t.title), t]));
+  const newThreadByTitle = new Map();       // titre normalisé -> indice dans out.threads
+  const itemByDesc = new Map();
+  for (const it of items) if (it.description && !itemByDesc.has(norm(it.description))) itemByDesc.set(norm(it.description), it);
+  const seenReplies = new Set();
+  const newEntryByDesc = new Map();         // description normalisée -> indice dans out.entries
+  for (const t of threads || []) {
+    for (const p of t.posts || []) if (p.kind === 'reply' && p.author === myId) seenReplies.add(`${t.id}|${norm(p.body)}`);
+  }
 
   rows.slice(1).forEach((r, idx) => {
     const line = idx + 2;
@@ -254,15 +310,66 @@ export function csvToEntries(text, { myName, otherName, today, existing = [] }) 
 
     const t = norm(get('kind'));
     const kind = (t === '' || t.startsWith('depense') || t === 'expense') ? 'expense'
-      : (t.startsWith('rembours') || t.startsWith('virement') || t === 'settlement') ? 'settlement' : null;
-    if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense ou Remboursement).`);
+      : (t.startsWith('rembours') || t.startsWith('virement') || t === 'settlement') ? 'settlement'
+        : (t === 'question') ? 'question'
+          : (t.startsWith('tache') || t === 'task') ? 'task'
+            : (t.startsWith('reponse') || t === 'reply' || t === 'message') ? 'reply' : null;
+    if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense, Remboursement, Question, Tâche ou Réponse).`);
+    const isTalk = kind === 'question' || kind === 'task' || kind === 'reply';
 
     const payer = norm(get('payer'));
     if (payer && payer !== 'moi' && payer !== me) {
-      if (payer === them) return out.skipped.push({ line, reason: `Payée par ${otherName} : c’est à ${otherName} de l’importer.` });
-      return fail(`Payeur inconnu « ${get('payer')} » (attendu : ${myName} ou ${otherName}).`);
+      if (payer === them) {
+        return out.skipped.push({ line, reason: `${isTalk ? 'Écrite' : 'Payée'} par ${otherName} : c’est à ${otherName} de l’importer.` });
+      }
+      return fail(`${isTalk ? 'Auteur' : 'Payeur'} inconnu « ${get('payer')} » (attendu : ${myName} ou ${otherName}).`);
     }
 
+    // -- questions, tâches, réponses
+    if (isTalk) {
+      if (!threadsOn) return out.skipped.push({ line, reason: 'Les questions ne sont pas encore activées sur la base de données.' });
+      const title = get('description');
+      const body = get('note');
+      if (body.length > 2000) return fail('Message trop long (2000 caractères maximum).');
+      if (kind === 'reply') {
+        if (!title) return fail('Réponse : indiquez dans « Description » le titre de la question.');
+        if (!body) return fail('Réponse : le message (colonne « Note ») est vide.');
+        const key = norm(title);
+        const existingT = threadByTitle.get(key);
+        const ref = existingT ? { threadId: existingT.id } : newThreadByTitle.has(key) ? { threadIndex: newThreadByTitle.get(key) } : null;
+        if (!ref) {
+          return out.skipped.push({ line, reason: `Question « ${title} » introuvable : importez d’abord le fichier de l’autre parent, puis réimportez celui-ci.` });
+        }
+        const dk = `${ref.threadId ?? `new${ref.threadIndex}`}|${norm(body)}`;
+        if (seenReplies.has(dk)) return out.skipped.push({ line, reason: 'Réponse déjà présente.' });
+        seenReplies.add(dk);
+        return out.posts.push({ line, post: { ...ref, body } });
+      }
+      if (!title) return fail(`${kind === 'task' ? 'Tâche' : 'Question'} : titre manquant (colonne « Description »).`);
+      if (title.length > 120) return fail('Titre trop long (120 caractères maximum).');
+      const key = norm(title);
+      if (threadByTitle.has(key) || newThreadByTitle.has(key)) return out.skipped.push({ line, reason: 'Question déjà présente.' });
+      let due_on = null;
+      if (kind === 'task' && get('date')) {
+        due_on = parseDay(get('date'));
+        if (!due_on) return fail(`Date invalide « ${get('date')} » (ex. 2026-11-30 ou 30/11/2026).`);
+      }
+      // Lien vers une écriture : existante, ou importée plus haut dans ce fichier
+      // (l'application résout alors `entryIndex` une fois l'écriture créée).
+      const link = {};
+      const ref = get('entry');
+      if (ref) {
+        const it = itemByDesc.get(norm(ref));
+        if (it) link.entryId = it.id;
+        else if (newEntryByDesc.has(norm(ref))) link.entryIndex = newEntryByDesc.get(norm(ref));
+        else out.warnings.push({ line, reason: `Écriture « ${ref} » introuvable : question importée sans lien.` });
+      }
+      newThreadByTitle.set(key, out.threads.length);
+      return out.threads.push({ line, thread: { kind, title, body: body || null, due_on, ...link } });
+    }
+
+    // -- écritures
+    if (col.date == null || col.amount == null) return fail('Colonnes « Date » et « Montant » nécessaires pour une écriture.');
     const spent_on = parseDay(get('date'));
     if (!spent_on) return fail(`Date invalide « ${get('date')} » (ex. 2026-11-30 ou 30/11/2026).`);
     if (today && spent_on > today) return fail(`Date dans le futur (${spent_on}).`);
@@ -292,6 +399,7 @@ export function csvToEntries(text, { myName, otherName, today, existing = [] }) 
     }
 
     if (seen.has(dupKey(e))) return out.skipped.push({ line, reason: 'Déjà présente dans le journal.' });
+    if (e.description && !newEntryByDesc.has(norm(e.description))) newEntryByDesc.set(norm(e.description), out.entries.length);
     out.entries.push({ line, entry: e });
   });
   return out;

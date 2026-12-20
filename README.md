@@ -64,27 +64,42 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 **Parent 1**
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
 2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Ajouter un autre appareil d'authentification » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
-3. Crée le foyer en indiquant l'**e-mail de l'autre parent** (vérifiez-le bien).
+3. Crée l'espace partagé en indiquant l'**e-mail de l'autre parent** (vérifiez-le bien).
 4. L'écran d'attente propose un **message tout prêt** (lien + étapes) à envoyer à l'autre parent par SMS, WhatsApp ou e-mail.
 
 **Parent 2**
 1. Ouvre la même adresse, se connecte avec **son** e-mail, configure son second facteur. Sur téléphone, un bouton ouvre directement l'application d'authentification : pas besoin de scanner un QR code.
-2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom, rejoint le foyer.
+2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom, rejoint l'espace.
 
-**Puis, une fois les deux dans le foyer** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
+**Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
 
 ## Mettre à jour une installation existante
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
 ## Importer un CSV
 
-**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note`. Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
+**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note` (et `Écriture` pour les questions, voir plus bas). Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
 
 - Chacun n'importe que **ce que lui-même a payé ou versé** : si une colonne « Payé/versé par » est présente, les lignes de l'autre parent sont ignorées (c'est à lui de les importer). Tout arrive **en attente** de validation par l'autre.
 - Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une ligne identique à une écriture déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien.
 - Rien ne s'efface : une écriture importée par erreur s'annule une par une.
 
-**Données de démonstration** : `demo/demo-parent-1.csv` (à importer par le parent qui a créé le foyer) et `demo/demo-parent-2.csv` (par l'autre), environ 4 mois de frais fictifs. Le journal étant définitif, **ne les importez pas dans votre vrai foyer** : utilisez un projet Supabase séparé pour une démo.
+**Questions, tâches et réponses** : même fichier, avec la colonne `Type` :
+
+| Type | Description | Note | Date | Écriture (colonne facultative) |
+|---|---|---|---|---|
+| `Question` | titre de la question | détails | ignorée | description d'une écriture à laquelle rattacher la question |
+| `Tâche` | ce qu'il faut faire | détails | échéance (facultative) | idem |
+| `Réponse` | titre de la question visée | le message | ignorée | — |
+
+Comme pour les dépenses, chacun n'importe que ce qu'il a écrit lui-même. Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les questions et réponses déjà présentes sont ignorées. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
+
+**Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs, plus des questions, des tâches et leurs réponses. À importer **dans cet ordre** :
+1. le parent qui a créé l'espace importe `demo-parent-1.csv` (ses réponses sont ignorées : les questions de l'autre n'existent pas encore) ;
+2. l'autre parent importe `demo-parent-2.csv` ;
+3. le premier parent **réimporte** `demo-parent-1.csv` : seules ses réponses sont ajoutées, le reste est reconnu comme déjà présent.
+
+Le journal étant définitif, **ne les importez pas dans votre vrai espace** : utilisez un projet Supabase séparé pour une démo.
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
@@ -97,11 +112,11 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
 | Modifier, supprimer ou réécrire le passé | **Impossible** par l'API ; les triggers bloquent même un `UPDATE`/`DELETE` lancé depuis le tableau de bord |
 | Falsifier la date de saisie | **Ignoré** : horodatage serveur |
-| Rejoindre le foyer avec une autre adresse, ou une 3ᵉ personne | **Refusé** : invitation liée à l'e-mail vérifié, foyer fermé à 2, usage unique, expire en 7 jours |
+| Rejoindre l'espace avec une autre adresse, ou une 3ᵉ personne | **Refusé** : invitation liée à l'e-mail vérifié, espace fermé à 2, usage unique, expire en 7 jours |
 | Marquer comme répondue / faite (ou retirer, rouvrir) une question posée par l'autre | **Refusé** : seul le parent qui a posé la question change son statut |
 | Répondre « au nom de » l'autre, ou réécrire / supprimer un message déjà envoyé | **Refusé** : auteur = identité authentifiée ; discussions en ajout seul, comme le journal |
-| Rattacher une question à une écriture d'un autre foyer | **Refusé** |
-| Lire les données d'un autre foyer / sans compte | **Refusé** (RLS ; rôle anonyme sans aucun droit) |
+| Rattacher une question à une écriture d'un autre espace | **Refusé** |
+| Lire les données d'un autre espace / sans compte | **Refusé** (RLS ; rôle anonyme sans aucun droit) |
 | Se connecter avec seulement l'accès à la boîte mail de l'autre | **Refusé** : sans le second facteur (téléphone de l'autre), aucune donnée n'est lisible |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
@@ -112,19 +127,30 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Exportez le **CSV** chaque mois et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
-6. **Données personnelles** : le foyer contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1).
+6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1).
 
 ## Idées pour la suite
-Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie avec accord des deux, notifications (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, dissolution du foyer.
+Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie avec accord des deux, notifications (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
 
 ## Développement
 
 ```bash
 npm install
-npm test            # 36 tests : règles de sécurité SQL (PGlite) + logique de solde
+npm test            # 56 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
+
+**Essayer l'application sur l'ordinateur, sans la vraie base** : `tests/e2e/serve.py` sert l'application en remplaçant Supabase par le faux client des tests (`tests/e2e/fake-supabase.js`, données gardées dans le navigateur). Connexion avec n'importe quelle adresse, code e-mail `123456`, second facteur `654321`.
+```bash
+npm run serve:demo  # espace de démo déjà rempli (demo/fake-db.json) : se connecter avec camille@exemple.fr ou thomas@exemple.fr
+npm run serve       # espace vide : on crée tout soi-même
+```
+Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mode appareil pour voir le format téléphone). Pour tout effacer et repartir de zéro : http://localhost:8765/reset. `python3 tests/e2e/serve.py --real` sert les fichiers tels quels, donc avec la **vraie** base.
+
+**Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Thomas, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
+
+**Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et le parcours complet dans Chromium (job « Parcours complet dans un navigateur »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les deux vérifications.
 
 `vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`.
 

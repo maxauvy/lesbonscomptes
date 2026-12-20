@@ -1,0 +1,66 @@
+# Tests automatiques à chaque pull request vers main, et après chaque fusion.
+# Aucun secret n'est utilisé : les tests tournent sur une base Postgres
+# embarquée (pglite) et un faux Supabase. Les actions sont figées sur un
+# commit précis (et non une étiquette modifiable) par précaution.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (logique + sécurité de la base)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Syntaxe des scripts du navigateur
+        run: for f in app.js ledger.js sw.js config.js theme.js; do node --check "$f"; done
+      - name: npm test (calculs, import CSV, 34 scénarios d'attaque sur Postgres)
+        run: npm test
+
+  e2e:
+    name: Parcours complet dans un navigateur
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Installer Playwright et Chromium
+        run: |
+          python -m pip install playwright==1.66.1
+          python -m playwright install --with-deps chromium
+      - name: Lancer le parcours (faux Supabase)
+        run: |
+          python3 -m http.server 8765 >/dev/null 2>&1 &
+          for i in $(seq 1 20); do curl -sf http://localhost:8765/ >/dev/null && break; sleep 0.5; done
+          python3 tests/e2e/run.py
+      - name: Captures d'écran (en cas d'échec)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: captures-e2e
+          path: tests/e2e/shots/
+          retention-days: 7

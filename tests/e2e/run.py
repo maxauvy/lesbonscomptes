@@ -38,8 +38,8 @@ with sync_playwright() as p:
     page.wait_for_selector('text=Sécuriser votre compte'); page.wait_for_selector('.qr img'); shot('02-mfa-enroll')
     assert page.locator('a[href^="otpauth://"]').count() == 0  # ordinateur : QR code, pas de lien
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
-    page.wait_for_selector('text=Créer votre foyer'); shot('03-create')
-    page.fill('input[name=me]', 'Alice'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer le foyer")')
+    page.wait_for_selector('text=Créer votre espace partagé'); shot('03-create')
+    page.fill('input[name=me]', 'Alice'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
     page.wait_for_selector('text=En attente de l’autre parent'); assert 'b@ex.fr' in txt(); shot('04-waiting')
     assert 'Ouvre ce lien sur ton téléphone' in page.inner_text('.invite-msg') and BASE in page.inner_text('.invite-msg')
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
@@ -47,64 +47,81 @@ with sync_playwright() as p:
     # --- Un inconnu : ne voit aucune invitation
     login('eve@ex.fr'); page.wait_for_selector('text=Sécuriser votre compte')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
-    page.wait_for_selector('text=Créer votre foyer'); assert 'vous invite' not in txt()
+    page.wait_for_selector('text=Créer votre espace partagé'); assert 'vous invite' not in txt()
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- Parent B : rejoint
     login('b@ex.fr'); page.wait_for_selector('text=Sécuriser votre compte')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
-    page.wait_for_selector('text=Rejoindre le foyer'); assert 'a@ex.fr' in txt(); shot('05-join')
-    page.fill('input[name=me]', 'Bob'); page.click('button:has-text("Rejoindre le foyer")')
+    page.wait_for_selector('text=Rejoindre l’espace'); assert 'a@ex.fr' in txt(); shot('05-join')
+    page.fill('input[name=me]', 'Bob'); page.click('button:has-text("Rejoindre l’espace")')
     page.wait_for_selector('nav.tabbar'); shot('06-main-empty')
-    assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
+    assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', '', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
 
     # --- B ajoute une dépense
-    page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
-    assert page.locator('nav button.on').inner_text() == 'Dépenses'
+    page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
+    assert page.locator('nav.tabbar').count() == 0  # l'ajout s'affiche en plein écran
     page.click('button:has-text("Retour")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
-    page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
+    page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
     page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie')
-    assert not page.is_visible('select[name=cat]')  # options repliées par défaut
-    page.click('summary:has-text("Plus d’options")'); page.select_option('select[name=cat]', 'Santé')
-    assert 'Alice devra 17,25' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
+    assert not page.is_visible('.cats-pick')  # options repliées par défaut
+    page.click('summary:has-text("Plus d’options")'); page.click('.cats-pick label:has-text("Santé")')
+    assert 'Alice vous devra 17,25 €' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.seg button:has-text("Les miennes")'); page.wait_for_selector('.item')
-    assert 'En attente' in txt(); shot('08-depenses-bob')
+    t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
+    assert 'Chez Alice' in t and 'À traiter (1)' in t and 'Vous 34,50 €' in t, t
+    assert page.locator('.month-head').count() == 1 and page.locator('button:has-text("Ajouter une dépense")').count() == 0
+    shot('08-depenses-bob')
     # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
-    assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s; shot('09-detail-own')
+    assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s
+    assert 'Payé par vous' in s and 'Saisie par vous' in s and 'Validation par Alice' in s and 'Part de Alice' in s, s; page.wait_for_timeout(400); shot('09-detail-own')
     page.click('button:has-text("Fermer")')
     page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); shot('10-settings')
     digest_b = page.inner_text('.digest')
+    # Apparence : le choix est appliqué tout de suite, conservé au rechargement, et « Automatique » l'efface
+    bg = lambda: page.evaluate("getComputedStyle(document.body).backgroundColor")
+    page.click('.seg button:has-text("Sombre")'); assert page.evaluate("document.documentElement.dataset.theme") == 'dark'
+    dark_bg = bg(); shot('10b-settings-dark')
+    page.click('.seg button:has-text("Clair")'); assert bg() != dark_bg
+    page.click('.seg button:has-text("Sombre")'); page.reload(); page.wait_for_selector('nav.tabbar')
+    assert page.evaluate("document.documentElement.dataset.theme") == 'dark' and bg() == dark_bg
+    page.click('nav button:has-text("Réglages")'); page.click('.seg button:has-text("Automatique")')
+    assert page.evaluate("'theme' in document.documentElement.dataset") is False
+    assert page.evaluate("localStorage.getItem('theme')") is None
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- A : connexion + second facteur, puis validation
     login('a@ex.fr'); page.wait_for_selector('text=Second facteur'); shot('11-mfa-challenge')
     page.fill('input[name=code]', '000000'); page.click('button:has-text("Valider")'); page.wait_for_selector('.banner.bad')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
-    page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À valider par vous (1)' in txt(); assert 'Pharmacie' in txt()
+    page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À vous de valider' in txt() and page.locator('.todo .count').inner_text() == '1'; assert 'Pharmacie' in txt()
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
-    assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s; shot('13-detail-other')
+    assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s
+    assert 'Bob a payé' in s and 'Saisie par Bob' in s and 'Votre validation' in s and 'Votre part' in s, s; page.wait_for_timeout(400); shot('13-detail-other')
     page.click('.sheet button:has-text("Fermer")')
     assert page.locator('button:has-text("Tout valider")').count() == 0  # une seule : pas de « Tout valider »
-    page.click('.item.todo .quick button:has-text("OK")')  # validation en un geste
-    page.wait_for_selector('.banner.ok'); page.wait_for_selector('.balance'); assert 'À valider par vous' not in txt()
+    page.click('.todo-card .todo-actions button:has-text("Valider")')  # validation en un geste, sans fenêtre
+    page.wait_for_selector('.banner.ok'); page.wait_for_selector('.balance'); assert 'À vous de valider' not in txt()
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'Vous devez 17,25 € à Bob' in t, t; shot('14-balance-confirmed')
+    assert 'Vous devez à Bob' in t and '17,25 €' in t, t; shot('14-balance-confirmed')
 
     # --- A ajoute, corrige, regarde le journal
-    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine')
-    page.click('summary:has-text("Plus d’options")'); page.select_option('select[name=cat]', 'École')
-    page.click('.chip-btn:has-text("30 %")'); page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine')
+    page.click('summary:has-text("Plus d’options")'); page.click('.cats-pick label:has-text("École")')
+    page.click('.share-pick label:has-text("30 %")')
+    assert 'Bob vous devra 70,00 €' in page.inner_text('.add-result').replace('\u202f', ' ').replace('\xa0', ' '); shot('07b-add-share')
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'Avec les écritures en attente' in t, t
+    assert 'Avec l’écriture en attente : Bob vous doit 52,75 €' in t and 'Chez Bob' in t, t
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.wait_for_selector('.item'); shot('15-journal')
     page.locator('.item-btn', has_text='Cantine').click(); page.click('.sheet button:has-text("Corriger")')
     page.wait_for_selector('text=Vous corrigez une écriture'); assert page.input_value('input[name=desc]') == 'Cantine'
     page.fill('input[name=amount]', '120'); page.fill('input[name=note]', 'Montant corrigé'); shot('16-amend')
     page.click('button:has-text("Enregistrer la correction")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")')
-    page.locator('.item-btn', has_text='Cantine').click(); page.wait_for_selector('text=Historique des versions'); shot('17-history')
+    page.locator('.item-btn', has_text='Cantine').click(); page.wait_for_selector('text=Historique des versions'); page.wait_for_timeout(400); shot('17-history')
     s = page.inner_text('.sheet'); assert '120,00' in s.replace('\xa0', ' ').replace('\u202f', ' ') and 'Montant corrigé' in s
     # Annulation
     page.click('.sheet button:has-text("Annuler l’écriture")'); page.fill('.sheet input[name=note]', 'Doublon'); page.click('.sheet form button:has-text("Annuler l’écriture")')
@@ -119,10 +136,10 @@ with sync_playwright() as p:
     print('digest A/B:', digest_a, page.inner_text('.digest'))
     shot('19-settings-bob')
     # --- Contenu hostile saisi par l'autre parent : doit rester du texte inerte
-    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
     page.fill('input[name=amount]', '1'); page.fill('input[name=desc]', '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
-    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.fill('input[name=amount]', '2'); page.fill('input[name=desc]', '=HYPERLINK("http://evil","x")')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '2'); page.fill('input[name=desc]', '=HYPERLINK("http://evil","x")')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.wait_for_timeout(300)
     assert page.evaluate('window.__xss') is None
@@ -142,9 +159,9 @@ with sync_playwright() as p:
     page.click('nav button:has-text("Questions")'); page.wait_for_selector('text=Aucune question en cours'); shot('21-questions-empty')
     page.click('button:has-text("Poser une question")'); page.wait_for_selector('.sheet input[name=t_title]')
     page.fill('input[name=t_title]', 'As-tu pris rdv chez le médecin ?'); page.fill('textarea[name=t_body]', 'Pour le vaccin de Léa'); shot('22-new-question')
-    page.click('.sheet button:has-text("Envoyer")'); page.wait_for_selector('.sheet .thread-body')
-    s = page.inner_text('.sheet'); assert 'En attente de la réponse de Alice' in s and 'Marquer comme répondue' in s, s
-    page.click('.sheet button:has-text("Fermer")'); assert 'En attente de Alice' in txt()
+    page.click('.sheet button:has-text("Envoyer")'); page.wait_for_selector('.sheet .bubble.opening')
+    s = page.inner_text('.sheet'); assert 'En attente de Alice' in s and 'Marquer comme répondue' in s, s
+    page.click('.sheet button.back'); assert 'Vous : Pour le vaccin de Léa' in txt(), txt()
 
     # --- Alice : badge, répond, ne peut pas clore ; pose une question sur une dépense de Bob
     relogin('a@ex.fr')
@@ -157,9 +174,9 @@ with sync_playwright() as p:
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); page.wait_for_timeout(400)
     assert page.input_value('textarea[name=reply]') == 'Oui, mardi 17h'
     assert page.evaluate("document.activeElement && document.activeElement.name") == 'reply'
-    page.click('.sheet form button:has-text("Envoyer")'); page.wait_for_selector('.msg.mine .bubble:has-text("mardi 17h")'); shot('23-thread-reply')
+    page.click('.sheet button.send'); page.wait_for_selector('.msg.mine .bubble:has-text("mardi 17h")'); shot('23-thread-reply')
     assert page.input_value('textarea[name=reply]') == ''
-    page.click('.sheet button:has-text("Fermer")'); assert 'En attente de Bob' in txt()
+    page.click('.sheet button.back'); assert 'Vous : Oui, mardi 17h' in txt(), txt()
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.locator('.item-btn', has_text='Pharmacie').click()
     page.click('.sheet button:has-text("Poser une question sur cette écriture")'); page.wait_for_selector('.sheet .callout:has-text("Pharmacie")')
     page.fill('input[name=t_title]', 'Remboursée par la mutuelle ?'); page.click('.sheet button:has-text("Envoyer")')
@@ -174,24 +191,24 @@ with sync_playwright() as p:
     page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet .chip:has-text("Réponse à valider")')
     page.click('.sheet button:has-text("Marquer comme répondue")'); page.wait_for_selector('.banner.ok')
     page.wait_for_selector('.sheet .event.resolved'); assert 'Rouvrir la question' in page.inner_text('.sheet'); shot('26-resolved')
-    page.click('.sheet button:has-text("Fermer")')
-    page.click('.item-btn:has-text("mutuelle")'); page.fill('textarea[name=reply]', 'Oui, 60 % remboursés'); page.click('.sheet form button:has-text("Envoyer")')
+    page.click('.sheet button.back')
+    page.click('.item-btn:has-text("mutuelle")'); page.fill('textarea[name=reply]', 'Oui, 60 % remboursés'); page.click('.sheet button.send')
     page.wait_for_selector('.msg.mine'); s = page.inner_text('.sheet'); assert 'Marquer comme' not in s
-    page.click('.sheet button:has-text("Fermer")'); page.click('.seg button:has-text("Closes")'); assert 'Répondue' in txt()
+    page.click('.sheet button.back'); page.click('.seg button:has-text("Closes")'); assert 'Répondue' in txt()
     page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
     print('Questions OK')
 
     # --- Alice : « Tout valider » les deux dépenses de Bob
-    relogin('a@ex.fr'); assert 'À valider par vous (2)' in txt(), txt()
+    relogin('a@ex.fr'); assert page.locator('.todo .count').inner_text() == '2', txt()
     page.click('button:has-text("Tout valider (2)")'); page.wait_for_selector('.sheet .recap'); shot('28-review-all')
     assert page.locator('.sheet .recap li').count() == 2
     page.click('.sheet button:has-text("Valider les 2")'); page.wait_for_selector('.banner.ok')
-    assert 'À valider par vous' not in txt(), txt()
+    assert 'À vous de valider' not in txt(), txt()
     print('Validation rapide OK')
 
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
-    page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('.banner.warn'); shot('20-offline')
+    page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')
     # --- Téléphone : lien vers l'application d'authentification, même facteur après rechargement
     m = b.new_context(**p.devices['iPhone 13'], locale='fr-FR')
     m.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
@@ -205,7 +222,7 @@ with sync_playwright() as p:
     factors = lambda: mp.evaluate("Object.values(JSON.parse(localStorage.fake_db).factors).flat().map(f => f.id)")
     before = factors(); mp.reload(); mp.wait_for_selector('a[href^="otpauth://"]'); mp.wait_for_timeout(300)
     assert factors() == before and len(before) == 1, (before, factors())
-    mp.fill('input[name=code]', '654321'); mp.click('button:has-text("Activer")'); mp.wait_for_selector('text=Créer votre foyer')
+    mp.fill('input[name=code]', '654321'); mp.click('button:has-text("Activer")'); mp.wait_for_selector('text=Créer votre espace partagé')
     assert mp.evaluate("sessionStorage.getItem('lbc.pendingFactor')") is None
     print('MFA mobile OK')
     b.close()
