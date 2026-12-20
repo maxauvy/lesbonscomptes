@@ -284,6 +284,47 @@ with sync_playwright() as p:
     assert 'À vous de valider' not in txt(), txt()
     print('Validation rapide OK')
 
+    # --- Revenus et mouvements de chaque mois (Alice)
+    import datetime as _dt
+    page.click('nav .tab-add'); page.click('.seg button:has-text("Revenu")')
+    assert 'Reçu par vous' in txt(), txt()
+    page.fill('input[name=amount]', '140'); page.fill('input[name=desc]', 'Allocations familiales')
+    page.click('summary:has-text("Plus d’options")'); page.click('label.check-row')
+    assert 'Vous devrez 70,00 € à Bob' in norm(page.inner_text('.add-result')), page.inner_text('.add-result'); shot('36-add-revenu')
+    page.click('button:has-text("Enregistrer et envoyer")'); page.wait_for_selector('.banner.ok')
+    assert 'reproposé le' in txt(), txt()
+    assert page.locator('.rec-due').count() == 0                                  # prochain : le mois prochain
+    page.click('nav button:has-text("Réglages")'); rp = page.inner_text('.rec-panel')
+    assert 'Allocations familiales' in rp and 'de chaque mois' in rp and '140,00 €' in norm(rp), rp
+    page.click('.rec-panel .item-btn:has-text("Allocations")'); page.fill('.sheet input[name=amount]', '150')
+    page.click('.sheet button:has-text("Enregistrer")'); page.wait_for_selector('.banner.ok')
+    assert '150,00 €' in norm(page.inner_text('.rec-panel'))
+    # Trois modèles dont l'échéance est arrivée (ce mois-ci, le 1er) : un clic, corriger, ou sauter.
+    first = _dt.date.today().replace(day=1).isoformat()
+    page.evaluate('''(first) => {
+      const db = JSON.parse(localStorage.getItem('fake_db')); const a = db.members.find((m) => m.display_name === 'Alice');
+      const mk = (id, description, amount_cents) => ({ id, household_id: a.household_id, author: a.user_id, kind: 'expense', amount_cents, description,
+        category: 'Scolarité', author_share_pct: 50, day_of_month: 1, next_on: first, ends_on: null, active: true, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
+      db.recurrences = [...(db.recurrences || []), mk('r-cantine', 'Cantine', 7280), mk('r-assur', 'Assurance scolaire', 1200), mk('r-garde', 'Garderie', 4000)];
+      localStorage.setItem('fake_db', JSON.stringify(db)); }''', first)
+    page.click('nav button:has-text("Accueil")'); page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_selector('.rec-due'); assert page.inner_text('.rec-due .count') == '3'; shot('37-rec-due')
+    page.click('.rec-due .todo-card:has-text("Garderie") button:has-text("Enregistrer")'); page.wait_for_selector('.banner.ok')
+    assert '« Garderie » enregistré' in txt() and page.inner_text('.rec-due .count') == '2', txt()
+    page.click('.rec-due .todo-card:has-text("Assurance") button:has-text("Pas ce mois-ci")'); page.wait_for_selector('.banner.ok')
+    assert page.inner_text('.rec-due .count') == '1'
+    page.click('.rec-due .item-btn:has-text("Cantine")'); page.wait_for_selector('h1:has-text("Enregistrer ce mois-ci")')
+    assert page.input_value('input[name=amount]') == '72,8' and page.input_value('input[name=date]') == first
+    page.fill('input[name=amount]', '80'); page.click('button:has-text("Enregistrer et envoyer")'); page.wait_for_selector('.banner.ok')
+    page.click('nav button:has-text("Accueil")'); assert page.locator('.rec-due').count() == 0
+    db = page.evaluate("JSON.parse(localStorage.getItem('fake_db'))")
+    nxt = {r['id']: r['next_on'] for r in db['recurrences']}
+    nm = (_dt.date.today().replace(day=28) + _dt.timedelta(days=5)).replace(day=1).isoformat()
+    assert nxt['r-cantine'] == nxt['r-assur'] == nxt['r-garde'] == nm, nxt
+    got = sorted((e['description'], e['amount_cents'], e.get('recurrence_id')) for e in db['entries'] if e.get('recurrence_id'))
+    assert [g[:2] for g in got] == [('Allocations familiales', 14000), ('Cantine', 8000), ('Garderie', 4000)], got
+    print('Revenus et mouvements de chaque mois OK')
+
     # --- Clôture : Alice note une dépense du mois dernier ; tant que Bob n'a pas répondu, impossible d'arrêter les comptes
     import datetime
     t0 = datetime.date.today(); last_end = t0.replace(day=1) - datetime.timedelta(days=1); mid_last = last_end.replace(day=15)
@@ -294,7 +335,9 @@ with sync_playwright() as p:
     assert 'Aucun arrêt des comptes' in norm(t) and 'attend encore une réponse' in norm(t), t
     assert page.locator('.closure-form button').is_disabled()
     # Bob valide, puis propose d'arrêter les comptes à la fin du mois dernier
-    relogin('b@ex.fr'); page.click('.todo-card:has-text("Cours de piano") .todo-actions button:has-text("Valider")'); page.wait_for_selector('.banner.ok')
+    relogin('b@ex.fr'); page.click('nav button:has-text("Dépenses")'); page.click('.seg button:has-text("À traiter")')
+    page.click('.item-btn:has-text("Cours de piano")'); page.click('.sheet .detail-actions button:has-text("Valider")')
+    page.click('.sheet form button.primary'); page.wait_for_selector('.banner.ok')
     page.click('nav button:has-text("Réglages")'); assert page.input_value('#closure-through') == last_end.isoformat()
     t = norm(page.inner_text('.closure-panel')); assert 'À cette date, vous devez' in t, t
     page.locator('.closure-panel').screenshot(path=f'{OUT}/35-closure-propose.png')

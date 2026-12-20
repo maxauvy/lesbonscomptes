@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 008 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 009 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -486,6 +486,7 @@ test('migrations 003 à 008 : une base existante migrée est identique à schema
   const mig6 = readFileSync(new URL('../supabase/migrations/006_cloture.sql', import.meta.url), 'utf8');
   const mig7 = readFileSync(new URL('../supabase/migrations/007_rappels_aux_couleurs.sql', import.meta.url), 'utf8');
   const mig8 = readFileSync(new URL('../supabase/migrations/008_categories_questions.sql', import.meta.url), 'utf8');
+  const mig9 = readFileSync(new URL('../supabase/migrations/009_revenus_recurrents.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -501,6 +502,7 @@ test('migrations 003 à 008 : une base existante migrée est identique à schema
   await old.exec(mig6);
   await old.exec(mig7);
   await old.exec(mig8);
+  await old.exec(mig9);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -815,4 +817,69 @@ test('clôture : ce qui a été validé d’office compte, et reste validé (plu
   await q(`update public.households set auto_accept_days = null, auto_accept_since = null where id = $1`, [h]);
   assert.equal((await q(`select count(*)::int as n from private.pending_for($1, now())`, [T2])).rows[0].n, 0);
   assert.equal((await q(`select pending from private.closure_totals($1, current_date - 1)`, [h])).rows[0].pending, 0);
+});
+
+// ---------------------------------------------------------------- revenus et mouvements récurrents
+const V1 = '00000000-0000-4000-8000-000000000c71';
+const V2 = '00000000-0000-4000-8000-000000000c72';
+let HV;
+const addIncome = (h, over = {}) => q(
+  `insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, recurrence_id)
+   values ($1,'income',$2,current_date,$3,$4,$5,$6) returning id`,
+  [h, over.amount ?? 10000, over.desc ?? 'Allocation de rentrée', over.cat === undefined ? 'Scolarité' : over.cat, over.share ?? 50, over.rec ?? null]);
+const addRec = (h, over = {}) => q(
+  `insert into public.recurrences (household_id, kind, amount_cents, description, category, author_share_pct, day_of_month, next_on${over.author ? ', author' : ''})
+   values ($1,$2,$3,$4,'Garde',50,$5,current_date${over.author ? ', $6' : ''}) returning id`,
+  [h, over.kind ?? 'expense', over.amount ?? 7280, over.desc ?? 'Cantine', over.day ?? 5, ...(over.author ? [over.author] : [])]);
+
+test('revenus : reçus par l’un, partagés dans l’autre sens ; clôture et rappels en tiennent compte', async () => {
+  Object.assign(EMAIL, { [V1]: 'v1@ex.fr', [V2]: 'v2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'v1@ex.fr',now()), ($2,'v2@ex.fr',now())`, [V1, V2]);
+  HV = (await as(V1, () => q(`select public.create_household('Revenus','Val','v2@ex.fr') as id`))).rows[0].id;
+  await as(V2, () => q(`select public.accept_invitation($1, 'Wen')`, [HV]));
+  await rejects(as(V1, () => addIncome(HV, { cat: null })), /entries_income_ok/);
+  await rejects(as(V1, () => addIncome(HV, { share: 101 })), /entries_income_ok/);
+  const inc = (await as(V1, () => addIncome(HV, { amount: 12000, share: 50 }))).rows[0].id;   // Val doit 60 € à Wen
+  await rejects(as(V1, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [inc])), /cannot_review_own_entry/);
+  // En attente : c'est à Wen de valider, sa part est de 60 €.
+  const p = (await q(`select kind::text, my_part from private.pending_for($1, now())`, [V2])).rows;
+  assert.deepEqual(p, [{ kind: 'income', my_part: 6000 }]);
+  await as(V2, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [inc]));
+  const exp = await as(V2, () => addExpense(HV, { amount: 4000, share: 50 }));                  // Val doit 20 € de plus
+  await as(V1, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [exp]));
+  // Solde (convention : positif = le parent 2 doit au parent 1) : -60 - 20.
+  assert.equal(Number((await q(`select net from private.closure_totals($1, current_date + 1)`, [HV])).rows[0].net), -8000);
+  // Une correction ne change pas de type.
+  await rejects(as(V1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, supersedes) values ($1,'settlement',100,current_date,$2)`, [HV, inc])),
+    /kind_change_forbidden/);
+});
+
+test('mouvements récurrents : modèle à soi, visible des deux, modifiable par son seul auteur, jamais effacé', async () => {
+  await rejects(as(V1, () => addRec(HV, { author: V2 })), /author_mismatch|row-level security/);
+  await rejects(as(V1, () => addRec(HV, { kind: 'settlement' })), /check/);
+  await rejects(as(V1, () => addRec(HV, { day: 31 })), /check/);
+  await rejects(as(C, () => addRec(HV)), /not_a_member|row-level security/);
+  await rejects(as(V1, () => addRec(HV), { aal: 'aal1' }), /row-level security|mfa/);
+  const r = (await as(V1, () => addRec(HV))).rows[0].id;
+  const caf = (await as(V2, () => addRec(HV, { kind: 'income', desc: 'Allocations familiales', amount: 14000 }))).rows[0].id;
+  // Les deux le voient ; un autre espace non.
+  assert.equal((await as(V2, () => q(`select * from public.recurrences where household_id = $1`, [HV]))).rows.length, 2);
+  assert.equal((await as(C, () => q(`select * from public.recurrences where household_id = $1`, [HV]))).rows.length, 0);
+  // Seul l'auteur modifie (l'autre ne touche à rien : 0 ligne) ; type, espace et auteur sont figés.
+  await as(V2, () => q(`update public.recurrences set amount_cents = 1 where id = $1`, [r]));
+  await as(V1, () => q(`update public.recurrences set amount_cents = 7500, next_on = current_date + 30 where id = $1`, [r]));
+  assert.equal((await q(`select amount_cents from public.recurrences where id = $1`, [r])).rows[0].amount_cents, 7500);
+  await rejects(as(V1, () => q(`update public.recurrences set kind = 'income' where id = $1`, [r])), /recurrence_fixed_fields/);
+  await rejects(as(V1, () => q(`update public.recurrences set household_id = $2 where id = $1`, [r, H])), /recurrence_fixed_fields|row-level security/);
+  await rejects(as(V1, () => q(`delete from public.recurrences where id = $1`, [r])), /permission denied/);
+  await rejects(q(`delete from public.recurrences where id = $1`, [r]), /append_only/);
+  await as(V1, () => q(`update public.recurrences set active = false where id = $1`, [r]));
+  // Une écriture ne désigne que SON modèle, du même type ; jamais pour un remboursement.
+  await as(V2, () => addIncome(HV, { rec: caf, desc: 'Allocations familiales' }));
+  await rejects(as(V1, () => addIncome(HV, { rec: caf })), /bad_recurrence/);                      // modèle de l'autre
+  await rejects(as(V1, () => addIncome(HV, { rec: r })), /bad_recurrence/);                        // type différent
+  await rejects(as(V1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, recurrence_id) values ($1,'settlement',100,current_date,$2)`, [HV, r])),
+    /bad_recurrence|entries_recurrence_ok/);
+  await as(V1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, recurrence_id)
+    values ($1,'expense',7500,current_date,'Cantine','Garde',50,$2)`, [HV, r]));
 });

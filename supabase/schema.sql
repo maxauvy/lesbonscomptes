@@ -71,13 +71,16 @@ create table public.invitations (
   partner_name  text check (partner_name is null or char_length(btrim(partner_name)) between 1 and 40)
 );
 
-create type public.entry_kind as enum ('expense', 'settlement', 'void');
+create type public.entry_kind as enum ('expense', 'settlement', 'void', 'income');
 
 -- Journal en ajout seul.
 --  expense    : l'auteur a PAYÉ amount_cents. author_share_pct = part que
 --               l'auteur supporte lui-même (le reste est dû par l'autre).
 --  settlement : l'auteur a VERSÉ amount_cents à l'autre (remboursement).
 --  void       : annule la version désignée par `supersedes`.
+--  income     : l'auteur a REÇU amount_cents pour les enfants (allocation
+--               CAF…). author_share_pct = part qu'il garde ; il doit le
+--               reste à l'autre (une dépense, dans l'autre sens).
 create table public.entries (
   id               uuid primary key default gen_random_uuid(),
   household_id     uuid not null references public.households (id),
@@ -105,6 +108,12 @@ create table public.entries (
     and author_share_pct is null
     and category is null
     and char_length(coalesce(description, '')) <= 200)),
+  constraint entries_income_ok check (kind <> 'income' or (
+        amount_cents between 1 and 100000000
+    and spent_on is not null
+    and char_length(btrim(coalesce(description, ''))) between 1 and 200
+    and char_length(btrim(coalesce(category, ''))) between 1 and 40
+    and author_share_pct between 0 and 100)),
   constraint entries_void_ok check (kind <> 'void' or (
         supersedes is not null
     and amount_cents is null and spent_on is null and description is null
@@ -326,6 +335,14 @@ begin
           or char_length(new.receipt_path) > 200
           or new.receipt_path like '%..%') then
     raise exception 'bad_receipt_path' using errcode = '22023';
+  end if;
+
+  -- 3 bis) Mouvement récurrent : un modèle de CE foyer, à soi, du même type.
+  if new.recurrence_id is not null and not exists (
+       select 1 from public.recurrences r
+        where r.id = new.recurrence_id and r.household_id = new.household_id
+          and r.author = v_uid and r.kind = new.kind::text) then
+    raise exception 'bad_recurrence' using errcode = '22023';
   end if;
 
   if new.kind <> 'void' and new.spent_on > current_date + 31 then
@@ -834,7 +851,7 @@ returns table (kind public.entry_kind, amount_cents integer, spent_on date, desc
 language sql stable set search_path = ''
 as $$
   select e.kind, e.amount_cents, e.spent_on, e.description,
-         case when e.kind = 'expense'
+         case when e.kind in ('expense', 'income')
               then round(e.amount_cents * (100 - e.author_share_pct) / 100.0)::integer
               else e.amount_cents end,
          greatest(e.created_at, me.joined_at),
@@ -890,7 +907,7 @@ declare
   it record;
   v_last timestamptz;
   v_oldest timestamptz;
-  n_exp integer; n_set integer; n_thr integer; i integer;
+  n_exp integer; n_set integer; n_inc integer; n_thr integer; i integer;
   v_line text; v_lh text; v_lt text; v_th text; v_tt text;
   v_parts text[];
   -- Mise en page : couleurs de styles.css (papier, encre, parent 1, parent 2),
@@ -921,14 +938,20 @@ begin
                   where d.deadline <= p_now + interval '2 days'
                     and (v_last is null or v_last < d.deadline - interval '2 days')));
 
-    n_exp := 0; n_set := 0; n_thr := 0; i := 0;
+    n_exp := 0; n_set := 0; n_inc := 0; n_thr := 0; i := 0;
     v_lh := ''; v_lt := ''; v_th := ''; v_tt := '';
     for it in select * from private.pending_for(m.user_id, p_now) loop
       i := i + 1;
-      if it.kind = 'expense' then n_exp := n_exp + 1; else n_set := n_set + 1; end if;
+      if it.kind = 'expense' then n_exp := n_exp + 1;
+      elsif it.kind = 'income' then n_inc := n_inc + 1;
+      else n_set := n_set + 1; end if;
       continue when i > 10;
       v_line := case when it.kind = 'expense'
         then format('%s : %s payés par %s le %s (votre part : %s)', btrim(it.description),
+                    private.euros(it.amount_cents), o.display_name, to_char(it.spent_on, 'DD/MM/YYYY'),
+                    private.euros(it.my_part))
+        when it.kind = 'income'
+        then format('%s : %s reçus par %s le %s (votre part : %s)', btrim(it.description),
                     private.euros(it.amount_cents), o.display_name, to_char(it.spent_on, 'DD/MM/YYYY'),
                     private.euros(it.my_part))
         else format('Remboursement de %s que %s dit vous avoir versé le %s%s', private.euros(it.amount_cents),
@@ -958,9 +981,10 @@ begin
     end if;
 
     v_parts := array[]::text[];
-    if n_exp + n_set > 0 then
+    if n_exp + n_set + n_inc > 0 then
       v_parts := v_parts || (concat_ws(' et ',
         case when n_exp > 0 then n_exp || ' dépense' || case when n_exp > 1 then 's' else '' end end,
+        case when n_inc > 0 then n_inc || ' revenu' || case when n_inc > 1 then 's' else '' end end,
         case when n_set > 0 then n_set || ' remboursement' || case when n_set > 1 then 's' else '' end end)
         || ' à valider');
     end if;
@@ -972,7 +996,7 @@ begin
     user_id := m.user_id;
     email := m.email;
     name := m.display_name;
-    items := n_exp + n_set;
+    items := n_exp + n_set + n_inc;
     threads := n_thr;
     subject := 'Les Bons Comptes : ' || array_to_string(v_parts, ', ');
     html := '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
@@ -1155,6 +1179,7 @@ as $$
          coalesce(sum(case when status = 'accepted' then
            (case when slot = 1 then 1 else -1 end)
            * (case when kind = 'expense' then round(amount_cents * (100 - author_share_pct) / 100.0)
+                   when kind = 'income' then -round(amount_cents * (100 - author_share_pct) / 100.0)
                    else amount_cents end) end), 0)::bigint
     from st;
 $$;
@@ -1258,5 +1283,99 @@ alter table public.threads
   add constraint threads_category_check check (
     category is null or char_length(btrim(category)) between 1 and 40);
 -- <<< catégories des questions
+
+-- >>> récurrents (section autonome, livrée par supabase/migrations/009_revenus_recurrents.sql)
+-- ---------------------------------------------------------------------
+-- 14. Mouvements récurrents (dépenses et revenus de chaque mois)
+--  Un modèle (cantine, assurance, allocation CAF…) n'est qu'une aide à la
+--  saisie : chaque mois, l'application le PROPOSE à son auteur, qui
+--  l'enregistre (montant modifiable) ou le saute. Ce qui est enregistré est
+--  une écriture ordinaire, que l'autre parent valide. Le modèle ne compte
+--  dans aucun solde : seul son auteur le crée et le modifie (l'autre le
+--  voit) ; on l'arrête (active = false) sans jamais l'effacer.
+--  next_on : prochaine échéance à proposer.
+-- ---------------------------------------------------------------------
+
+create table public.recurrences (
+  id               uuid primary key default gen_random_uuid(),
+  household_id     uuid not null references public.households (id),
+  author           uuid not null default auth.uid() references auth.users (id),
+  kind             text not null check (kind in ('expense', 'income')),
+  amount_cents     integer not null check (amount_cents between 1 and 100000000),
+  description      text not null check (char_length(btrim(description)) between 1 and 200),
+  category         text not null check (char_length(btrim(category)) between 1 and 40),
+  author_share_pct smallint not null check (author_share_pct between 0 and 100),
+  day_of_month     smallint not null check (day_of_month between 1 and 28),
+  next_on          date not null,
+  ends_on          date,
+  active           boolean not null default true,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+create index recurrences_household on public.recurrences (household_id);
+
+-- Une écriture enregistrée depuis un modèle le désigne (gardes : section 4).
+alter table public.entries
+  add column recurrence_id uuid references public.recurrences (id),
+  add constraint entries_recurrence_ok check (recurrence_id is null or kind in ('expense', 'income'));
+
+create or replace function public.recurrences_guard()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
+  if tg_op = 'INSERT' then
+    if new.author is distinct from v_uid then
+      raise exception 'author_mismatch' using errcode = '42501';
+    end if;
+    if not exists (select 1 from public.members
+                    where household_id = new.household_id and user_id = v_uid) then
+      raise exception 'not_a_member' using errcode = '42501';
+    end if;
+    new.created_at := now();
+  else
+    -- Seul l'auteur modifie son modèle ; l'espace, l'auteur et le type ne changent pas.
+    if old.author <> v_uid then
+      raise exception 'only_author_can_edit' using errcode = '42501';
+    end if;
+    if new.household_id <> old.household_id or new.author <> old.author
+       or new.kind <> old.kind or new.created_at <> old.created_at then
+      raise exception 'recurrence_fixed_fields' using errcode = '22023';
+    end if;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+
+create trigger recurrences_guard_ins before insert or update on public.recurrences
+  for each row execute function public.recurrences_guard();
+create trigger recurrences_no_delete before delete on public.recurrences
+  for each row execute function public.forbid_mutation();
+create trigger recurrences_no_truncate before truncate on public.recurrences
+  for each statement execute function public.forbid_mutation();
+
+alter table public.recurrences enable row level security;
+create policy recurrences_select on public.recurrences for select to authenticated
+  using (public.is_member(household_id));
+create policy recurrences_insert on public.recurrences for insert to authenticated
+  with check (public.is_member(household_id) and author = (select auth.uid()));
+create policy recurrences_update on public.recurrences for update to authenticated
+  using (author = (select auth.uid())) with check (author = (select auth.uid()));
+create policy recurrences_aal2   on public.recurrences as restrictive for all to authenticated
+  using (public.aal2()) with check (public.aal2());
+
+revoke all on public.recurrences from public, anon, authenticated;
+revoke all on function public.recurrences_guard() from public, anon, authenticated;
+grant select, insert, update on public.recurrences to authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    alter publication supabase_realtime add table public.recurrences;
+  end if;
+end $$;
+-- <<< récurrents
 
 commit;

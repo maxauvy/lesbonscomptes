@@ -35,12 +35,17 @@ export function formatEuros(cents, { sign = false } = {}) {
   return cents > 0 ? `+${txt}` : cents < 0 ? `-${txt}` : txt;
 }
 
-/** Part due PAR L'AUTRE parent pour une écriture (en centimes). */
+/** Part due PAR L'AUTRE parent pour une écriture (en centimes). Négative
+ *  pour un revenu : c'est l'auteur, qui l'a reçu, qui doit sa part à l'autre. */
 export function otherOwesCents(e) {
   if (e.kind === 'settlement') return e.amount_cents;
   if (e.kind === 'expense') return Math.round((e.amount_cents * (100 - e.author_share_pct)) / 100);
+  if (e.kind === 'income') return -Math.round((e.amount_cents * (100 - e.author_share_pct)) / 100);
   return 0;
 }
+
+/** Dépense ou revenu : description, catégorie et partage (pas un remboursement). */
+export const isShared = (e) => e.kind === 'expense' || e.kind === 'income';
 
 function latestReview(reviews) {
   return reviews.reduce((best, r) => {
@@ -206,7 +211,7 @@ export function spendByCategory(items, { from = null, to = null } = {}) {
  * @param items    `buildState(...).items`
  * @param voided   `buildState(...).voided`
  * @returns {{ from, to, accepted, pending, contested, voided, paid, borne,
- *   settled, openingNet, closingNet }}  listes chronologiques ; montants en
+ *   settled, received, openingNet, closingNet }}  listes chronologiques ; montants en
  *   centimes par slot ; net : positif = le parent 2 doit au parent 1.
  */
 export function statement(items, voided = [], { from = null, to }) {
@@ -219,15 +224,17 @@ export function statement(items, voided = [], { from = null, to }) {
   const paid = { 1: 0, 2: 0 };     // dépenses validées, payées par chacun
   const borne = { 1: 0, 2: 0 };    // à la charge de chacun, après partage
   const settled = { 1: 0, 2: 0 };  // remboursements validés, versés par chacun
+  const received = { 1: 0, 2: 0 }; // revenus validés (allocations…), reçus par chacun
   for (const i of accepted) {
     const me = i.authorSlot === 2 ? 2 : 1, them = 3 - me;
     if (i.kind === 'settlement') { settled[me] += i.amount_cents; continue; }
+    if (i.kind === 'income') { received[me] += i.amount_cents; continue; }
     paid[me] += i.amount_cents;
     borne[me] += i.amount_cents - i.valueCents;
     borne[them] += i.valueCents;
   }
   return {
-    from, to, accepted, paid, borne, settled,
+    from, to, accepted, paid, borne, settled, received,
     pending: list.filter((i) => i.status === 'pending'),
     contested: list.filter((i) => i.status === 'contested'),
     voided: voided.filter(inside).sort(chrono),
@@ -307,9 +314,10 @@ export function netForUser(net, members, userId) {
 //   Part du payeur (%) · Dû par l'autre (€) · Statut · Note · Échéance · À propos de ·
 //   Justificatif
 //
-// Type : Dépense, Remboursement, Question, Tâche ou Réponse.
-//  - Dépense / Remboursement : Date, Montant ; pour une dépense aussi
-//    Description, Catégorie (sinon « Autre ») et Part du payeur (sinon 50).
+// Type : Dépense, Revenu, Remboursement, Question, Tâche ou Réponse.
+//  - Dépense / Revenu / Remboursement : Date, Montant ; pour une dépense ou
+//    un revenu aussi Description, Catégorie (sinon « Autre ») et Part du
+//    payeur (sinon 50 ; pour un revenu : la part gardée par qui l'a reçu).
 //  - Question / Tâche : Description = titre, Note = détails, Catégorie
 //    (facultative), Échéance (tâche, facultative), À propos de = description
 //    d'une dépense de l'espace.
@@ -331,7 +339,7 @@ export const IMPORT_MAX_ROWS = 2000;
 export const CSV_COLUMNS = ['Date', 'Type', 'Par', 'Description', 'Catégorie', 'Montant (€)',
   'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut', 'Note', 'Échéance', 'À propos de', 'Justificatif'];
 
-const TYPE_LABEL = { expense: 'Dépense', settlement: 'Remboursement', question: 'Question', task: 'Tâche', reply: 'Réponse' };
+const TYPE_LABEL = { expense: 'Dépense', income: 'Revenu', settlement: 'Remboursement', question: 'Question', task: 'Tâche', reply: 'Réponse' };
 
 /** Découpe un texte CSV en lignes de cellules (guillemets, "" et sauts de ligne gérés). */
 export function parseCsv(text) {
@@ -362,7 +370,7 @@ export function parseCsv(text) {
 export function toCsv(rows) {
   const esc = (v) => {
     let x = String(v ?? '');
-    if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`;      // =HYPERLINK(…) & co. restent du texte
+    if (/^[=+\-@\t\r]/.test(x) && !/^-\d+(,\d+)?$/.test(x)) x = `'${x}`;   // =HYPERLINK(…) & co. restent du texte ; -60,00 reste un nombre
     return `"${x.replace(/"/g, '""')}"`;
   };
   return rows.map((r) => r.map(esc).join(';')).join('\r\n');
@@ -393,7 +401,7 @@ export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) 
       Date: it.spent_on, Type: TYPE_LABEL[it.kind], Par: nameOf(it.author), Description: it.description || '',
       Catégorie: it.category || '', 'Montant (€)': euros(it.amount_cents),
       'Part du payeur (%)': settle ? '' : it.author_share_pct, 'Dû par l’autre (€)': euros(otherOwesCents(it)),
-      Statut: { accepted: it.tacit ? 'Validée d’office' : settle ? 'Reçu' : 'Validée', pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
+      Statut: { accepted: it.tacit ? (it.kind === 'expense' ? 'Validée d’office' : 'Validé d’office') : settle ? 'Reçu' : it.kind === 'income' ? 'Validé' : 'Validée', pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
       Note: it.note || '',
       Justificatif: it.receipt_path ? (receiptNames?.get(it.receipt_path) ?? 'oui') : '' });
   }
@@ -445,6 +453,7 @@ function kindOf(v) {
   const t = norm(v);
   if (t === '' || t.startsWith('depense')) return 'expense';
   if (t.startsWith('rembours')) return 'settlement';
+  if (t.startsWith('revenu')) return 'income';
   if (t === 'question') return 'question';
   if (t.startsWith('tache')) return 'task';
   if (t.startsWith('reponse')) return 'reply';
@@ -515,7 +524,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     const skip = (reason) => out.skipped.push({ line, reason });
 
     const kind = kindOf(get('kind'));
-    if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense, Remboursement, Question, Tâche ou Réponse).`);
+    if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense, Revenu, Remboursement, Question, Tâche ou Réponse).`);
     const isTalk = kind === 'question' || kind === 'task' || kind === 'reply';
 
     const payer = norm(get('payer'));
@@ -587,7 +596,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     if (note.length > 500) return fail('Note trop longue (500 caractères maximum).');
 
     const e = { kind, amount_cents, spent_on, note: note || null };
-    if (kind === 'expense') {
+    if (kind === 'expense' || kind === 'income') {
       if (!description) return fail('Description manquante.');
       const rawShare = get('share').replace(/[\s%]/g, '').replace(',', '.');
       const share = rawShare === '' ? 50 : Number(rawShare);
@@ -618,7 +627,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
 // ---------------------------------------------------------------------
 
 const ENTRY_FIELDS = ['id', 'household_id', 'author', 'kind', 'supersedes', 'amount_cents', 'spent_on',
-  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'created_at'];
+  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'recurrence_id', 'created_at'];
 const REVIEW_FIELDS = ['id', 'entry_id', 'reviewer', 'decision', 'comment', 'created_at'];
 
 function canonical(type, row, fields) {
@@ -731,3 +740,50 @@ export function buildThreads(threads, posts, userId, entries = []) {
     openCount: list.filter((t) => t.status === 'open').length,
   };
 }
+
+// ---------------------------------------------------------------------
+// Mouvements récurrents : modèles (table recurrences) proposés chaque mois
+// à leur auteur. next_on = prochaine échéance ; elle avance quand l'auteur
+// enregistre ou saute ce mois-ci. Une écriture du même mois faite depuis le
+// modèle (même annulée ou corrigée) vaut « déjà fait » : on avance aussi.
+// ---------------------------------------------------------------------
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/** Échéance du mois suivant, au jour `day` (1 à 28). */
+export function nextMonthDay(ymd, day) {
+  let [y, m] = ymd.split('-').map(Number);
+  m += 1; if (m > 12) { m = 1; y += 1; }
+  return `${y}-${pad2(m)}-${pad2(day)}`;
+}
+
+/** Première échéance : ce mois-ci au jour `day` s'il n'est pas encore passé, sinon le mois suivant. */
+export function firstMonthDay(today, day) {
+  const here = `${today.slice(0, 7)}-${pad2(day)}`;
+  return here >= today ? here : nextMonthDay(here, day);
+}
+
+/**
+ * @param recurrences lignes de `recurrences`
+ * @param entries     lignes de `entries` (toutes versions)
+ * @param userId      l'utilisateur courant (on ne propose que SES modèles)
+ * @param today       AAAA-MM-JJ
+ * @returns {{ due: [{ rec, on }], advance: [{ id, next_on }] }}
+ *   due : échéances à proposer maintenant (la plus ancienne de chaque modèle) ;
+ *   advance : modèles dont next_on doit avancer (mois déjà enregistrés).
+ */
+export function recurrencesDue(recurrences, entries, userId, today) {
+  const done = new Set(entries.filter((e) => e.recurrence_id).map((e) => `${e.recurrence_id}|${String(e.spent_on).slice(0, 7)}`));
+  const due = [];
+  const advance = [];
+  for (const rec of recurrences) {
+    if (rec.author !== userId || !rec.active) continue;
+    let on = rec.next_on;
+    while (done.has(`${rec.id}|${on.slice(0, 7)}`)) on = nextMonthDay(on, rec.day_of_month);
+    if (on !== rec.next_on) advance.push({ id: rec.id, next_on: on });
+    if (on <= today && (!rec.ends_on || on <= rec.ends_on)) due.push({ rec, on });
+  }
+  due.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  return { due, advance };
+}
+
