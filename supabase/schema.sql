@@ -1244,4 +1244,19 @@ grant select on public.closure_events to authenticated;
 grant execute on function public.propose_closure(date), public.answer_closure(boolean) to authenticated;
 -- <<< clôture
 
+-- >>> catégories des questions (section autonome, livrée par supabase/migrations/008_categories_questions.sql)
+-- ---------------------------------------------------------------------
+-- 13. Catégorie des questions / tâches
+--  Mêmes catégories que les dépenses (liste dans ledger.js, comme pour
+--  entries.category : la base ne vérifie que la longueur). Facultative :
+--  les fils d'avant n'en ont pas, l'application prend alors celle de la
+--  dépense liée, sinon « Autre ».
+-- ---------------------------------------------------------------------
+
+alter table public.threads
+  add column category text,
+  add constraint threads_category_check check (
+    category is null or char_length(btrim(category)) between 1 and 40);
+-- <<< catégories des questions
+
 commit;

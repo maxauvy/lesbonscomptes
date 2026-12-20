@@ -136,7 +136,7 @@ with sync_playwright() as p:
 
     # --- A ajoute, corrige, regarde le journal
     page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine')
-    page.click('summary:has-text("Plus d’options")'); page.click('.cats-pick label:has-text("École")')
+    page.click('summary:has-text("Plus d’options")'); page.click('.cats-pick label:has-text("Scolarité")')
     page.click('.share-pick label:has-text("30 %")')
     assert 'Bob vous devra 70,00 €' in page.inner_text('.add-result').replace('\u202f', ' ').replace('\xa0', ' '); shot('07b-add-share')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
@@ -186,10 +186,13 @@ with sync_playwright() as p:
         page.wait_for_selector('nav.tabbar')
     page.click('nav button:has-text("Questions")'); page.wait_for_selector('text=Aucune question en cours'); shot('21-questions-empty')
     page.click('button:has-text("Poser une question")'); page.wait_for_selector('.sheet input[name=t_title]')
-    page.fill('input[name=t_title]', 'As-tu pris rdv chez le médecin ?'); page.fill('textarea[name=t_body]', 'Pour le vaccin de Léa'); shot('22-new-question')
+    page.fill('input[name=t_title]', 'As-tu pris rdv chez le médecin ?'); page.fill('textarea[name=t_body]', 'Pour le vaccin de Léa')
+    assert page.is_checked('.sheet input[name=t_cat][value="Autre"]')            # par défaut, comme une dépense
+    page.click('.sheet .cats-pick label:has-text("Santé")'); shot('22-new-question')
     page.click('.sheet button:has-text("Envoyer")'); page.wait_for_selector('.sheet .bubble.opening')
-    s = page.inner_text('.sheet'); assert 'En attente de Alice' in s and 'Marquer comme répondue' in s, s
+    s = page.inner_text('.sheet'); assert 'En attente de Alice' in s and 'Marquer comme répondue' in s and 'Question · Santé' in s, s
     page.click('.sheet button.back'); assert 'Vous : Pour le vaccin de Léa' in txt(), txt()
+    assert page.locator('select[name=qcat]').count() == 0                          # une seule catégorie : pas de filtre
 
     # --- Alice : badge, répond, ne peut pas clore ; pose une question sur une dépense de Bob
     relogin('a@ex.fr')
@@ -207,6 +210,8 @@ with sync_playwright() as p:
     page.click('.sheet button.back'); assert 'Vous : Oui, mardi 17h' in txt(), txt()
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.locator('.item-btn', has_text='Pharmacie').click()
     page.click('.sheet button:has-text("Poser une question")'); page.wait_for_selector('.sheet .callout:has-text("Pharmacie")')
+    assert page.is_checked('.sheet input[name=t_cat][value="Santé"]')            # celle de la dépense…
+    page.click('.sheet .cats-pick label:has-text("Autre")')                          # … qu'on peut changer
     page.fill('input[name=t_title]', 'Remboursée par la mutuelle ?'); page.click('.sheet button:has-text("Envoyer")')
     page.wait_for_selector('.sheet button:has-text("À propos de : Pharmacie")'); shot('24-thread-on-entry')
     page.click('.sheet button:has-text("À propos de : Pharmacie")'); page.wait_for_selector('text=Questions sur cette dépense')
@@ -216,6 +221,11 @@ with sync_playwright() as p:
     relogin('b@ex.fr')
     assert 'Questions et tâches : à vous (2)' in txt(), txt()
     page.click('nav button:has-text("Questions")'); shot('25-questions-bob')
+    # Filtre par catégorie : Santé (médecin) et Autre (question sur la pharmacie)
+    page.select_option('select[name=qcat]', 'Santé'); page.wait_for_timeout(200)
+    titles = page.locator('.list .item-title').all_inner_texts(); assert titles == ['As-tu pris rdv chez le médecin ?'], titles
+    page.select_option('select[name=qcat]', ''); page.wait_for_timeout(200)
+    assert page.locator('.list .item-title').count() == 2
     page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet .chip:has-text("Réponse à valider")')
     page.click('.sheet button:has-text("Marquer comme répondue")'); page.wait_for_selector('.banner.ok')
     page.wait_for_selector('.sheet .event.resolved'); assert 'Rouvrir la question' in page.inner_text('.sheet'); shot('26-resolved')

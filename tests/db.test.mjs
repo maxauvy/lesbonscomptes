@@ -361,6 +361,14 @@ test('questions : l’auteur est toujours l’identité connectée (fil et messa
   assert.equal(r.rows[0].household_id, H);
 });
 
+test('questions : catégorie facultative, bornée, et figée comme le reste du fil', async () => {
+  const t = (await as(A, () => q(`insert into public.threads (household_id, kind, title, category) values ($1,'task','Fournitures','Scolarité') returning id, category`, [H]))).rows[0];
+  assert.equal(t.category, 'Scolarité');
+  await rejects(as(A, () => q(`insert into public.threads (household_id, kind, title, category) values ($1,'task','x','  ')`, [H])), /threads_category_check/);
+  await rejects(as(A, () => q(`insert into public.threads (household_id, kind, title, category) values ($1,'task','x',$2)`, [H, 'x'.repeat(41)])), /threads_category_check/);
+  await rejects(as(A, () => q(`update public.threads set category = 'Santé' where id = $1`, [t.id])), /permission denied|append_only|ledger_is_append_only/);
+});
+
 test('questions : seul le parent qui a posé la question peut la clore, la retirer ou la rouvrir', async () => {
   const t = await as(A, () => addThread(H, { kind: 'task', title: 'Acheter les fournitures', due: '2026-12-20' }));
   await as(B, () => post(t, 'reply', 'C’est fait'));
@@ -470,13 +478,14 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 007 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 008 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
   const mig5 = readFileSync(new URL('../supabase/migrations/005_rappels_email.sql', import.meta.url), 'utf8');
   const mig6 = readFileSync(new URL('../supabase/migrations/006_cloture.sql', import.meta.url), 'utf8');
   const mig7 = readFileSync(new URL('../supabase/migrations/007_rappels_aux_couleurs.sql', import.meta.url), 'utf8');
+  const mig8 = readFileSync(new URL('../supabase/migrations/008_categories_questions.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -491,6 +500,7 @@ test('migrations 003 à 007 : une base existante migrée est identique à schema
   await old.exec(mig5);
   await old.exec(mig6);
   await old.exec(mig7);
+  await old.exec(mig8);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
