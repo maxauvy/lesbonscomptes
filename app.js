@@ -118,7 +118,7 @@ const S = {
   view: null, digest: null, tab: 'home', filter: 'all', period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
-  threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: '', compose: {}, threadsAvailable: true,
+  threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), compose: {}, threadsAvailable: true,
 };
 let channel = null;
 let pollTimer = null;
@@ -214,7 +214,7 @@ function teardown() {
   Object.assign(S, {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
     tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
-    threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: '', compose: {}, threadsAvailable: true,
+    threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), compose: {}, threadsAvailable: true,
     household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
   });
 }
@@ -1605,9 +1605,9 @@ function threadPreview(t) {
   if (last.kind === 'reply') return `${who} : ${last.body}`;
   return `${who} ${{ resolved: t.kind === 'task' ? 'a marqué la tâche comme faite' : 'a marqué la question comme répondue', withdrawn: 'a retiré la demande', reopened: 'a rouvert la demande' }[last.kind]}`;
 }
-function threadRow(t) {
+function threadRow(t, { hideCategory = false } = {}) {
   const e = linkedEntry(t);
-  const tags = [t.kind === 'task' ? 'Tâche' : null, t.category,
+  const tags = [t.kind === 'task' ? 'Tâche' : null, hideCategory ? null : t.category,
     t.due_on && t.status === 'open' ? `pour le ${fmtDay(t.due_on)}` : null,
     e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.description} »` : null].filter(Boolean).join(' · ');
   return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}` },
@@ -1622,6 +1622,7 @@ function threadRow(t) {
         t.myTurn ? h('span', { class: 'turn-dot', title: 'À vous' }) : t.status !== 'open' ? threadChip(t) : null)));
 }
 
+const GROUPED = '*groupes';   // valeur du menu Catégorie : toutes, regroupées
 function viewQuestions() {
   if (!S.threadsAvailable) {
     return h('section', { class: 'panel' }, h('h2', {}, 'Questions et tâches'),
@@ -1632,19 +1633,28 @@ function viewQuestions() {
   const f = S.qfilter;
   const byStatus = tv.list.filter((t) => (f === 'open' ? t.status === 'open' : t.status !== 'open'));
   // Filtre par catégorie : seules celles présentes, avec le nombre de fils dans l'onglet affiché.
+  // « Toutes, par catégorie » : regroupées, dans l'ordre des catégories.
   const present = CATEGORIES.filter((c) => tv.list.some((t) => t.category === c));
+  const grouped = S.qcat === GROUPED && present.length > 1;
   const cat = present.includes(S.qcat) ? S.qcat : '';
   const list = cat ? byStatus.filter((t) => t.category === cat) : byStatus;
+  const groups = grouped ? present.map((c) => ({ c, items: list.filter((t) => t.category === c) })).filter((g) => g.items.length) : [];
   return h('div', { class: 'stack' },
     btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); }),
     h('div', { class: 'seg', role: 'tablist' },
       [['open', `En cours (${tv.openCount})`], ['closed', 'Closes']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.qfilter = k; render(); } }, label))),
     present.length > 1 ? h('label', { class: 'field cat-filter' }, h('span', { class: 'lbl' }, 'Catégorie'),
-      h('select', { name: 'qcat', onchange: (ev) => { S.qcat = ev.target.value; render(); } },
-        h('option', { value: '', selected: !cat }, 'Toutes'),
+      h('select', { name: 'qcat', onchange: (ev) => { S.qcat = ev.target.value; LS.set('qcat', S.qcat); render(); } },
+        h('option', { value: '', selected: !cat && !grouped }, 'Toutes'),
+        h('option', { value: GROUPED, selected: grouped }, 'Toutes, par catégorie'),
         present.map((c) => h('option', { value: c, selected: cat === c }, `${c} (${byStatus.filter((t) => t.category === c).length})`)))) : null,
-    list.length ? h('ul', { class: 'list' }, list.map(threadRow))
+    !list.length ? null
+      : grouped ? groups.map((g) => h('section', { class: 'month-group cat-group' },
+        h('h2', { class: 'month-head' }, h('span', {}, g.c), h('span', {}, String(g.items.length))),
+        h('ul', { class: 'list' }, g.items.map((t) => threadRow(t, { hideCategory: true })))))
+      : h('ul', { class: 'list' }, list.map(threadRow)),
+    list.length ? null
       : cat ? h('p', { class: 'muted' }, `Rien en « ${cat} » ici.`)
       : h('p', { class: 'muted' }, f === 'open'
         ? 'Aucune question en cours. Exemple : « As-tu pris rendez-vous chez le médecin ? ». Seule la personne qui pose la question pourra la marquer comme répondue.'
