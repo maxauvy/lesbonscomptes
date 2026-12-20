@@ -566,3 +566,51 @@ test('mouvements récurrents : échéances du mois, rattrapage, déjà enregistr
   assert.deepEqual(recurrencesDue(recs, entries, A, '2026-12-07').due.map((d) => d.rec.id), ['cantine']);   // caf : le 10
   assert.deepEqual(recurrencesDue(recs, [], B, '2026-12-18').due.map((d) => d.rec.id), ['bob']);            // chacun les siens
 });
+
+import { pensionMonths, pensionTermsAt, monthLabel, monthStart } from '../ledger.js';
+test('pension : mois dus, reçus, en attente, en retard ; hors solde, hors clôture, à part dans le relevé et le CSV', () => {
+  assert.equal(monthLabel('2026-12-01'), 'décembre 2026');
+  assert.deepEqual([monthStart('2026-12-20'), monthStart('2026-12-20', 1), monthStart('2026-01-05', -1)], ['2026-12-01', '2027-01-01', '2025-12-01']);
+  // Bob verse 300 € à Alice depuis septembre, avant le 5 ; 320 € à partir de novembre ; plus rien à partir de février.
+  const terms = [
+    { id: 't1', payer: B, amount_cents: 30000, from_month: '2026-09-01', due_day: 5, created_at: '2026-09-01T00:00:00Z' },
+    { id: 't2', payer: B, amount_cents: 32000, from_month: '2026-11-01', due_day: 5, created_at: '2026-10-20T00:00:00Z' },
+    { id: 't3', payer: B, amount_cents: 0, from_month: '2027-02-01', due_day: 5, created_at: '2026-12-01T00:00:00Z' },
+  ];
+  assert.equal(pensionTermsAt(terms, '2026-10-01').id, 't1');
+  assert.equal(pensionTermsAt(terms, '2026-12-01').id, 't2');
+  assert.equal(pensionTermsAt(terms, '2026-08-01'), null);
+  const pen = (id, month, amount, over = {}) => exp(id, B, amount, null, { kind: 'pension', description: null, category: null, pension_month: month, spent_on: month.replace(/01$/, '03'), ...over });
+  const entries = [pen('sep', '2026-09-01', 30000), pen('oct1', '2026-10-01', 10000), pen('oct2', '2026-10-01', 5000),
+    pen('nov', '2026-11-01', 32000), pen('dec', '2026-12-01', 32000), pen('refus', '2026-10-01', 15000), exp('cantine', A, 4000, 50)];
+  const reviews = [rev('r1', 'sep', A, 'accepted'), rev('r2', 'oct1', A, 'accepted'), rev('r3', 'refus', A, 'contested'), rev('r4', 'cantine', B, 'accepted')];
+  // Période close au 30/11 : la dépense est figée, mais pas la pension (nov reste en attente).
+  const s = buildState(entries, reviews, members, { closedThrough: '2026-11-30' });
+  assert.equal(s.confirmedNet, 2000);                                               // seule la cantine compte
+  assert.equal(s.items.find((i) => i.id === 'nov').status, 'pending');
+  assert.equal(otherOwesCents(entries[0]), 0);
+  const r = pensionMonths(terms, s.items, '2026-12-20');
+  assert.deepEqual(r.months.map((m) => [m.month, m.due, m.received, m.waiting, m.missing, m.status]), [
+    ['2026-12-01', 32000, 0, 32000, 0, 'waiting'],
+    ['2026-11-01', 32000, 0, 32000, 0, 'waiting'],
+    ['2026-10-01', 30000, 10000, 5000, 15000, 'late'],                              // le versement refusé ne compte pas
+    ['2026-09-01', 30000, 30000, 0, 0, 'paid'],
+  ]);
+  assert.equal(r.late, 15000);
+  assert.equal(r.months[0].payer, B);
+  assert.equal(pensionMonths(terms, s.items, '2026-12-04').months[0].status, 'waiting');
+  assert.equal(pensionMonths(terms, [], '2026-12-04').months[0].status, 'due');   // pas encore le 5
+  assert.equal(pensionMonths(terms, [], '2027-03-10').months[0].month, '2027-01-01');   // février, mars : plus rien de dû
+  assert.deepEqual(pensionMonths([], s.items, '2026-12-20'), { months: [], late: 0 });
+  // Relevé : à part, sans le refusé ; CSV : type Pension, ignorée à l'import.
+  const st = statement(s.items, [], { from: '2026-10-01', to: '2026-10-31' });
+  assert.deepEqual(st.pension.map((i) => i.id).sort(), ['oct1', 'oct2']);
+  assert.ok(!st.accepted.some((i) => i.kind === 'pension') && !st.pending.some((i) => i.kind === 'pension'));
+  assert.deepEqual(st.paid, { 1: 0, 2: 0 });
+  const csv = exportCsv({ items: s.items, nameOf: nameOfTest });
+  const row = parseCsv(csv).find((x) => x[CSV_COLUMNS.indexOf('Description')] === 'Pension de septembre 2026');
+  assert.deepEqual(['Type', 'Par', 'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut'].map((c) => row[CSV_COLUMNS.indexOf(c)]), ['Pension', 'Bob', '', '', 'Reçu']);
+  const back = importCsv(csv.replaceAll('"Bob"', '"Alice"'), { ...OPTS, threads: [] });
+  assert.equal(back.entries.filter((x) => x.entry.kind === 'pension').length, 0);
+  assert.ok(back.skipped.some((x) => /Pension : se saisit dans l’appli/.test(x.reason)));
+});

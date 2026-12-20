@@ -6,7 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
-  closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue,
+  closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
 } from './ledger.js';
 import { makeZip } from './zip.js';
 import { statementDocument } from './releve.js';
@@ -74,6 +74,12 @@ const ERR = {
   already_member: 'Vous avez déjà un espace partagé.',
   bad_receipt_path: 'Fichier joint invalide.',
   bad_recurrence: 'Mouvement de chaque mois introuvable : actualisez.',
+  no_pension: 'Aucune pension convenue pour ce mois : fixez-la d’abord ensemble (Réglages → Pension alimentaire).',
+  not_the_payer: 'Seul le parent qui verse la pension enregistre les versements.',
+  bad_payer: 'Le parent qui verse doit faire partie de l’espace.',
+  bad_pension: 'Pension invalide : montant (0 pour arrêter), mois de début et jour limite (1 à 28).',
+  entries_pension_ok: 'Versement incomplet : montant, date et mois sont nécessaires.',
+  entries_pension_month_ok: 'Mois de pension invalide.',
   entries_income_ok: 'Revenu incomplet : description, catégorie et part sont nécessaires.',
   only_author_can_edit: 'Seul le parent qui l’a créé peut le modifier.',
   recurrence_fixed_fields: 'Ce champ ne peut pas changer.',
@@ -127,6 +133,8 @@ const S = {
   threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), compose: {}, threadsAvailable: true,
   // Mouvements de chaque mois (modèles). recurrencesAvailable = false tant que la migration 009 n'est pas passée.
   recurrences: [], recurrencesAvailable: false,
+  // Pension alimentaire (migration 010) : accords successifs acceptés par les deux.
+  pensionTerms: [], pensionAvailable: false,
 };
 let channel = null;
 let pollTimer = null;
@@ -165,7 +173,8 @@ async function route() {
   const cache = LS.get('cache', null);
   if (!navigator.onLine && cache && cache.uid) {            // lancement hors ligne : lecture seule + file d'attente
     Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews,
-      threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length, household: cache.household || null });
+      threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length,
+      pensionTerms: cache.pensionTerms || [], pensionAvailable: !!cache.household && 'pension_proposed_by' in cache.household, household: cache.household || null });
     S.me = S.members.find((m) => m.user_id === cache.uid);
     recompute();
     return show('main');
@@ -292,7 +301,7 @@ async function refreshData() {
     }
     const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule()]);
     Object.assign(S, { entries, reviews, threads, posts, recurrences, lastSync: new Date() });
-    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, household: S.household });
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, household: S.household });
     recompute();
     await catchUpRecurrences();
     await digestNow();
@@ -322,10 +331,14 @@ async function fetchRule() {
       if (e3) throw e3;
       S.cevents = data || [];
     }
+    // Pension alimentaire (migration 010).
+    S.pensionAvailable = !!hh && 'pension_proposed_by' in hh;
+    S.pensionTerms = S.pensionAvailable ? await fetchAll('pension_terms') : [];
   } catch (e) {
     if (!missingTable(e)) throw e;
     S.rulesAvailable = false; S.hevents = [];
     S.closuresAvailable = false; S.cevents = [];
+    S.pensionAvailable = false; S.pensionTerms = [];
   }
 }
 const closedThrough = () => S.household?.closed_through || null;
@@ -355,6 +368,7 @@ function subscribe() {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'threads', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'thread_posts', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'recurrences', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pension_terms', filter: `household_id=eq.${hid}` }, onChange)
     .subscribe();
 }
 
@@ -972,6 +986,7 @@ function welcomeSheet() {
   const exp = items.filter((i) => i.kind === 'expense');
   const set = items.filter((i) => i.kind === 'settlement');
   const inc = items.filter((i) => i.kind === 'income');
+  const pen = items.filter((i) => i.kind === 'pension');
   const sum = (l) => l.reduce((n, i) => n + i.amount_cents, 0);
   const part = exp.reduce((n, i) => n + (i.valueCents ?? otherOwesCents(i)), 0);
   const since = items.map((i) => i.spent_on).sort()[0];
@@ -983,6 +998,7 @@ function welcomeSheet() {
       exp.length ? h('li', {}, h('span', {}, plural(exp.length, 'dépense', 'dépenses')), h('span', { class: 'amount' }, formatEuros(sum(exp)))) : null,
       set.length ? h('li', {}, h('span', {}, plural(set.length, 'remboursement à vous', 'remboursements à vous')), h('span', { class: 'amount' }, formatEuros(sum(set)))) : null,
       inc.length ? h('li', {}, h('span', {}, plural(inc.length, 'revenu reçu (allocation…)', 'revenus reçus (allocations…)')), h('span', { class: 'amount' }, formatEuros(sum(inc)))) : null,
+      pen.length ? h('li', {}, h('span', {}, plural(pen.length, 'versement de pension', 'versements de pension')), h('span', { class: 'amount' }, formatEuros(sum(pen)))) : null,
       asked ? h('li', {}, h('span', {}, plural(asked, 'question ou tâche pour vous', 'questions ou tâches pour vous'))) : null),
     exp.length ? h('p', {}, 'Votre part de ces dépenses : ', h('strong', {}, formatEuros(part)), '.') : null,
     h('p', { class: 'hint' }, 'Rien n’est pris en compte tant que vous n’avez pas validé. Vérifiez une par une et répondez « Pas d’accord » à ce qui ne va pas, ou validez tout d’un coup.'),
@@ -1027,8 +1043,8 @@ function icon(name, size = 20) {
 // Statut d'une écriture : toujours une icône ET un mot (jamais la couleur seule).
 function statusChip(it, short = false) {
   const chip = (cls, ic, text, full) => h('span', { class: `chip ${cls}`, title: full || null }, icon(ic, 13), text);
-  const fem = it.kind === 'expense' ? 'e' : '';      // « dépense » est féminin ; « revenu », « remboursement » non
-  if (it.status === 'accepted') return chip('ok', 'check', it.tacit ? `Validé${fem} d’office` : it.kind === 'settlement' ? 'Reçu' : `Validé${fem}`,
+  const fem = it.kind === 'expense' ? 'e' : '';      // « dépense » est féminin ; « revenu », « remboursement », « versement » non
+  if (it.status === 'accepted') return chip('ok', 'check', it.tacit ? `Validé${fem} d’office` : isTransfer(it) ? 'Reçu' : `Validé${fem}`,
     it.tacit ? `Pas de réponse dans le délai convenu : validé${fem} automatiquement` : null);
   if (it.status === 'contested') return chip('bad', 'cross', 'Pas d’accord');
   if (!isMine(it)) return chip('todo', 'alert', 'À valider');
@@ -1039,23 +1055,29 @@ function statusChip(it, short = false) {
 function countLabel(items) {
   const n = items.filter((i) => i.kind === 'expense').length;
   const v = items.filter((i) => i.kind === 'income').length;
-  const r = items.length - n - v;
+  const p = items.filter((i) => i.kind === 'pension').length;
+  const r = items.length - n - v - p;
   return [n ? `${n} dépense${n > 1 ? 's' : ''}` : null, v ? `${v} revenu${v > 1 ? 's' : ''}` : null,
-    r ? `${r} remboursement${r > 1 ? 's' : ''}` : null].filter(Boolean).join(', ') || '0 dépense';
+    r ? `${r} remboursement${r > 1 ? 's' : ''}` : null, p ? `${p} versement${p > 1 ? 's' : ''} de pension` : null].filter(Boolean).join(', ') || '0 dépense';
 }
 const whoLabel = (it) => (isMine(it) ? 'Vous' : nameOf(it.author));
+// Remboursement ou versement de pension : de l'argent passé de l'un à l'autre,
+// dont l'autre confirme la réception (pas de catégorie ni de partage).
+const isTransfer = (it) => it.kind === 'settlement' || it.kind === 'pension';
 function itemTitle(it) {
+  if (it.kind === 'pension') return `Pension de ${monthFr(it.pension_month)}`;
   return it.kind === 'settlement'
     ? (isMine(it) ? `Remboursement à ${other().display_name}` : `Remboursement de ${nameOf(it.author)}`)
     : it.description;
 }
 function itemRow(it) {
   const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
-  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.kind === 'income' ? `Revenu · ${it.category}` : it.category)
+  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.kind === 'pension' ? `Pension alimentaire · ${isMine(it) ? `versée à ${other().display_name}` : `de ${nameOf(it.author)}`}`
+    : it.kind === 'income' ? `Revenu · ${it.category}` : it.category)
     + (talks ? ` · ${talks} question${talks > 1 ? 's' : ''} en cours` : '');
   return h('li', { class: `item ${it.status}` },
     h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
-      avatar(memberOf(it.author), it.kind === 'settlement' ? 'transfer' : ''),
+      avatar(memberOf(it.author), isTransfer(it) ? 'transfer' : ''),
       h('div', { class: 'item-main' },
         h('span', { class: 'item-title' }, itemTitle(it)),
         h('span', { class: 'item-sub' }, `${whoLabel(it)} · ${fmtDay(it.spent_on)} · ${detail}`)),
@@ -1099,7 +1121,7 @@ function balanceCard() {
 
 // Une écriture de l'autre parent à valider : on peut valider ou contester sans ouvrir la fiche.
 function todoCard(it) {
-  const settlement = it.kind === 'settlement';
+  const settlement = isTransfer(it);
   const review = (decision) => () => { S.sheet = { type: 'review', id: it.id, decision }; render(); };
   return h('li', { class: 'item todo-card' },
     h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
@@ -1186,6 +1208,7 @@ function viewHome() {
     isInviteePending() ? inviteCallout() : null,
     ruleProposal() && ruleProposal().by !== S.user.id && !isInviteePending() ? ruleProposalCard() : null,
     closureProposal() && closureProposal().by !== S.user.id ? closureProposalCard() : null,
+    pensionProposal() && pensionProposal().by !== S.user.id ? pensionProposalCard() : null,
     balanceCard(),
     todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
@@ -1193,6 +1216,7 @@ function viewHome() {
       todo.length > 3 ? btn(`Voir les ${todo.length}`, () => { S.tab = 'journal'; S.filter = 'todo'; render(); }, 'btn') : null,
       todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
     recurrenceCard(),
+    pensionCard(),
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
       h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Derniers ajouts'),
@@ -1246,6 +1270,162 @@ function skipOccurrence(rec) {
     catch (e) { return flash('err', e.message || errText(e)); }
     flash('ok', `Rien pour « ${rec.description} » ce mois-ci : il vous sera reproposé le mois prochain.`);
   });
+}
+
+// -- pension alimentaire (à part du solde des frais)
+const pensionProposal = () => {
+  const x = S.household;
+  return x?.pension_proposed_by ? { by: x.pension_proposed_by, payer: x.pension_proposed_payer, amount: x.pension_proposed_amount,
+    from: x.pension_proposed_from, dueDay: x.pension_proposed_due_day } : null;
+};
+// « Bob vous verse 300,00 € avant le 5 de chaque mois » (point de vue de l'utilisateur).
+function pensionSentence(payer, amount, dueDay) {
+  if (!amount) return 'plus de pension';
+  const o = other();
+  return payer === S.user.id ? `vous versez ${formatEuros(amount)} à ${o.display_name} avant le ${dueDay} de chaque mois`
+    : `${nameOf(payer)} vous verse ${formatEuros(amount)} avant le ${dueDay} de chaque mois`;
+}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const PENSION_STATUS = {
+  paid: ['ok', 'check', 'Reçue'], waiting: ['', 'clock', 'À confirmer'], due: ['', 'clock', 'À verser'], late: ['bad', 'cross', 'En retard'], none: ['', 'check', 'Rien de dû'],
+};
+const pensionChip = (m) => { const [cls, ic, text] = PENSION_STATUS[m.status]; return h('span', { class: `chip ${cls}` }, icon(ic, 13), text); };
+function pensionMonthLine(m) {
+  const parts = [`dû ${formatEuros(m.due)}`];
+  if (m.received) parts.push(`reçu ${formatEuros(m.received)}`);
+  if (m.waiting) parts.push(`à confirmer ${formatEuros(m.waiting)}`);
+  if (m.missing) parts.push(`${m.status === 'late' ? 'manque' : 'reste'} ${formatEuros(m.missing)}`);
+  return h('li', { class: 'item' }, h('div', { class: 'item-btn' },
+    h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, cap(monthFr(m.month))),
+      h('span', { class: 'item-sub' }, `${parts.join(' · ')}${m.status === 'due' ? ` · avant le ${fmtDay(m.dueOn)}` : ''}`)),
+    h('div', { class: 'item-side' }, pensionChip(m))));
+}
+function pensionCard() {
+  if (!S.pensionAvailable || !S.pensionTerms.length) return null;
+  const { months, late } = pensionMonths(S.pensionTerms, S.view.items, todayLocal());
+  const cur = pensionTermsAt(S.pensionTerms, monthStart(todayLocal()));
+  if (!months.length && !cur?.amount_cents) return null;
+  const iPay = (cur?.payer ?? months[0]?.payer) === S.user.id;
+  const open = months.filter((m) => m.missing > 0 && m.payer === S.user.id);
+  const next = open[open.length - 1];                               // le plus ancien mois incomplet
+  return h('section', { class: 'panel pension-card' },
+    h('h2', { class: 'sec-head' }, 'Pension alimentaire'),
+    cur?.amount_cents ? h('p', { class: 'muted small' }, `${cap(pensionSentence(cur.payer, cur.amount_cents, cur.due_day))}.`) : null,
+    late ? h('p', { class: 'warn' }, iPay ? `En retard : ${formatEuros(late)} à verser.` : `En retard : ${formatEuros(late)} pas encore reçus.`) : null,
+    h('ul', { class: 'list' }, months.slice(0, 2).map(pensionMonthLine)),
+    h('div', { class: 'row' },
+      next ? btn(`Verser ${monthFr(next.month).split(' ')[0]}`, () => { S.sheet = { type: 'pension-pay', month: next.month }; render(); }, 'ok') : null,
+      btn('Tous les mois', () => { S.sheet = { type: 'pension-months' }; render(); }, 'btn')),
+    !iPay && months.some((m) => m.waiting) ? h('p', { class: 'hint' }, 'Un versement à confirmer ? Il est dans « À vous de valider ».') : null);
+}
+function pensionPaySheet() {
+  const amend = S.sheet.amend ? S.view.items.find((x) => x.id === S.sheet.amend) : null;
+  const { months } = pensionMonths(S.pensionTerms, S.view.items, todayLocal());
+  const mineMonths = months.filter((m) => m.payer === S.user.id && m.due > 0);
+  const month = amend?.pension_month || S.sheet.month || mineMonths.find((m) => m.missing)?.month || mineMonths[0]?.month;
+  if (!month) { S.sheet = null; flash('err', 'Aucune pension à verser par vous pour l’instant.'); return null; }
+  const m = months.find((x) => x.month === month);
+  const pad = (c) => (c / 100).toFixed(2).replace('.', ',').replace(',00', '');
+  const o = other();
+  return sheetWrap(h('h2', {}, amend ? 'Corriger le versement' : 'Pension versée'),
+    h('p', { class: 'muted' }, `${o.display_name} confirmera la réception. Ce versement ne change pas le solde des frais.`),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const cents = parseEuros(fd.get('amount'));
+        if (!cents) return flash('err', 'Montant invalide (ex. 300 ou 300,00).');
+        const row = {
+          id: uuid(), household_id: S.members[0].household_id, kind: 'pension', amount_cents: cents,
+          spent_on: String(fd.get('date')), pension_month: String(fd.get('month')),
+          description: null, category: null, author_share_pct: null, note: String(fd.get('note') || '').trim() || null,
+          supersedes: amend?.id ?? null,
+        };
+        busy(async () => {
+          const ok = await submitRow('entry', row);
+          S.sheet = null;
+          if (ok) flash('ok', `Versement enregistré. ${o.display_name} doit en confirmer la réception.`);
+        });
+      },
+    },
+    field('Pour le mois de', h('select', { name: 'month' }, (amend ? months.filter((x) => x.month === month) : mineMonths).map((x) =>
+      h('option', { value: x.month, selected: x.month === month }, `${cap(monthFr(x.month))}${x.missing ? ` (reste ${formatEuros(x.missing)})` : ''}`)))),
+    field('Montant versé', h('input', { name: 'amount', inputmode: 'decimal', required: true, autofocus: true,
+      value: pad(amend ? amend.amount_cents : (m?.missing || m?.due || 0)) }), 'En plusieurs fois ? Enregistrez chaque virement séparément.'),
+    field('Date du virement', h('input', { name: 'date', type: 'date', required: true, max: todayLocal(), value: amend?.spent_on || todayLocal() })),
+    field('Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: amend?.note || '' })),
+    h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : `Enregistrer et envoyer à ${o.display_name}`)));
+}
+function pensionMonthsSheet() {
+  const { months, late } = pensionMonths(S.pensionTerms, S.view.items, todayLocal());
+  const terms = [...S.pensionTerms].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  return sheetWrap(h('h2', {}, 'Pension, mois par mois'),
+    late ? h('p', { class: 'warn' }, `Total en retard : ${formatEuros(late)}.`) : h('p', { class: 'muted' }, 'Aucun retard.'),
+    h('ul', { class: 'list' }, months.map(pensionMonthLine)),
+    h('h3', {}, 'Accords successifs'),
+    h('ul', { class: 'plain small' }, terms.map((t) => h('li', {},
+      `À partir de ${monthFr(t.from_month)} : ${pensionSentence(t.payer, t.amount_cents, t.due_day)} (accepté le ${fmtStamp(t.created_at)})`))));
+}
+function answerPension(accept) {
+  const mineP = pensionProposal()?.by === S.user.id;
+  busy(async () => {
+    const { error } = await S.sb.rpc('answer_pension', { p_accept: accept });
+    if (error) return flash('err', errText(error));
+    await refreshData();
+    flash('ok', accept ? 'Pension enregistrée.' : mineP ? 'Proposition retirée.' : 'Proposition refusée.');
+  });
+}
+function pensionProposalCard() {
+  const p = pensionProposal();
+  return h('section', { class: 'callout pension-callout' },
+    h('p', {}, h('strong', {}, `${nameOf(p.by)} propose, pour la pension alimentaire, à partir de ${monthFr(p.from)} : ${pensionSentence(p.payer, p.amount, p.dueDay)}.`)),
+    h('p', { class: 'muted small' }, 'Montant fixé par le jugement ou votre convention. La pension est suivie à part : elle ne change pas le solde des frais.'),
+    h('div', { class: 'row' }, btn('Accepter', () => answerPension(true), 'ok'), btn('Refuser', () => answerPension(false), 'btn')));
+}
+function pensionPanel() {
+  if (!S.pensionAvailable) return null;
+  const o = other();
+  const p = pensionProposal();
+  const cur = pensionTermsAt(S.pensionTerms, monthStart(todayLocal()));
+  const f = S.pensionForm ||= { payer: cur?.payer ?? S.user.id, amount: cur ? String(cur.amount_cents / 100).replace('.', ',') : '', from: todayLocal().slice(0, 7), due: cur?.due_day ?? 5 };
+  return h('section', { class: 'panel pension-panel' }, h('h2', {}, 'Pension alimentaire'),
+    h('p', {}, h('strong', {}, cur?.amount_cents ? `${cap(pensionSentence(cur.payer, cur.amount_cents, cur.due_day))}.` : 'Aucune pension enregistrée.')),
+    h('p', { class: 'muted small' }, 'Suivie à part du solde des frais : chaque mois, le parent qui verse l’enregistre, l’autre confirme la réception. Les retards apparaissent sur l’accueil et dans le relevé.'),
+    isInviteePending() ? h('p', { class: 'muted small' }, `Possible quand ${o.display_name} aura rejoint l’espace.`)
+    : p ? h('div', { class: 'callout' },
+      p.by === S.user.id
+        ? [h('p', {}, `Vous avez proposé, à partir de ${monthFr(p.from)} : ${pensionSentence(p.payer, p.amount, p.dueDay)}. En attente de la réponse de ${o.display_name}.`),
+          btn('Retirer ma proposition', () => answerPension(false), 'btn')]
+        : [h('p', {}, `${nameOf(p.by)} propose, à partir de ${monthFr(p.from)} : ${pensionSentence(p.payer, p.amount, p.dueDay)}.`),
+          h('div', { class: 'row' }, btn('Accepter', () => answerPension(true), 'ok'), btn('Refuser', () => answerPension(false), 'btn'))])
+    : h('details', { class: 'pension-form' }, h('summary', {}, cur ? 'Changer le montant (révision, indexation…) ou arrêter' : 'Indiquer la pension'),
+      h('form', {
+        class: 'stack',
+        oninput: (ev) => { f[ev.target.name] = ev.target.value; },
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          const cents = String(f.amount).trim() === '0' ? 0 : parseEuros(f.amount);
+          if (cents == null) return flash('err', 'Montant invalide (ex. 300, ou 0 pour arrêter).');
+          busy(async () => {
+            const { error } = await S.sb.rpc('propose_pension', { p_payer: f.payer, p_amount: cents, p_from: `${f.from}-01`, p_due_day: Number(f.due) });
+            if (error) return flash('err', errText(error));
+            S.pensionForm = null;
+            await refreshData();
+            flash('ok', `Proposition envoyée à ${o.display_name}.`);
+          });
+        },
+      },
+      field('Qui la verse ?', h('select', { name: 'payer' },
+        h('option', { value: S.user.id, selected: f.payer === S.user.id }, 'Moi'),
+        h('option', { value: o.user_id, selected: f.payer === o.user_id }, o.display_name))),
+      field('Montant par mois', h('input', { name: 'amount', inputmode: 'decimal', required: true, value: f.amount, placeholder: 'ex. 300' }), '0 pour arrêter à partir du mois choisi.'),
+      h('div', { class: 'two-cols' },
+        field('À partir de', h('input', { name: 'from', type: 'month', required: true, value: f.from })),
+        field('Avant le (jour)', h('input', { name: 'due', type: 'number', min: 1, max: 28, step: 1, required: true, value: f.due }))),
+      h('p', { class: 'hint' }, `${o.display_name} devra accepter. Les mois d’avant gardent leur montant.`),
+      h('button', { class: 'btn', disabled: S.busy }, `Proposer à ${o.display_name}`))),
+    S.pensionTerms.length ? btn('Mois par mois', () => { S.sheet = { type: 'pension-months' }; render(); }, 'btn') : null);
 }
 
 // Résumé du mois : combien a été dépensé, et par qui (les contestées sont exclues).
@@ -1308,7 +1488,7 @@ function viewJournal() {
       : h('p', { class: 'muted' }, f === 'todo' ? 'Rien à traiter : tout est validé.' : 'Rien ici pour l’instant. Appuyez sur + pour ajouter une dépense.'),
     v.voided.length ? h('details', {}, h('summary', {}, `Annulées (${v.voided.length})`),
       h('ul', { class: 'list' }, v.voided.map((it) => h('li', { class: 'item voided' },
-        h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Remboursement' : it.description),
+        h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Remboursement' : it.kind === 'pension' ? itemTitle(it) : it.description),
           h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · annulée par ${nameOf(it.author)} le ${fmtStamp(it.voided_at)}${it.voided_note ? ` : ${it.voided_note}` : ''}`)),
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)))))) : null,
     v.items.some((i) => i.kind === 'expense') ? categoryChart() : null);
@@ -1507,6 +1687,7 @@ const csvText = (names = null) => '\ufeff' + exportCsv({ items: S.view.items, th
 const statementCtx = (names, links) => ({
   householdName: S.household?.name, members: S.members, nameOf, me: S.me, digest: S.digest,
   receiptNames: names, links, closedThrough: closedThrough(),
+  pensionMonths: S.pensionAvailable ? pensionMonths(S.pensionTerms, S.view.items, todayLocal()).months : [],
 });
 // Impression : le relevé est placé hors de #app, seul visible à l'impression (releve.css).
 function printStatement(from, to) {
@@ -1616,6 +1797,7 @@ function viewSettings() {
       h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
     rulePanel(),
     closurePanel(),
+    pensionPanel(),
     remindersPanel(),
     recurrencesPanel(),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
@@ -1737,6 +1919,8 @@ function sheetView() {
   if (S.sheet.type === 'import') return importSheet(sheetWrap);
   if (S.sheet.type === 'statement') return statementSheet();
   if (S.sheet.type === 'rec-edit') return recurrenceSheet();
+  if (S.sheet.type === 'pension-pay') return pensionPaySheet();
+  if (S.sheet.type === 'pension-months') return pensionMonthsSheet();
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
   if (S.sheet.type === 'review-all') return reviewAllSheet();
@@ -1748,11 +1932,11 @@ function sheetView() {
   const live = S.view.items.includes(it);
   // Accords : « dépense » est féminin, « revenu » et « remboursement » masculins.
   const e = it.kind === 'expense' ? 'e' : '';
-  const ce = { expense: 'cette dépense', income: 'ce revenu', settlement: 'ce remboursement' }[it.kind];
+  const ce = { expense: 'cette dépense', income: 'ce revenu', settlement: 'ce remboursement', pension: 'ce versement' }[it.kind];
 
   if (S.sheet.type === 'review') {
     const accept = S.sheet.decision === 'accepted';
-    return wrap(h('h2', {}, accept ? (it.kind === 'settlement' ? 'Confirmer la réception' : `Valider ${ce}`) : 'Pas d’accord ?'),
+    return wrap(h('h2', {}, accept ? (isTransfer(it) ? 'Confirmer la réception' : `Valider ${ce}`) : 'Pas d’accord ?'),
       h('p', {}, `${itemTitle(it)} · ${formatEuros(it.amount_cents)}`),
       h('form', {
         class: 'stack',
@@ -1789,7 +1973,7 @@ function sheetView() {
   // détail : qui a saisi, où en est l'écriture (parcours en étapes), puis les détails.
   const mine = isMine(it);
   const o = other();
-  const settle = it.kind === 'settlement';
+  const settle = isTransfer(it);
   const author = mine ? 'vous' : nameOf(it.author);
   const since = (iso) => { const n = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)); return n === 0 ? 'depuis aujourd’hui' : n === 1 ? 'depuis hier' : `depuis ${n} jours`; };
   const chipText = settle ? (mine ? `Versé par vous à ${o.display_name}` : `${author} vous a versé`)
@@ -1826,6 +2010,7 @@ function sheetView() {
   const pct = it.author_share_pct;
   const lines = [
     ['Date', fmtDay(it.spent_on)],
+    it.kind === 'pension' ? ['Mois', monthFr(it.pension_month)] : null,
     settle ? null : ['Catégorie', it.category],
     settle ? null : ['Partage', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
     settle ? null : [mine ? `Part de ${o.display_name}` : 'Votre part', formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))],
@@ -1842,7 +2027,10 @@ function sheetView() {
     : it.closed ? h('p', { class: 'muted small closed-note' }, `Comptes arrêtés au ${fmtDay(closedThrough())} : ${e ? 'elle' : 'il'} ne peut plus être corrigé${e} ni contesté${e}.`)
     : mine
       ? h('div', { class: 'row actions detail-actions' },
-        btn('Corriger', () => { S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
+        btn('Corriger', () => {
+          if (it.kind === 'pension') { S.sheet = { type: 'pension-pay', amend: it.id }; return render(); }
+          S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render();
+        }, 'btn'),
         btn('Annuler', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
       : h('div', { class: 'row actions detail-actions' },
         it.tacit ? null : btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
@@ -1894,7 +2082,7 @@ function threadRow(t, { hideCategory = false } = {}) {
   const e = linkedEntry(t);
   const tags = [t.kind === 'task' ? 'Tâche' : null, hideCategory ? null : t.category,
     t.due_on && t.status === 'open' ? `pour le ${fmtDay(t.due_on)}` : null,
-    e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.description} »` : null].filter(Boolean).join(' · ');
+    e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.kind === 'pension' ? itemTitle(e) : e.description} »` : null].filter(Boolean).join(' · ');
   return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}` },
     h('button', { class: 'item-btn', type: 'button', 'aria-label': `${t.title}${t.myTurn ? ' (à vous)' : ''}`, onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
       avatar(memberOf(t.author)),
@@ -1951,7 +2139,7 @@ function newThreadSheet() {
   const kind = draftOf('new:kind') || 'question';
   const cat = draftOf('new:cat') || entry?.category || 'Autre';
   const o = other();
-  return sheetWrap(h('h2', {}, entry ? `Question sur ${{ expense: 'une dépense', income: 'un revenu', settlement: 'un remboursement' }[entry.kind]}` : 'Nouvelle question ou tâche'),
+  return sheetWrap(h('h2', {}, entry ? `Question sur ${{ expense: 'une dépense', income: 'un revenu', settlement: 'un remboursement', pension: 'un versement de pension' }[entry.kind]}` : 'Nouvelle question ou tâche'),
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
     h('div', { class: 'seg' }, [['question', 'Question'], ['task', 'Tâche']].map(([k, l]) =>
       h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': String(kind === k), onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),

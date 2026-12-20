@@ -3,7 +3,7 @@
   const KEY = 'fake_db';
   const load = () => {
     const db = JSON.parse(localStorage.getItem(KEY) || 'null') || (window.__FAKE_SEED && structuredClone(window.__FAKE_SEED)) || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
-    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= [];
+    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= []; db.pension_terms ||= [];
     return db;
   };
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
@@ -19,7 +19,7 @@
     const hhRow = (db, hid) => {
       let row = db.households.find((x) => x.id === hid);
       if (!row) {
-        row = { id: hid, name: db.invitations.find((i) => i.household_id === hid)?.name || 'Famille', auto_accept_days: null, auto_accept_since: null, auto_accept_proposed_days: null, auto_accept_proposed_by: null, closed_through: null, closed_net: null, closure_proposed_through: null, closure_proposed_net: null, closure_proposed_by: null };
+        row = { id: hid, name: db.invitations.find((i) => i.household_id === hid)?.name || 'Famille', auto_accept_days: null, auto_accept_since: null, auto_accept_proposed_days: null, auto_accept_proposed_by: null, closed_through: null, closed_net: null, closure_proposed_through: null, closure_proposed_net: null, closure_proposed_by: null, pension_proposed_by: null, pension_proposed_payer: null, pension_proposed_amount: null, pension_proposed_from: null, pension_proposed_due_day: null };
         db.households.push(row);
       }
       return row;
@@ -30,7 +30,7 @@
       const slot = (u) => db.members.find((m) => m.user_id === u)?.slot;
       let pending = 0, net = 0;
       for (const e of db.entries) {
-        if (e.household_id !== hid || e.kind === 'void' || e.spent_on > through) continue;
+        if (e.household_id !== hid || e.kind === 'void' || e.kind === 'pension' || e.spent_on > through) continue;
         if (db.entries.some((n) => n.supersedes === e.id)) continue;
         const last = db.reviews.filter((r) => r.entry_id === e.id).sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).at(-1);
         const status = last ? last.decision : h.closed_through && e.spent_on <= h.closed_through ? 'accepted' : 'pending';
@@ -101,7 +101,13 @@
             if (db.entries.some((e) => e.id === row.id)) return err('duplicate', '23505');
             if (db.entries.some((e) => e.supersedes && e.supersedes === row.supersedes)) return err('entries_one_successor', '23505');
             if (row.supersedes && db.entries.find((e) => e.id === row.supersedes)?.author !== db.session.uid) return err('only_author_can_amend', '42501');
-            if ((row.kind !== 'void' && isClosed(db, hh, row.spent_on)) || (row.supersedes && isClosed(db, hh, db.entries.find((e) => e.id === row.supersedes)?.spent_on))) return err('period_closed', '42501');
+            if (row.kind === 'pension') {
+              const t = db.pension_terms.filter((x) => x.household_id === hh && x.from_month <= row.pension_month).sort((a, b) => (a.from_month < b.from_month ? 1 : -1))[0];
+              if (!t || !t.amount_cents) return err('no_pension', '22023');
+              if (t.payer !== db.session.uid) return err('not_the_payer', '42501');
+            }
+            const prevKind = row.supersedes && db.entries.find((e) => e.id === row.supersedes)?.kind;
+            if (row.kind !== 'pension' && prevKind !== 'pension' && (row.kind !== 'void' && isClosed(db, hh, row.spent_on)) || (row.supersedes && isClosed(db, hh, db.entries.find((e) => e.id === row.supersedes)?.spent_on))) return err('period_closed', '42501');
             Object.assign(row, { author: db.session.uid, created_at: nowIso(db) });
             db.entries.push(row);
           } else if (name === 'threads') {
@@ -138,7 +144,7 @@
           const row = hhRow(db, hh); save(db);
           return ok(q.single ? row : [row]);
         }
-        const src = { recurrences: db.recurrences, members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
+        const src = { pension_terms: db.pension_terms, recurrences: db.recurrences, members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
         const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
         return q.single ? ok(rows[0] || null) : ok(rows);
       };
@@ -206,6 +212,22 @@
           if (a.p_accept) Object.assign(h, { closed_through: through, closed_net: net });
           Object.assign(h, { closure_proposed_through: null, closure_proposed_net: null, closure_proposed_by: null });
           ev(a.p_accept ? 'closure_accepted' : mine ? 'closure_withdrawn' : 'closure_refused', through, net);
+        }
+        save(db); return ok(null);
+      }
+      if (fn === 'propose_pension' || fn === 'answer_pension') {
+        const hid = myHh(db); if (!hid) return err('not_a_member');
+        const h = hhRow(db, hid);
+        if (fn === 'propose_pension') {
+          if (db.members.filter((m) => m.household_id === hid).length !== 2) return err('partner_missing');
+          if (!db.members.some((m) => m.household_id === hid && m.user_id === a.p_payer)) return err('bad_payer');
+          if (!(a.p_amount >= 0) || !/-01$/.test(a.p_from) || !(a.p_due_day >= 1 && a.p_due_day <= 28)) return err('bad_pension');
+          Object.assign(h, { pension_proposed_by: me.uid, pension_proposed_payer: a.p_payer, pension_proposed_amount: a.p_amount, pension_proposed_from: a.p_from, pension_proposed_due_day: a.p_due_day });
+        } else {
+          if (!h.pension_proposed_by) return err('no_proposal');
+          if (a.p_accept && h.pension_proposed_by === me.uid) return err('cannot_accept_own_proposal');
+          if (a.p_accept) db.pension_terms.push({ id: uid(), household_id: hid, payer: h.pension_proposed_payer, amount_cents: h.pension_proposed_amount, from_month: h.pension_proposed_from, due_day: h.pension_proposed_due_day, proposed_by: h.pension_proposed_by, accepted_by: me.uid, created_at: nowIso(db) });
+          Object.assign(h, { pension_proposed_by: null, pension_proposed_payer: null, pension_proposed_amount: null, pension_proposed_from: null, pension_proposed_due_day: null });
         }
         save(db); return ok(null);
       }

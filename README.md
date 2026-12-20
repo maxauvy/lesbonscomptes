@@ -7,6 +7,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 
 - Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif), **ce qu'il a reçu pour les enfants** (revenu : allocation CAF…, dont il doit sa part à l'autre) ou **un virement qu'il a fait** à l'autre.
 - **Chaque mois** : une dépense ou un revenu qui revient (cantine, assurance, allocations) peut être reproposé chaque mois à son auteur, sur l'accueil : un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul, et l'autre parent valide comme d'habitude. Liste et modification dans *Réglages → Chaque mois*.
+- **Pension alimentaire**, suivie **à part du solde des frais** : les deux parents s'accordent sur les modalités (qui verse, combien, depuis quel mois, avant quel jour ; l'un propose dans *Réglages*, l'autre accepte). Chaque mois, le parent qui verse enregistre son virement (en une ou plusieurs fois), l'autre confirme la réception. L'accueil montre le mois en cours et les retards ; le relevé a sa section « Pension alimentaire ». Une révision (indexation, nouveau jugement) s'applique à partir du mois choisi, les mois d'avant gardent leur montant. La clôture des comptes ne la concerne pas.
 - L'**autre parent valide, ou répond « Pas d'accord »** en expliquant pourquoi. Seul ce qui est validé est pris en compte dans le solde ; ce qui attend une validation est montré à part ; ce qui a reçu un « Pas d'accord » est exclu.
 - **Validation automatique (facultative, si les deux l'acceptent)** : une dépense ou un remboursement resté **sans aucune réponse** pendant 7, 15 ou 30 jours est « validé d'office », pour qu'un parent qui ne répond pas ne bloque pas tout. On peut toujours répondre « Pas d'accord » ensuite, et la date de validation d'office est affichée sur chaque dépense en attente. La règle se propose à la création de l'espace ou dans *Réglages* ; elle ne s'applique et ne change que si **l'autre parent l'accepte**, et chaque étape est gardée dans un historique. Pour ce qui attendait déjà, le délai part du jour de l'acceptation.
 - **Arrêter les comptes (clôture)** : par exemple chaque mois, l'un propose « comptes arrêtés au 30/11 : tel solde », l'autre accepte (*Réglages → Arrêter les comptes*, ou la carte sur l'accueil). C'est possible une fois que plus rien n'attend de réponse jusqu'à cette date. Ensuite, jusqu'à cette date, plus rien ne s'ajoute, ne se corrige, ne s'annule ni ne se conteste : on ne revient plus sur le passé. Une dépense avec un « Pas d'accord » reste alors définitivement hors des comptes. Si le solde change entre la proposition et la réponse, l'acceptation est refusée.
@@ -104,6 +105,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/007_rappels_aux_couleurs.sql`** (après la 006) : e-mails de rappel aux couleurs de l'application, avec le logo. Pensez aussi à recoller le modèle du code de connexion (étape 3.2).
 - **`supabase/migrations/008_categories_questions.sql`** (après la 007) : une catégorie pour les questions et tâches. Sans elle, l'application fonctionne : les questions partent sans catégorie (celle de la dépense liée, sinon « Autre », à l'affichage).
 - **`supabase/migrations/009_revenus_recurrents.sql`** (après la 008) : les revenus (allocation CAF…) et les mouvements de chaque mois. Sans elle, l'application fonctionne mais ne propose ni l'un ni l'autre.
+- **`supabase/migrations/010_pension.sql`** (après la 009) : la pension alimentaire. Coller le fichier en entier (deux transactions à la suite). Sans elle, l'application fonctionne, sans la pension.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -130,7 +132,7 @@ Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque m
 | Colonne | Dépense | Remboursement | Question / Tâche | Réponse |
 |---|---|---|---|---|
 | `Date` | date de la dépense | date du remboursement | date de création (ignorée à l'import) | date d'envoi (ignorée à l'import) |
-| `Type` | `Dépense` ou `Revenu` | `Remboursement` | `Question` ou `Tâche` | `Réponse` |
+| `Type` | `Dépense` ou `Revenu` | `Remboursement` (ou `Pension`, exportée seulement) | `Question` ou `Tâche` | `Réponse` |
 | `Par` | qui a payé (ou reçu, pour un revenu) | qui a remboursé | qui l'a posée | qui a répondu |
 | `Description` | ce qui a été payé | libellé (facultatif) | le titre | le titre de la question visée |
 | `Catégorie` | `Scolarité`, `Santé`… (sinon `Autre`) | — | la même liste (facultative : sinon celle de la dépense liée, ou `Autre`) | — |
@@ -191,7 +193,6 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 Répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
 - **Accord avant de dépenser** pour les frais exceptionnels (« stage de février, environ 250 €, à 50 % ? »), puis la dépense réelle rattachée à cet accord.
 - **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : seul le reste à charge se partage.
-- **Pension alimentaire** : montant fixé par jugement, suivi mois par mois (versée / reçue, retards), hors du solde des frais, avec une section dans le relevé.
 - **E-mail d'alerte** quand un second facteur est ajouté ou supprimé sur son compte.
 
 ## Développement
