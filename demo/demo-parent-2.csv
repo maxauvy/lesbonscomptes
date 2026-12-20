@@ -1,25 +1,25 @@
-Date;Type;Description;Catégorie;Montant (€);Part de l’auteur (%);Note;Écriture
-2026-09-02;Dépense;Assurance scolaire;École;12,00;50;;
-2026-09-06;Dépense;Jean et t-shirts;Vêtements;58,30;50;;
-2026-09-12;Dépense;Coiffeur;Autre;16,00;50;;
-2026-09-20;Dépense;Piscine (carte 10 entrées);Loisirs;35,00;50;;
-2026-09-26;Dépense;Garde périscolaire septembre;Garde;94,50;50;;
-2026-10-09;Dépense;Ophtalmologiste;Santé;25,00;50;;
-2026-10-14;Dépense;Lunettes (reste à charge);Santé;89,00;50;;
-2026-10-21;Dépense;Stage multisport vacances de Toussaint;Activités;140,00;50;;
-2026-10-28;Dépense;Garde périscolaire octobre;Garde;81,00;50;;
-2026-11-03;Dépense;Sortie scolaire au musée;École;8,50;50;;
-2026-11-11;Remboursement;Virement remboursement septembre;;95,00;;;
-2026-11-16;Dépense;Pyjamas;Vêtements;27,90;50;;
-2026-11-25;Dépense;Garde périscolaire novembre;Garde;88,20;50;;
-2026-11-29;Dépense;Train week-end grands-parents;Transport;46,00;30;Billet enfant, j’en prends la plus grande part;
-2026-12-03;Dépense;Pharmacie (gastro);Santé;19,75;50;;
-2026-12-08;Dépense;Calendrier de l’Avent;Alimentation;9,90;100;;
-2026-12-12;Dépense;Classe verte (acompte);École;120,00;50;Solde de 80 € à payer en janvier;
-2026-12-16;Dépense;Cinéma pendant la garde;Loisirs;17,00;70;;
-;Question;Licence judo : tu as le reçu pour le CE ?;;;;Mon CE rembourse 50 € sur présentation.;Licence judo 2026-2027
-;Question;Garde périscolaire : on garde le forfait ?;;;;Le forfait mensuel reviendrait moins cher que les tickets.;Garde périscolaire novembre
-2027-01-10;Tâche;Prendre rendez-vous chez le dentiste;;;;Contrôle annuel, le dernier date de juin.;
-;Réponse;Tu peux récupérer le manteau à l’école ?;;;;Oui, je passe vendredi.;
-;Réponse;Orthodontiste : la mutuelle rembourse combien ?;;;;60 % d’après leur site, je vérifie.;
-;Réponse;Inscrire au stage de février;;;;Je préfère le stage multisport, comme à la Toussaint.;
+Date;Type;Description;Catégorie;Montant (€);Part du payeur (%);Note;Échéance;À propos de
+2026-09-02;Dépense;Assurance scolaire;École;12,00;50;;;
+2026-09-06;Dépense;Jean et t-shirts;Vêtements;58,30;50;;;
+2026-09-12;Dépense;Coiffeur;Autre;16,00;50;;;
+2026-09-20;Dépense;Piscine (carte 10 entrées);Loisirs;35,00;50;;;
+2026-09-26;Dépense;Garde périscolaire septembre;Garde;94,50;50;;;
+2026-10-09;Dépense;Ophtalmologiste;Santé;25,00;50;;;
+2026-10-14;Dépense;Lunettes (reste à charge);Santé;89,00;50;;;
+2026-10-21;Dépense;Stage multisport vacances de Toussaint;Activités;140,00;50;;;
+2026-10-28;Dépense;Garde périscolaire octobre;Garde;81,00;50;;;
+2026-11-03;Dépense;Sortie scolaire au musée;École;8,50;50;;;
+2026-11-11;Remboursement;Virement : remboursement de septembre;;95,00;;;;
+2026-11-16;Dépense;Pyjamas;Vêtements;27,90;50;;;
+2026-11-25;Dépense;Garde périscolaire novembre;Garde;88,20;50;;;
+2026-11-29;Dépense;Train week-end grands-parents;Transport;46,00;30;Billet enfant, j’en prends la plus grande part;;
+2026-12-03;Dépense;Pharmacie (gastro);Santé;19,75;50;;;
+2026-12-08;Dépense;Calendrier de l’Avent;Alimentation;9,90;100;;;
+2026-12-12;Dépense;Classe verte (acompte);École;120,00;50;Solde de 80 € à payer en janvier;;
+2026-12-16;Dépense;Cinéma pendant la garde;Loisirs;17,00;70;;;
+;Question;Licence judo : tu as le reçu pour le CE ?;;;;Mon CE rembourse 50 € sur présentation.;;Licence judo 2026-2027
+;Question;Garde périscolaire : on garde le forfait ?;;;;Le forfait mensuel reviendrait moins cher que les tickets.;;Garde périscolaire novembre
+;Tâche;Prendre rendez-vous chez le dentiste;;;;Contrôle annuel, le dernier date de juin.;2027-01-10;
+;Réponse;Tu peux récupérer le manteau à l’école ?;;;;Oui, je passe vendredi.;;
+;Réponse;Orthodontiste : la mutuelle rembourse combien ?;;;;60 % d’après leur site, je vérifie.;;
+;Réponse;Inscrire au stage de février;;;;Je préfère le stage multisport, comme à la Toussaint.;;

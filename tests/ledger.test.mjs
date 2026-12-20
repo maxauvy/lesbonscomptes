@@ -195,30 +195,67 @@ test('empreinte des discussions : séparée, déterministe, sensible à toute al
   assert.equal((await journalDigest([], [])).short, '—');
 });
 
-// ------------------------------------------------------------ import CSV
-import { parseCsv, csvToEntries } from '../ledger.js';
+// ------------------------------------------------------------ CSV (export et import)
+import { parseCsv, importCsv, exportCsv, CSV_COLUMNS } from '../ledger.js';
 import { readFileSync } from 'node:fs';
 
 const OPTS = { myName: 'Alice', otherName: 'Bob', today: '2026-12-18' };
+const nameOfTest = (id) => ({ [A]: 'Alice', [B]: 'Bob' }[id]);
 
 test('parseCsv : séparateurs, guillemets, BOM, sauts de ligne', () => {
-  assert.deepEqual(parseCsv('﻿a;b\r\n"x;y";"il dit ""oui"""\n'), [['a', 'b'], ['x;y', 'il dit "oui"']]);
+  assert.deepEqual(parseCsv('\ufeffa;b\r\n"x;y";"il dit ""oui"""\n'), [['a', 'b'], ['x;y', 'il dit "oui"']]);
   assert.deepEqual(parseCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
   assert.deepEqual(parseCsv('a\tb\n"multi\nligne"\t2\n\n'), [['a', 'b'], ['multi\nligne', '2']]);
 });
 
-test('import : relit le fichier produit par l’export', () => {
-  const csv = '﻿"Date";"Type";"Payé/versé par";"Description";"Catégorie";"Montant (€)";"Part de l’auteur (%)";"Dû par l’autre (€)";"Statut";"Note"\r\n'
-    + '"2026-11-30";"Dépense";"Alice";"Cantine";"École";"72,80";"50";"36,40";"Validé";""\r\n'
-    + '"2026-12-01";"Remboursement";"Alice";"";"";"100,00";"";"100,00";"En attente";"\'-solde"\r\n'
-    + '"2026-12-02";"Dépense";"Bob";"Pharmacie";"Santé";"10,00";"50";"5,00";"Validé";""';
-  const r = csvToEntries(csv, OPTS);
-  assert.deepEqual(r.errors, []);
-  assert.equal(r.entries.length, 2);
-  assert.deepEqual(r.entries[0].entry, { kind: 'expense', amount_cents: 7280, spent_on: '2026-11-30', note: null, description: 'Cantine', category: 'École', author_share_pct: 50 });
-  assert.deepEqual(r.entries[1].entry, { kind: 'settlement', amount_cents: 10000, spent_on: '2026-12-01', note: '-solde', description: null });
-  assert.equal(r.skipped.length, 1);                 // payée par Bob : à lui de l'importer
-  assert.match(r.skipped[0].reason, /Bob/);
+test('export : colonnes, libellés du quotidien, statuts, questions suivies de leurs réponses, formules neutralisées', () => {
+  const entries = [
+    exp('Cantine', A, 7280, 50, { spent_on: '2026-11-30' }),
+    { id: 's1', author: A, kind: 'settlement', supersedes: null, amount_cents: 10000, spent_on: '2026-12-01', description: null, note: '-solde', created_at: ts() },
+    exp('=HYPERLINK("x")', B, 1000, 30, { category: 'Santé' }),
+  ];
+  const reviews = [rev('r1', 'Cantine', B, 'accepted'), rev('r2', '=HYPERLINK("x")', A, 'contested', { comment: 'non' })];
+  const items = buildState(entries, reviews, members).items;
+  const t1 = thr('Remboursée ?', B, { entry_id: 'Cantine', body: 'Par la mutuelle' });
+  const t2 = thr('Dentiste', A, { kind: 'task', due_on: '2027-01-10' });
+  const threads = buildThreads([t1, t2], [pst('p1', t1.id, A, 'reply', 'Oui'), pst('p2', t1.id, B, 'resolved', null)], A, entries).list;
+  const rows = parseCsv(exportCsv({ items, threads, nameOf: nameOfTest }));
+  assert.deepEqual(rows[0], CSV_COLUMNS);
+  const at = (r, c) => r[CSV_COLUMNS.indexOf(c)];
+  assert.deepEqual(rows.slice(1).map((r) => [at(r, 'Type'), at(r, 'Par'), at(r, 'Description'), at(r, 'Statut')]), [
+    ['Dépense', 'Alice', 'Cantine', 'Validée'],
+    ['Remboursement', 'Alice', '', 'En attente'],                 // même date que la suivante, saisi avant
+    ['Dépense', 'Bob', '\'=HYPERLINK("x")', 'Pas d’accord'],
+    ['Question', 'Bob', 'Remboursée ?', 'Répondue'],
+    ['Réponse', 'Alice', 'Remboursée ?', ''],
+    ['Tâche', 'Alice', 'Dentiste', 'En cours'],
+  ]);
+  assert.deepEqual([at(rows[1], 'Montant (€)'), at(rows[1], 'Part du payeur (%)'), at(rows[1], 'Dû par l’autre (€)')], ['72,80', '50', '36,40']);
+  assert.equal(at(rows[2], 'Note'), '\'-solde');
+  assert.equal(at(rows[4], 'À propos de'), 'Cantine');
+  assert.equal(at(rows[6], 'Échéance'), '2027-01-10');
+});
+
+test('aller-retour : ce qu’Alice exporte, Alice le réimporte dans un espace vide (sa part seulement)', () => {
+  const entries = [
+    exp('Cantine', A, 7280, 50, { spent_on: '2026-11-30', note: '=1+1' }),
+    exp('Pharmacie', B, 1000, 50),
+    { id: 's1', author: A, kind: 'settlement', supersedes: null, amount_cents: 10000, spent_on: '2026-12-01', description: 'Virement', note: null, created_at: ts() },
+  ];
+  const items = buildState(entries, [], members).items;
+  const tA = thr('Cantine : tarif réduit ?', A, { entry_id: 'Cantine', body: 'On y a droit ?' });
+  const tB = thr('Mutuelle ?', B);
+  const threads = buildThreads([tA, tB], [pst('p1', tB.id, A, 'reply', 'Je regarde')], A, entries).list;
+  const r = importCsv(exportCsv({ items, threads, nameOf: nameOfTest }), { ...OPTS, myId: 'A2', items: [], threads: [] });
+  assert.deepEqual([r.errors, r.warnings], [[], []]);
+  assert.deepEqual(r.entries.map((x) => x.entry), [
+    { kind: 'expense', amount_cents: 7280, spent_on: '2026-11-30', note: '=1+1', description: 'Cantine', category: 'École', author_share_pct: 50 },
+    { kind: 'settlement', amount_cents: 10000, spent_on: '2026-12-01', note: null, description: 'Virement' },
+  ]);
+  assert.deepEqual(r.threads.map((x) => x.thread), [{ kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, entryIndex: 0 }]);
+  // Pharmacie et la question de Bob : à Bob de les importer ; la réponse d'Alice attend la question de Bob.
+  assert.equal(r.skipped.length, 3);
+  assert.match(r.skipped.map((x) => x.reason).join(' | '), /Bob.*Bob.*importez d’abord/);
 });
 
 test('import : erreurs ligne par ligne, catégorie inconnue, doublons', () => {
@@ -231,7 +268,7 @@ test('import : erreurs ligne par ligne, catégorie inconnue, doublons', () => {
     + '01/12/2026,"12,5",Judo,Sport,\n'      // catégorie inconnue -> Autre, part 50 par défaut
     + '2026-12-03,20,Cantine,ecole,30';     // déjà présente
   const existing = [{ kind: 'expense', spent_on: '2026-12-03', amount_cents: 2000, description: 'cantine' }];
-  const r = csvToEntries(csv, { ...OPTS, existing });
+  const r = importCsv(csv, { ...OPTS, existing });
   assert.deepEqual(r.errors.map((e) => e.line), [2, 3, 4, 5, 6]);
   assert.equal(r.entries.length, 1);
   assert.deepEqual(r.entries[0].entry, { kind: 'expense', amount_cents: 1250, spent_on: '2026-12-01', note: null, description: 'Judo', category: 'Autre', author_share_pct: 50 });
@@ -239,15 +276,62 @@ test('import : erreurs ligne par ligne, catégorie inconnue, doublons', () => {
   assert.deepEqual(r.skipped.map((s) => s.line), [8]);
 });
 
-test('import : en-tête sans Date/Montant refusé, payeur inconnu signalé', () => {
-  assert.match(csvToEntries('a;b\n1;2', OPTS).errors[0].reason, /Date/);
-  const r = csvToEntries('Date;Montant;Description;Payé par\n2026-12-01;5;X;Eve', OPTS);
-  assert.match(r.errors[0].reason, /Payeur inconnu/);
+test('import : en-tête sans Date/Montant refusé, « Par » inconnu signalé, colonne inconnue signalée, type inconnu', () => {
+  assert.match(importCsv('a;b\n1;2', OPTS).errors[0].reason, /Date/);
+  const r = importCsv('Date;Montant;Description;Par;Humeur\n2026-12-01;5;X;Eve;bonne', OPTS);
+  assert.match(r.errors[0].reason, /« Par » inconnu/);
+  assert.deepEqual(r.warnings.map((w) => [w.line, w.reason]), [[1, 'Colonne « Humeur » inconnue : ignorée.']]);
+  assert.match(importCsv('Type;Date;Montant\nVirement;2026-12-01;5', OPTS).errors[0].reason, /Type inconnu/);
+  // « moi » et le prénom de l'utilisateur, sans accents ni majuscules, sont acceptés
+  assert.equal(importCsv('Date;Montant;Description;Par\n2026-12-01;5;X;moi\n2026-12-01;6;Y;ALICE', OPTS).entries.length, 2);
+});
+
+test('import : questions, tâches et réponses', () => {
+  const csv = 'Type;Par;Description;Montant;Date;Note;Échéance;À propos de\n'
+    + 'Dépense;Alice;Cantine;20;2026-12-01;;;\n'
+    + 'Question;Alice;Cantine : tarif réduit ?;;;On y a droit ?;;Cantine\n'        // lien vers une dépense du même fichier
+    + 'Tâche;;Prendre rdv dentiste;;;Contrôle annuel;2026-12-28;\n'                // échéance future autorisée
+    + 'Question;;Lunettes;;;;;Pharmacie\n'                                         // lien vers une dépense existante
+    + 'Question;;Inconnue;;;;;Dépense fantôme\n'                                   // lien introuvable : avertissement
+    + 'Réponse;;Cantine : tarif réduit ?;;;Je regarde demain;;\n'                  // réponse à une question du fichier
+    + 'Réponse;;Sortie au zoo ?;;;Oui pour moi;;\n'                                // réponse à une question existante
+    + 'Réponse;;Sortie au zoo ?;;;Déjà dit;;\n'                                    // doublon d'une réponse existante
+    + 'Réponse;;Question absente;;;Coucou;;\n'                                     // question introuvable : ignorée
+    + 'Question;Bob;Question de Bob;;;;;\n'                                        // écrite par l'autre : ignorée
+    + 'Question;;Sortie au zoo ?;;;;;\n'                                           // déjà présente
+    + 'Réponse;;Lunettes;;;;;\n'                                                   // message vide : erreur
+    + 'Tâche;;Date fausse;;;;31/02/2026;\n'                                        // échéance invalide : erreur
+    + 'Question;;Avec échéance;;;;2026-12-30;';                                    // échéance sur une question : avertissement
+  const threads = [{ id: 'th-zoo', title: 'Sortie au zoo ?', posts: [{ author: 'me', kind: 'reply', body: 'Déjà dit' }] }];
+  const items = [{ id: 'e-pharma', description: 'Pharmacie' }];
+  const r = importCsv(csv, { ...OPTS, myId: 'me', items, threads });
+  assert.equal(r.entries.length, 1);
+  assert.deepEqual(r.threads.map((x) => x.thread), [
+    { kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, entryIndex: 0 },
+    { kind: 'task', title: 'Prendre rdv dentiste', body: 'Contrôle annuel', due_on: '2026-12-28' },
+    { kind: 'question', title: 'Lunettes', body: null, due_on: null, entryId: 'e-pharma' },
+    { kind: 'question', title: 'Inconnue', body: null, due_on: null },
+    { kind: 'question', title: 'Avec échéance', body: null, due_on: null },
+  ]);
+  assert.deepEqual(r.posts.map((x) => x.post), [
+    { threadIndex: 0, body: 'Je regarde demain' },
+    { threadId: 'th-zoo', body: 'Oui pour moi' },
+  ]);
+  assert.deepEqual(r.skipped.map((x) => x.line), [9, 10, 11, 12]);
+  assert.match(r.skipped[1].reason, /importez d’abord/);
+  assert.deepEqual(r.errors.map((x) => x.line), [13, 14]);
+  assert.deepEqual(r.warnings.map((x) => x.line), [6, 15]);
+});
+
+test('import : questions ignorées si la fonctionnalité n’est pas activée', () => {
+  const r = importCsv('Type;Description;Note\nQuestion;Test;\n', { ...OPTS, threads: null });
+  assert.equal(r.threads.length, 0);
+  assert.match(r.skipped[0].reason, /pas encore activées/);
 });
 
 test('jeux de démo : parent 1, parent 2, puis parent 1 à nouveau importent tout', () => {
   const read = (f) => readFileSync(new URL(`../demo/${f}`, import.meta.url), 'utf8');
-  const A = { myName: 'Alice', otherName: 'Bob', myId: 'A' }, B = { myName: 'Bob', otherName: 'Alice', myId: 'B' };
+  const PA = { myName: 'Alice', otherName: 'Bob', myId: 'A' }, PB = { myName: 'Bob', otherName: 'Alice', myId: 'B' };
   // Simule la base : ce qui a été importé jusque-là.
   const items = [], threads = [];
   const apply = (r, author) => {
@@ -255,24 +339,25 @@ test('jeux de démo : parent 1, parent 2, puis parent 1 à nouveau importent tou
     const tids = r.threads.map(({ thread }) => { const id = `t${threads.length}`; threads.push({ id, author, title: thread.title, entry_id: thread.entryId ?? ids[thread.entryIndex] ?? null, posts: [] }); return id; });
     for (const { post } of r.posts) threads.find((t) => t.id === (post.threadId ?? tids[post.threadIndex])).posts.push({ author, kind: 'reply', body: post.body });
   };
-  const run = (f, who) => csvToEntries(read(f), { ...OPTS, ...who, existing: items.filter((e) => e.author === who.myId), items, threads });
+  const run = (f, who) => importCsv(read(f), { ...OPTS, ...who, existing: items.filter((e) => e.author === who.myId), items, threads });
 
-  const r1 = run('demo-parent-1.csv', A);
+  const r1 = run('demo-parent-1.csv', PA);
   assert.deepEqual([r1.errors, r1.warnings], [[], []]);
   assert.deepEqual([r1.entries.length, r1.threads.length, r1.posts.length, r1.skipped.length], [20, 3, 0, 3]);   // réponses : questions de Bob pas encore là
   apply(r1, 'A');
 
-  const r2 = run('demo-parent-2.csv', B);
+  const r2 = run('demo-parent-2.csv', PB);
   assert.deepEqual([r2.errors, r2.warnings, r2.skipped], [[], [], []]);
   assert.deepEqual([r2.entries.length, r2.threads.length, r2.posts.length], [18, 3, 3]);
   apply(r2, 'B');
   assert.ok(threads.find((t) => t.title.startsWith('Licence judo')).entry_id, 'question de Bob liée à la dépense d’Alice');
+  assert.ok(threads.find((t) => t.title.startsWith('Inscrire au stage')), 'tâche avec échéance');
 
-  const r3 = run('demo-parent-1.csv', A);                        // 2e passage : seules les réponses restent
+  const r3 = run('demo-parent-1.csv', PA);                       // 2e passage : seules les réponses restent
   assert.deepEqual([r3.errors, r3.warnings], [[], []]);
   assert.deepEqual([r3.entries.length, r3.threads.length, r3.posts.length], [0, 0, 3]);
   apply(r3, 'A');
-  assert.equal(csvToEntries(read('demo-parent-1.csv'), { ...OPTS, ...A, existing: items.filter((e) => e.author === 'A'), items, threads }).posts.length, 0);
+  assert.equal(importCsv(read('demo-parent-1.csv'), { ...OPTS, ...PA, existing: items.filter((e) => e.author === 'A'), items, threads }).posts.length, 0);
   assert.equal(threads.length, 6);
   assert.ok(threads.every((t) => t.posts.length === 1));
 });
@@ -294,47 +379,6 @@ test('spendByCategory : par catégorie et par payeur, contestées et virements e
   const dec = spendByCategory(items, { from: '2026-12-01', to: '2026-12-31' });
   assert.deepEqual(dec.rows.map((r) => [r.category, r.total]), [['École', 5000], ['Santé', 1000]]);
   assert.equal(spendByCategory([], {}).rows.length, 0);
-});
-
-test('import : questions, tâches et réponses', () => {
-  const csv = 'Type;Auteur;Date;Description;Montant;Note;Écriture\n'
-    + 'Dépense;Alice;2026-12-01;Cantine;20;;\n'
-    + 'Question;Alice;;Cantine : tarif réduit ?;;On y a droit ?;Cantine\n'          // lien vers l'écriture du même fichier
-    + 'Tâche;;2026-12-28;Prendre rdv dentiste;;Contrôle annuel;\n'                 // échéance future autorisée
-    + 'Question;;;Lunettes;;;Pharmacie\n'                                         // lien vers une écriture existante
-    + 'Question;;;Inconnue;;;Écriture fantôme\n'                                  // lien introuvable : avertissement
-    + 'Réponse;;;Cantine : tarif réduit ?;;Je regarde demain;\n'                  // réponse à une question du fichier
-    + 'Réponse;;;Sortie au zoo ?;;Oui pour moi;\n'                                // réponse à une question existante
-    + 'Réponse;;;Sortie au zoo ?;;Déjà dit;\n'                                    // doublon d'une réponse existante
-    + 'Réponse;;;Question absente;;Coucou;\n'                                     // question introuvable : ignorée
-    + 'Question;Bob;;Question de Bob;;;\n'                                        // écrite par l'autre : ignorée
-    + 'Question;;;Sortie au zoo ?;;;\n'                                           // déjà présente
-    + 'Réponse;;;Lunettes;;;\n'                                                   // message vide : erreur
-    + 'Tâche;;31/02/2026;Date fausse;;;';                                         // date invalide : erreur
-  const threads = [{ id: 'th-zoo', title: 'Sortie au zoo ?', posts: [{ author: 'me', kind: 'reply', body: 'Déjà dit' }] }];
-  const items = [{ id: 'e-pharma', description: 'Pharmacie' }];
-  const r = csvToEntries(csv, { ...OPTS, myId: 'me', items, threads });
-  assert.equal(r.entries.length, 1);
-  assert.deepEqual(r.threads.map((x) => x.thread), [
-    { kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, entryIndex: 0 },
-    { kind: 'task', title: 'Prendre rdv dentiste', body: 'Contrôle annuel', due_on: '2026-12-28' },
-    { kind: 'question', title: 'Lunettes', body: null, due_on: null, entryId: 'e-pharma' },
-    { kind: 'question', title: 'Inconnue', body: null, due_on: null },
-  ]);
-  assert.deepEqual(r.posts.map((x) => x.post), [
-    { threadIndex: 0, body: 'Je regarde demain' },
-    { threadId: 'th-zoo', body: 'Oui pour moi' },
-  ]);
-  assert.deepEqual(r.skipped.map((x) => x.line), [9, 10, 11, 12]);
-  assert.match(r.skipped[1].reason, /importez d’abord/);
-  assert.deepEqual(r.errors.map((x) => x.line), [13, 14]);
-  assert.deepEqual(r.warnings.map((x) => x.line), [6]);
-});
-
-test('import : questions ignorées si la fonctionnalité n’est pas activée', () => {
-  const r = csvToEntries('Type;Description;Note\nQuestion;Test;\n', { ...OPTS, threads: null });
-  assert.equal(r.threads.length, 0);
-  assert.match(r.skipped[0].reason, /pas encore activées/);
 });
 
 test('statusGroups : groupes vus par chaque parent, cohérents avec les soldes', () => {

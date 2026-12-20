@@ -6,11 +6,11 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 ## Comment ça marche
 
 - Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif) ou **un virement qu'il a fait** à l'autre.
-- L'**autre parent valide ou conteste**. Seules les écritures validées entrent dans le « solde confirmé » ; les écritures en attente sont montrées à part ; les contestées sont exclues.
+- L'**autre parent valide, ou répond « Pas d'accord »** en expliquant pourquoi. Seul ce qui est validé est pris en compte dans le solde ; ce qui attend une validation est montré à part ; ce qui a reçu un « Pas d'accord » est exclu.
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
 - **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**. Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
-- Export et import CSV, et deux **empreintes** (journal, discussions) à comparer de temps en temps entre les deux parents (voir plus bas).
+- Export et import CSV, et deux **codes de vérification** (dépenses, discussions) à comparer de temps en temps entre les deux parents : *Réglages → Vérifier que rien n'a été modifié (avancé)* (voir plus bas).
 
 ## Avant de commencer : qui contrôle quoi ?
 
@@ -63,7 +63,7 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 ### 6. Première connexion (à faire ensemble, 5 minutes)
 **Parent 1**
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
-2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Ajouter un autre appareil d'authentification » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
+2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Recevoir aussi les codes sur un autre téléphone » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
 3. Crée l'espace partagé en indiquant le **prénom** (provisoire) et l'**e-mail de l'autre parent** (vérifiez-le bien).
 4. Peut **commencer tout de suite**, sans attendre l'autre parent : tout ce qu'il saisit reste en attente de validation. L'encart « Inviter » de l'accueil propose un **message tout prêt** (lien + étapes) à envoyer par SMS, WhatsApp ou e-mail. L'invitation est prolongée de 7 jours à chaque écriture, et peut être renouvelée depuis cet encart.
 
@@ -73,29 +73,38 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 
 **Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
 
+## Vocabulaire de l'interface
+L'interface évite le jargon comptable. Correspondance avec le code et la base : *écriture* (`entries`) = « dépense » ou « remboursement » ; *contester* (`contested`) = « Pas d'accord » ; *second facteur* (TOTP) = « code de sécurité » / « application de codes » ; *justificatif* = « ticket ou facture » ; *empreinte* = « code de vérification ». Le CSV utilise les mêmes mots que l'interface.
+
 ## Mettre à jour une installation existante
 Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (SQL Editor → New query → coller → Run), **avant** de publier le nouveau code :
 - **`supabase/migrations/003_demarrer_seul.sql`** : le premier parent peut commencer avant que l'autre ait rejoint, prénom provisoire de l'autre parent, invitation prolongée tant qu'on l'utilise. Sans elle, l'ajout est refusé tant que l'espace n'a qu'un membre.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
-## Importer un CSV
+## Exporter et importer (CSV)
 
-**Réglages → Importer un CSV.** Le format est celui de l'export (séparateur `;`, virgule décimale) ; un fichier fait à la main convient aussi, avec au minimum les colonnes `Date` et `Montant`, et de préférence `Type`, `Description`, `Catégorie`, `Part de l’auteur (%)`, `Note` (et `Écriture` pour les questions, voir plus bas). Dates `AAAA-MM-JJ` ou `JJ/MM/AAAA`.
+**Réglages → Exporter en CSV** produit une **sauvegarde complète** lisible dans un tableur : dépenses et remboursements en cours, puis chaque question ou tâche suivie de ses réponses. **Réglages → Importer un CSV** relit exactement ce format. Séparateur `;`, virgule décimale, dates `AAAA-MM-JJ` (ou `JJ/MM/AAAA` à l'import).
 
-- Chacun n'importe que **ce que lui-même a payé ou versé** : si une colonne « Payé/versé par » est présente, les lignes de l'autre parent sont ignorées (c'est à lui de les importer). Tout arrive **en attente** de validation par l'autre.
-- Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une ligne identique à une écriture déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien.
-- Rien ne s'efface : une écriture importée par erreur s'annule une par une.
-
-**Questions, tâches et réponses** : même fichier, avec la colonne `Type` :
-
-| Type | Description | Note | Date | Écriture (colonne facultative) |
+| Colonne | Dépense | Remboursement | Question / Tâche | Réponse |
 |---|---|---|---|---|
-| `Question` | titre de la question | détails | ignorée | description d'une écriture à laquelle rattacher la question |
-| `Tâche` | ce qu'il faut faire | détails | échéance (facultative) | idem |
-| `Réponse` | titre de la question visée | le message | ignorée | — |
+| `Date` | date de la dépense | date du remboursement | date de création (ignorée à l'import) | date d'envoi (ignorée à l'import) |
+| `Type` | `Dépense` | `Remboursement` | `Question` ou `Tâche` | `Réponse` |
+| `Par` | qui a payé | qui a remboursé | qui l'a posée | qui a répondu |
+| `Description` | ce qui a été payé | libellé (facultatif) | le titre | le titre de la question visée |
+| `Catégorie` | `École`, `Santé`… (sinon `Autre`) | — | — | — |
+| `Montant (€)` | montant | montant | — | — |
+| `Part du payeur (%)` | part supportée par celui qui a payé (50 par défaut) | — | — | — |
+| `Dû par l’autre (€)`, `Statut` | calculées à l'export, ignorées à l'import | | | |
+| `Note` | note | note | détails | le message |
+| `Échéance` | — | — | pour une tâche (facultative) | — |
+| `À propos de` | — | — | description d'une dépense à laquelle rattacher la question | — |
 
-Comme pour les dépenses, chacun n'importe que ce qu'il a écrit lui-même. Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les questions et réponses déjà présentes sont ignorées. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
+- Chacun n'importe que **ce que lui-même a payé, versé ou écrit** : les lignes dont `Par` est l'autre parent sont ignorées (c'est à lui de les importer) ; `Par` vide ou `moi` = vous. Tout arrive **en attente** de validation par l'autre.
+- Un fichier fait à la main peut n'avoir que quelques colonnes : au minimum `Date` et `Montant` (sans colonne `Type`, chaque ligne est une dépense). Une colonne inconnue est signalée puis ignorée.
+- Un aperçu montre les lignes prêtes, les erreurs (avec le numéro de ligne) et les lignes ignorées avant d'envoyer quoi que ce soit. Une dépense identique à une dépense déjà présente (même date, type, montant et description) est ignorée : réimporter le même fichier n'ajoute rien. Les questions et réponses déjà présentes sont ignorées aussi.
+- Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
+- Rien ne s'efface : ce qui a été importé par erreur s'annule une par une.
 
 **Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs, plus des questions, des tâches et leurs réponses. À importer **dans cet ordre** :
 1. le parent qui a créé l'espace importe `demo-parent-1.csv` (ses réponses sont ignorées : les questions de l'autre n'existent pas encore) ;
@@ -126,7 +135,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ## Limites à connaître honnêtement
 
-1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, l'**empreinte du journal** (Réglages) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Une seconde **empreinte des discussions** fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas l'empreinte du journal. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
+1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, le **code de vérification des dépenses** (*Réglages → Vérifier que rien n'a été modifié*, techniquement une empreinte du journal) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Un second code, pour les **discussions**, fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas le premier. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
 2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Exportez le **CSV** chaque mois et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
@@ -140,7 +149,7 @@ Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie a
 
 ```bash
 npm install
-npm test            # 61 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
+npm test            # 62 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

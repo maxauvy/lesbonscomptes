@@ -171,21 +171,39 @@ export function netForUser(net, members, userId) {
 }
 
 // ---------------------------------------------------------------------
-// Import CSV.
-// Accepte le fichier produit par « Exporter en CSV » (séparateur « ; »,
-// virgule décimale) et des fichiers simples faits à la main (séparateur
-// « ; », « , » ou tabulation ; dates AAAA-MM-JJ ou JJ/MM/AAAA).
-// Règle de sécurité inchangée : chacun n'importe QUE ce que lui-même a payé
-// ou versé (la base refuserait de toute façon un autre auteur). Les lignes
-// payées par l'autre parent sont donc écartées, et tout ce qui est importé
-// arrive « en attente » de validation par l'autre parent.
+// CSV : un seul format pour l'export (sauvegarde complète) et l'import.
+//
+// Colonnes, dans l'ordre de l'export (séparateur « ; », virgule décimale) :
+//   Date · Type · Par · Description · Catégorie · Montant (€) ·
+//   Part du payeur (%) · Dû par l'autre (€) · Statut · Note · Échéance · À propos de
+//
+// Type : Dépense, Remboursement, Question, Tâche ou Réponse.
+//  - Dépense / Remboursement : Date, Montant ; pour une dépense aussi
+//    Description, Catégorie (sinon « Autre ») et Part du payeur (sinon 50).
+//  - Question / Tâche : Description = titre, Note = détails, Échéance (tâche,
+//    facultative), À propos de = description d'une dépense de l'espace.
+//  - Réponse : Description = titre de la question, Note = le message.
+// « Dû par l'autre » et « Statut » sont calculés à l'export et ignorés à
+// l'import. Un fichier fait à la main peut n'avoir que quelques colonnes
+// (au minimum Date et Montant s'il n'y a pas de colonne Type), séparées par
+// « ; », « , » ou une tabulation ; dates AAAA-MM-JJ ou JJ/MM/AAAA.
+//
+// Règle de sécurité : chacun n'importe QUE ce qu'il a lui-même payé, versé ou
+// écrit (la base refuserait de toute façon un autre auteur). Les lignes de
+// l'autre parent sont écartées, et tout ce qui est importé arrive « en
+// attente » de validation par l'autre parent.
 // ---------------------------------------------------------------------
 
 export const IMPORT_MAX_ROWS = 2000;
 
+export const CSV_COLUMNS = ['Date', 'Type', 'Par', 'Description', 'Catégorie', 'Montant (€)',
+  'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut', 'Note', 'Échéance', 'À propos de'];
+
+const TYPE_LABEL = { expense: 'Dépense', settlement: 'Remboursement', question: 'Question', task: 'Tâche', reply: 'Réponse' };
+
 /** Découpe un texte CSV en lignes de cellules (guillemets, "" et sauts de ligne gérés). */
 export function parseCsv(text) {
-  const s = String(text ?? '').replace(/^﻿/, '');
+  const s = String(text ?? '').replace(/^\ufeff/, '');
   const firstLine = s.split(/\r?\n/, 1)[0] ?? '';
   const count = (ch) => firstLine.split(ch).length - 1;
   const sep = [';', '\t', ','].reduce((best, ch) => (count(ch) > count(best) ? ch : best), ';');
@@ -208,19 +226,69 @@ export function parseCsv(text) {
   return rows.filter((r) => r.some((x) => x.trim() !== ''));
 }
 
-const norm = (v) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .toLowerCase().replace(/[’']/g, ' ').replace(/[^a-z0-9%€]+/g, ' ').trim();
+/** Sérialise des lignes en CSV « ; » (guillemets partout ; formules neutralisées pour les tableurs). */
+export function toCsv(rows) {
+  const esc = (v) => {
+    let x = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`;      // =HYPERLINK(…) & co. restent du texte
+    return `"${x.replace(/"/g, '""')}"`;
+  };
+  return rows.map((r) => r.map(esc).join(';')).join('\r\n');
+}
 
+const norm = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[’']/g, ' ').replace(/[^a-z0-9%€]+/g, ' ').trim();
+const euros = (cents) => (cents / 100).toFixed(2).replace('.', ',');
+
+/**
+ * Export complet de l'espace, vu par `myId` : dépenses et remboursements en
+ * cours (pas les annulés), puis chaque question / tâche suivie de ses réponses.
+ * @param items    S.view.items (buildState)
+ * @param threads  S.tview.list (buildThreads), ou [] si la fonctionnalité est absente
+ * @param nameOf   (userId) => prénom
+ * @returns {string} CSV sans BOM
+ */
+export function exportCsv({ items, threads = [], nameOf }) {
+  const rows = [CSV_COLUMNS];
+  const blank = () => Object.fromEntries(CSV_COLUMNS.map((c) => [c, '']));
+  const push = (o) => rows.push(CSV_COLUMNS.map((c) => o[c]));
+  const day = (iso) => String(iso ?? '').slice(0, 10);
+  const byTime = (a, b) => (a.spent_on === b.spent_on ? (a.created_at < b.created_at ? -1 : 1) : a.spent_on < b.spent_on ? -1 : 1);
+  const descOf = new Map(items.map((it) => [it.id, it.description || '']));
+  for (const it of [...items].sort(byTime)) {
+    const settle = it.kind === 'settlement';
+    push({ ...blank(),
+      Date: it.spent_on, Type: TYPE_LABEL[it.kind], Par: nameOf(it.author), Description: it.description || '',
+      Catégorie: it.category || '', 'Montant (€)': euros(it.amount_cents),
+      'Part du payeur (%)': settle ? '' : it.author_share_pct, 'Dû par l’autre (€)': euros(otherOwesCents(it)),
+      Statut: { accepted: settle ? 'Reçu' : 'Validée', pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
+      Note: it.note || '' });
+  }
+  const tStatus = (t) => (t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');
+  for (const t of [...threads].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))) {
+    push({ ...blank(), Date: day(t.created_at), Type: TYPE_LABEL[t.kind], Par: nameOf(t.author), Description: t.title,
+      Statut: tStatus(t), Note: t.body || '', Échéance: t.due_on || '',
+      'À propos de': t.entry_id ? (descOf.get(t.entryHead ?? t.entry_id) ?? descOf.get(t.entry_id) ?? '') : '' });
+    for (const p of (t.posts || []).filter((x) => x.kind === 'reply')) {
+      push({ ...blank(), Date: day(p.created_at), Type: 'Réponse', Par: nameOf(p.author), Description: t.title, Note: p.body || '' });
+    }
+  }
+  return toCsv(rows);
+}
+
+// En-têtes reconnus à l'import (après normalisation : minuscules, sans accents).
 const HEADERS = [
-  ['date', (k) => k === 'date' || k.startsWith('date ')],
+  ['date', (k) => k === 'date'],
   ['kind', (k) => k === 'type'],
-  ['payer', (k) => k.startsWith('paye') || k.startsWith('verse') || k === 'payeur' || k === 'auteur'],
-  ['description', (k) => k === 'description' || k === 'libelle'],
+  ['payer', (k) => k === 'par' || k === 'qui' || k === 'auteur' || k.startsWith('paye')],
+  ['description', (k) => k === 'description' || k === 'libelle' || k === 'titre'],
   ['category', (k) => k.startsWith('categorie')],
   ['amount', (k) => k.startsWith('montant')],
-  ['share', (k) => k.startsWith('part de l auteur') || k.startsWith('ma part') || k === 'part' || k === 'part %'],
-  ['note', (k) => k === 'note' || k === 'notes' || k === 'commentaire'],
-  ['entry', (k) => k === 'ecriture' || k.startsWith('ecriture liee') || k === 'sur l ecriture'],
+  ['share', (k) => k.startsWith('part du payeur') || k.startsWith('ma part') || k === 'part' || k === 'part %'],
+  ['note', (k) => k === 'note' || k === 'message' || k === 'details' || k === 'commentaire'],
+  ['due', (k) => k === 'echeance'],
+  ['about', (k) => k === 'a propos de'],
+  ['ignored', (k) => k.startsWith('du par l autre') || k === 'statut'],   // calculées à l'export
 ];
 
 function parseDay(v) {
@@ -240,47 +308,49 @@ const unprotect = (v) => String(v ?? '').replace(/^'(?=[=+\-@\t\r])/, '').trim()
 
 export const dupKey = (e) => [e.kind, e.spent_on, e.amount_cents, norm(e.description)].join('|');
 
+function kindOf(v) {
+  const t = norm(v);
+  if (t === '' || t.startsWith('depense')) return 'expense';
+  if (t.startsWith('rembours')) return 'settlement';
+  if (t === 'question') return 'question';
+  if (t.startsWith('tache')) return 'task';
+  if (t.startsWith('reponse')) return 'reply';
+  return null;
+}
+
 /**
- * Transforme un CSV en écritures, questions / tâches et réponses prêtes à envoyer
- * (sans id ni foyer).
- *
- * Colonne « Type » :
- *  - Dépense / Remboursement : écriture (Date et Montant obligatoires).
- *  - Question / Tâche : Description = titre, Note = détails ; pour une tâche,
- *    Date = échéance (facultative). Colonne facultative « Écriture » : description
- *    d'une écriture du foyer à laquelle rattacher la question.
- *  - Réponse : Description = titre de la question visée, Note = message.
- *    La question doit déjà exister (ou figurer plus haut dans le fichier).
- * Chacun n'importe que ce qu'il a lui-même écrit (colonne « Payé/versé par »,
- * « Auteur »…) ; tout le reste est écarté, comme l'exigerait la base.
+ * Lit un CSV et prépare dépenses, remboursements, questions / tâches et
+ * réponses à envoyer (sans id ni espace).
  *
  * @param text      contenu du fichier
  * @param myName    prénom de l'utilisateur courant
  * @param otherName prénom de l'autre parent
  * @param today     date du jour AAAA-MM-JJ (dates de dépense futures refusées)
- * @param existing  écritures déjà présentes de l'utilisateur (doublons écartés)
+ * @param existing  dépenses et remboursements déjà saisis par l'utilisateur (doublons écartés)
  * @param myId      identifiant de l'utilisateur (doublons de réponses)
- * @param items     écritures du foyer ({id, description}) pour la colonne « Écriture »
- * @param threads   questions du foyer ({id, title, posts:[{author, kind, body}]}),
+ * @param items     dépenses de l'espace ({id, description}) pour « À propos de »
+ * @param threads   questions de l'espace ({id, title, posts:[{author, kind, body}]}),
  *                  ou null si la fonctionnalité n'est pas activée sur la base
  * @returns {{ entries, threads, posts, skipped, errors, warnings }}
- *   posts[].post a soit `threadId` (question existante), soit `threadIndex`
- *   (indice dans `threads` d'une question créée par ce même import).
+ *   threads[].thread a soit `entryId` (dépense existante), soit `entryIndex`
+ *   (indice dans `entries` d'une dépense créée par ce même import) ;
+ *   posts[].post a soit `threadId`, soit `threadIndex`, sur le même principe.
  */
-export function csvToEntries(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [] }) {
+export function importCsv(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [] }) {
   const out = { entries: [], threads: [], posts: [], skipped: [], errors: [], warnings: [] };
   const rows = parseCsv(text);
   if (!rows.length) { out.errors.push({ line: 0, reason: 'Fichier vide.' }); return out; }
   const col = {};
   rows[0].forEach((h, i) => {
     const k = norm(h);
-    const hit = HEADERS.find(([name, test]) => col[name] == null && test(k));
-    if (hit) col[hit[0]] = i;
+    const hit = HEADERS.find(([name, test]) => (name === 'ignored' || col[name] == null) && test(k));
+    if (hit) { if (hit[0] !== 'ignored') col[hit[0]] = i; }
+    else if (k) out.warnings.push({ line: 1, reason: `Colonne « ${String(h).trim()} » inconnue : ignorée.` });
   });
-  if (col.kind == null) {              // sans colonne Type : uniquement des écritures
-    for (const req of ['date', 'amount']) {
+  if (col.kind == null) {              // sans colonne Type : uniquement des dépenses
+    for (const [req, label] of [['date', 'Date'], ['amount', 'Montant']]) {
       if (col[req] == null) {
-        out.errors.push({ line: 1, reason: `Colonne « ${req === 'date' ? 'Date' : 'Montant'} » introuvable dans l’en-tête.` });
+        out.errors.push({ line: 1, reason: `Colonne « ${label} » introuvable dans l’en-tête.` });
         return out;
       }
     }
@@ -297,8 +367,8 @@ export function csvToEntries(text, { myName, otherName, today, existing = [], my
   const newThreadByTitle = new Map();       // titre normalisé -> indice dans out.threads
   const itemByDesc = new Map();
   for (const it of items) if (it.description && !itemByDesc.has(norm(it.description))) itemByDesc.set(norm(it.description), it);
-  const seenReplies = new Set();
   const newEntryByDesc = new Map();         // description normalisée -> indice dans out.entries
+  const seenReplies = new Set();
   for (const t of threads || []) {
     for (const p of t.posts || []) if (p.kind === 'reply' && p.author === myId) seenReplies.add(`${t.id}|${norm(p.body)}`);
   }
@@ -307,27 +377,21 @@ export function csvToEntries(text, { myName, otherName, today, existing = [], my
     const line = idx + 2;
     const get = (name) => (col[name] == null ? '' : unprotect(r[col[name]]));
     const fail = (reason) => out.errors.push({ line, reason });
+    const skip = (reason) => out.skipped.push({ line, reason });
 
-    const t = norm(get('kind'));
-    const kind = (t === '' || t.startsWith('depense') || t === 'expense') ? 'expense'
-      : (t.startsWith('rembours') || t.startsWith('virement') || t === 'settlement') ? 'settlement'
-        : (t === 'question') ? 'question'
-          : (t.startsWith('tache') || t === 'task') ? 'task'
-            : (t.startsWith('reponse') || t === 'reply' || t === 'message') ? 'reply' : null;
+    const kind = kindOf(get('kind'));
     if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense, Remboursement, Question, Tâche ou Réponse).`);
     const isTalk = kind === 'question' || kind === 'task' || kind === 'reply';
 
     const payer = norm(get('payer'));
     if (payer && payer !== 'moi' && payer !== me) {
-      if (payer === them) {
-        return out.skipped.push({ line, reason: `${isTalk ? 'Écrite' : 'Payée'} par ${otherName} : c’est à ${otherName} de l’importer.` });
-      }
-      return fail(`${isTalk ? 'Auteur' : 'Payeur'} inconnu « ${get('payer')} » (attendu : ${myName} ou ${otherName}).`);
+      if (payer === them) return skip(`${isTalk ? 'Écrite' : 'Payée'} par ${otherName} : c’est à ${otherName} de l’importer.`);
+      return fail(`« Par » inconnu : « ${get('payer')} » (attendu : ${myName} ou ${otherName}).`);
     }
 
     // -- questions, tâches, réponses
     if (isTalk) {
-      if (!threadsOn) return out.skipped.push({ line, reason: 'Les questions ne sont pas encore activées sur la base de données.' });
+      if (!threadsOn) return skip('Les questions ne sont pas encore activées sur la base de données.');
       const title = get('description');
       const body = get('note');
       if (body.length > 2000) return fail('Message trop long (2000 caractères maximum).');
@@ -335,48 +399,42 @@ export function csvToEntries(text, { myName, otherName, today, existing = [], my
         if (!title) return fail('Réponse : indiquez dans « Description » le titre de la question.');
         if (!body) return fail('Réponse : le message (colonne « Note ») est vide.');
         const key = norm(title);
-        const existingT = threadByTitle.get(key);
-        const ref = existingT ? { threadId: existingT.id } : newThreadByTitle.has(key) ? { threadIndex: newThreadByTitle.get(key) } : null;
-        if (!ref) {
-          return out.skipped.push({ line, reason: `Question « ${title} » introuvable : importez d’abord le fichier de l’autre parent, puis réimportez celui-ci.` });
-        }
+        const known = threadByTitle.get(key);
+        const ref = known ? { threadId: known.id } : newThreadByTitle.has(key) ? { threadIndex: newThreadByTitle.get(key) } : null;
+        if (!ref) return skip(`Question « ${title} » introuvable : importez d’abord le fichier de l’autre parent, puis réimportez celui-ci.`);
         const dk = `${ref.threadId ?? `new${ref.threadIndex}`}|${norm(body)}`;
-        if (seenReplies.has(dk)) return out.skipped.push({ line, reason: 'Réponse déjà présente.' });
+        if (seenReplies.has(dk)) return skip('Réponse déjà présente.');
         seenReplies.add(dk);
         return out.posts.push({ line, post: { ...ref, body } });
       }
       if (!title) return fail(`${kind === 'task' ? 'Tâche' : 'Question'} : titre manquant (colonne « Description »).`);
       if (title.length > 120) return fail('Titre trop long (120 caractères maximum).');
       const key = norm(title);
-      if (threadByTitle.has(key) || newThreadByTitle.has(key)) return out.skipped.push({ line, reason: 'Question déjà présente.' });
+      if (threadByTitle.has(key) || newThreadByTitle.has(key)) return skip('Question déjà présente.');
       let due_on = null;
-      if (kind === 'task' && get('date')) {
-        due_on = parseDay(get('date'));
-        if (!due_on) return fail(`Date invalide « ${get('date')} » (ex. 2026-11-30 ou 30/11/2026).`);
+      if (get('due')) {
+        if (kind !== 'task') out.warnings.push({ line, reason: 'Échéance ignorée : seules les tâches en ont une.' });
+        else if (!(due_on = parseDay(get('due')))) return fail(`Échéance invalide « ${get('due')} » (ex. 2026-11-30 ou 30/11/2026).`);
       }
-      // Lien vers une écriture : existante, ou importée plus haut dans ce fichier
-      // (l'application résout alors `entryIndex` une fois l'écriture créée).
       const link = {};
-      const ref = get('entry');
-      if (ref) {
-        const it = itemByDesc.get(norm(ref));
+      const about = get('about');
+      if (about) {
+        const it = itemByDesc.get(norm(about));
         if (it) link.entryId = it.id;
-        else if (newEntryByDesc.has(norm(ref))) link.entryIndex = newEntryByDesc.get(norm(ref));
-        else out.warnings.push({ line, reason: `Écriture « ${ref} » introuvable : question importée sans lien.` });
+        else if (newEntryByDesc.has(norm(about))) link.entryIndex = newEntryByDesc.get(norm(about));
+        else out.warnings.push({ line, reason: `Dépense « ${about} » introuvable : question importée sans lien.` });
       }
       newThreadByTitle.set(key, out.threads.length);
       return out.threads.push({ line, thread: { kind, title, body: body || null, due_on, ...link } });
     }
 
-    // -- écritures
-    if (col.date == null || col.amount == null) return fail('Colonnes « Date » et « Montant » nécessaires pour une écriture.');
+    // -- dépenses et remboursements
+    if (col.date == null || col.amount == null) return fail('Colonnes « Date » et « Montant » nécessaires pour une dépense ou un remboursement.');
     const spent_on = parseDay(get('date'));
     if (!spent_on) return fail(`Date invalide « ${get('date')} » (ex. 2026-11-30 ou 30/11/2026).`);
     if (today && spent_on > today) return fail(`Date dans le futur (${spent_on}).`);
-
     const amount_cents = parseEuros(get('amount'));
     if (!amount_cents) return fail(`Montant invalide « ${get('amount')} » (ex. 42,50).`);
-
     const description = get('description');
     if (description.length > 200) return fail('Description trop longue (200 caractères maximum).');
     const note = get('note');
@@ -387,7 +445,7 @@ export function csvToEntries(text, { myName, otherName, today, existing = [], my
       if (!description) return fail('Description manquante.');
       const rawShare = get('share').replace(/[\s%]/g, '').replace(',', '.');
       const share = rawShare === '' ? 50 : Number(rawShare);
-      if (!Number.isFinite(share) || share < 0 || share > 100) return fail(`Part invalide « ${get('share')} » (entre 0 et 100).`);
+      if (!Number.isFinite(share) || share < 0 || share > 100) return fail(`Part du payeur invalide « ${get('share')} » (entre 0 et 100).`);
       let category = catOf.get(norm(get('category')));
       if (!category) {
         category = 'Autre';
@@ -397,8 +455,7 @@ export function csvToEntries(text, { myName, otherName, today, existing = [], my
     } else {
       e.description = description || null;
     }
-
-    if (seen.has(dupKey(e))) return out.skipped.push({ line, reason: 'Déjà présente dans le journal.' });
+    if (seen.has(dupKey(e))) return skip('Déjà présente.');           // deux lignes identiques DANS le fichier restent permises
     if (e.description && !newEntryByDesc.has(norm(e.description))) newEntryByDesc.set(norm(e.description), out.entries.length);
     out.entries.push({ line, entry: e });
   });
