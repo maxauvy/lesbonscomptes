@@ -31,7 +31,8 @@
    "slot": 1,
    "display_name": "Camille",
    "email": "camille@exemple.fr",
-   "joined_at": "2026-12-18T10:00:01.000000+00:00"
+   "joined_at": "2026-12-18T10:00:01.000000+00:00",
+   "email_reminders": true
   },
   {
    "household_id": "6934f60c-72b9-4e24-ac67-cde5da4df39b",
@@ -39,7 +40,8 @@
    "slot": 2,
    "display_name": "Thomas",
    "email": "thomas@exemple.fr",
-   "joined_at": "2026-12-18T10:00:02.000000+00:00"
+   "joined_at": "2026-12-18T10:00:02.000000+00:00",
+   "email_reminders": true
   }
  ],
  "invitations": [
