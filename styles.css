@@ -399,3 +399,13 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .file-pick.disabled { opacity: .55; cursor: progress; }
 .add-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: .75rem 1rem calc(.9rem + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
 .add-foot .btn { display: block; max-width: 38rem; margin: 0 auto; }
+
+/* Prise en main simplifiée */
+a.btn { display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; box-sizing: border-box; }
+.hint.block { display: block; }
+.big-steps li { margin-bottom: .7rem; }
+.invite-msg { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; font-family: inherit; font-size: .9rem; margin: 0; }
+.all-ok { margin-top: .7rem; }
+.recap li { display: flex; justify-content: space-between; gap: .8rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+details.more > summary { padding: .6rem 0; }
+details.more[open] > * + * { margin-top: 1rem; }

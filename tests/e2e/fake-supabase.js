@@ -37,7 +37,7 @@
           const db = load(); const id = uid();
           (db.factors[db.session.uid] ||= []).push({ id, status: 'unverified', factorType: 'totp' }); save(db);
           const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><rect width='200' height='200' fill='white'/><path d='M10 10h60v60H10zM130 10h60v60h-60zM10 130h60v60H10z M90 90h20v20H90z' fill='black'/></svg>";
-          return ok({ id, totp: { qr_code: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg), secret: 'JBSWY3DPEHPK3PXP' } });
+          return ok({ id, totp: { qr_code: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg), secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/LesBonsComptes:test?secret=JBSWY3DPEHPK3PXP&issuer=LesBonsComptes' } });
         },
         async unenroll({ factorId }) { const db = load(); db.factors[db.session.uid] = (db.factors[db.session.uid] || []).filter((x) => x.id !== factorId); save(db); return ok({}); },
         async challengeAndVerify({ factorId, code }) {

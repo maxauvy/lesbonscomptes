@@ -65,9 +65,10 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
 2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Ajouter un autre appareil d'authentification » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
 3. Crée l'espace partagé en indiquant l'**e-mail de l'autre parent** (vérifiez-le bien).
+4. L'écran d'attente propose un **message tout prêt** (lien + étapes) à envoyer à l'autre parent par SMS, WhatsApp ou e-mail.
 
 **Parent 2**
-1. Ouvre la même adresse, se connecte avec **son** e-mail, configure son second facteur.
+1. Ouvre la même adresse, se connecte avec **son** e-mail, configure son second facteur. Sur téléphone, un bouton ouvre directement l'application d'authentification : pas besoin de scanner un QR code.
 2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom, rejoint l'espace.
 
 **Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).

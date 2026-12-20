@@ -323,16 +323,41 @@ function viewLogin() {
       h('button', { class: 'btn primary', disabled: S.busy }, 'Se connecter'),
       h('button', { type: 'button', class: 'btn link', onclick: () => show('login', { email: c.email }) }, 'Changer d’adresse / renvoyer un code')]);
   return card(brand(), h('h1', {}, 'Connexion'),
-    h('p', { class: 'muted' }, 'Pas de mot de passe : un code vous est envoyé par e-mail. Une seconde vérification (application d’authentification) est ensuite demandée.'), form);
+    h('p', { class: 'muted' }, 'Pas de mot de passe : un code vous est envoyé par e-mail. La première fois, on vous aidera aussi à installer une application de sécurité (2 minutes). Ensuite, vous restez connecté.'), form);
 }
 
+// Sur téléphone, on ne peut pas scanner un QR code affiché sur son propre écran :
+// on propose plutôt le lien otpauth:// qui ouvre directement l'application.
+const MOBILE = matchMedia('(pointer: coarse)').matches && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const platform = () => (/iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'ios' : /Android/i.test(navigator.userAgent) ? 'android' : null);
+const AUTH_APP = {
+  ios: 'https://apps.apple.com/app/google-authenticator/id388497605',
+  android: 'https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2',
+};
+function copyBtn(text, label) {
+  return btn(label, async () => {
+    try { await navigator.clipboard.writeText(text); flash('ok', 'Copié.'); } catch { flash('err', 'Copie impossible : sélectionnez le texte à la main.'); }
+  }, 'btn');
+}
+
+// La personne quitte la page pour aller dans son application d'authentification :
+// si le navigateur recharge l'onglet entre-temps, on reprend le MÊME facteur (sinon
+// le compte enregistré dans l'application ne correspondrait plus). Gardé le temps
+// de l'activation seulement, dans sessionStorage (cet onglet uniquement).
+const PENDING_FACTOR = 'lbc.pendingFactor';
 async function startEnroll() {
   const { data: f } = await S.sb.auth.mfa.listFactors();
-  for (const x of (f?.all || [])) if (x.status === 'unverified') await S.sb.auth.mfa.unenroll({ factorId: x.id });
+  const unverified = (f?.all || []).filter((x) => x.status === 'unverified');
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(PENDING_FACTOR) || 'null'); } catch { /* ignoré */ }
+  if (kept && kept.uid === S.user?.id && unverified.some((x) => x.id === kept.factor.id)) return kept.factor;
+  for (const x of unverified) await S.sb.auth.mfa.unenroll({ factorId: x.id });
   const { data, error } = await S.sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Appareil ${new Date().toLocaleDateString('fr-FR')} ${Math.random().toString(36).slice(2, 6)}` });
   if (error) { flash('err', errText(error)); return null; }
+  try { sessionStorage.setItem(PENDING_FACTOR, JSON.stringify({ uid: S.user?.id, factor: data })); } catch { /* ignoré */ }
   return data;
 }
+const forgetPendingFactor = () => { try { sessionStorage.removeItem(PENDING_FACTOR); } catch { /* ignoré */ } };
 function viewMfaEnroll() {
   const c = S.ctx;
   if (!c.factor && !c.loading) {
@@ -340,13 +365,28 @@ function viewMfaEnroll() {
     startEnroll().then((factor) => { if (factor) { S.ctx = { ...S.ctx, factor, loading: false }; render(); } else S.ctx.loading = false; });
   }
   const f = c.factor;
+  const uri = f && /^otpauth:\/\//.test(f.totp.uri || '') ? f.totp.uri : null;
+  const store = AUTH_APP[platform()];
   return card(brand(), h('h1', {}, 'Sécuriser votre compte'),
-    h('p', {}, 'Pour que personne ne puisse se connecter à votre place, même en ayant accès à votre boîte mail, ce service exige un second facteur : un code à 6 chiffres généré par une application d’authentification sur VOTRE téléphone.'),
-    h('ol', { class: 'steps' },
-      h('li', {}, 'Installez une application d’authentification (Google Authenticator, Microsoft Authenticator, 2FAS, Aegis, Bitwarden…).'),
-      h('li', {}, 'Ajoutez un compte en scannant ce QR code :')),
-    f ? h('div', { class: 'qr' }, h('img', { src: f.totp.qr_code, alt: 'QR code à scanner', width: 200, height: 200 })) : h('p', { class: 'muted' }, 'Préparation…'),
-    f ? h('details', {}, h('summary', {}, 'Saisir la clé à la main'), h('code', { class: 'secret' }, f.totp.secret)) : null,
+    h('p', {}, 'Une seule fois, environ 2 minutes. Ensuite, vous restez connecté sur ce téléphone.'),
+    h('p', { class: 'muted' }, 'Pourquoi : même quelqu’un qui aurait accès à votre boîte mail ne pourra pas se connecter à votre place. Il faut aussi un code qui n’apparaît que sur votre téléphone.'),
+    h('ol', { class: 'steps big-steps' },
+      h('li', {}, h('strong', {}, 'Installez Google Authenticator'), ' (gratuit). ',
+        store ? h('a', { href: store, target: '_blank', rel: 'noopener' }, 'L’installer') : null,
+        h('span', { class: 'hint block' }, 'Vous avez déjà une application de ce type (Microsoft Authenticator, 2FAS…) ? Elle convient aussi.')),
+      h('li', {}, h('strong', {}, MOBILE ? 'Appuyez sur le bouton ci-dessous' : 'Scannez ce QR code avec l’application'),
+        MOBILE ? ' : l’application s’ouvre et enregistre le compte.' : ' (bouton « + », puis « Scanner un QR code »).'),
+      h('li', {}, h('strong', {}, 'Revenez ici'), ' et tapez le code à 6 chiffres que l’application affiche.')),
+    !f ? h('p', { class: 'muted' }, 'Préparation…')
+      : MOBILE
+        ? [uri ? h('a', { class: 'btn primary', href: uri }, 'Ouvrir mon application d’authentification') : null,
+          h('details', {}, h('summary', {}, 'Ça ne marche pas ? Saisir la clé à la main'),
+            h('p', { class: 'hint' }, 'Dans l’application : « + », puis « Saisir une clé de configuration ». Nom : Les Bons Comptes. Clé :'),
+            h('code', { class: 'secret' }, f.totp.secret),
+            copyBtn(f.totp.secret, 'Copier la clé'),
+            h('p', { class: 'hint' }, 'Ou ouvrez cette page sur un ordinateur pour scanner le QR code.'))]
+        : [h('div', { class: 'qr' }, h('img', { src: f.totp.qr_code, alt: 'QR code à scanner', width: 200, height: 200 })),
+          h('details', {}, h('summary', {}, 'Saisir la clé à la main'), h('code', { class: 'secret' }, f.totp.secret))],
     f ? h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -355,13 +395,14 @@ function viewMfaEnroll() {
         busy(async () => {
           const { error } = await S.sb.auth.mfa.challengeAndVerify({ factorId: f.id, code });
           if (error) return flash('err', errText(error));
+          forgetPendingFactor();
           if (c.returnTo) { S.ctx = {}; S.tab = c.returnTo; flash('ok', 'Nouvel appareil ajouté.'); return show('main'); }
           await route();
         });
       },
-    }, field('Code à 6 chiffres affiché par l’application', h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,8}', required: true })),
+    }, field('Code à 6 chiffres affiché par l’application', h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,8}', required: true }), 'Le code change toutes les 30 secondes : tapez celui affiché en ce moment.'),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Activer'),
-    c.returnTo ? h('button', { type: 'button', class: 'btn link', onclick: () => { S.sb.auth.mfa.unenroll({ factorId: f.id }); show('main'); } }, 'Annuler') : null) : null);
+    c.returnTo ? h('button', { type: 'button', class: 'btn link', onclick: () => { forgetPendingFactor(); S.sb.auth.mfa.unenroll({ factorId: f.id }); show('main'); } }, 'Annuler') : null) : null);
 }
 
 function viewMfaChallenge() {
@@ -433,12 +474,30 @@ function viewJoin() {
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
 
+function inviteMessage(email) {
+  const url = location.href.split('#')[0];
+  return `Bonjour, je t’invite sur Les Bons Comptes pour qu’on note les frais des enfants au même endroit. Chacun note ce qu’il a payé, l’autre valide d’un clic.
+
+Il faut environ 3 minutes, une seule fois :
+1. Ouvre ce lien sur ton téléphone : ${url}
+2. Tape ton adresse${email ? ` (${email})` : ''} et le code reçu par e-mail.
+3. Installe Google Authenticator si on te le demande, puis appuie sur « Ouvrir mon application d’authentification ».
+4. Reviens sur la page, tape le code à 6 chiffres, ton prénom, et c’est fini.
+
+Ensuite tu restes connecté : plus de code à taper.`;
+}
+
 function viewWaiting() {
   const inv = S.ctx.invitation;
+  const msg = inviteMessage(inv?.email);
   return card(brand(), h('h1', {}, 'En attente de l’autre parent'),
     h('p', {}, 'Invitation envoyée à ', h('strong', {}, inv?.email || '…'), inv ? ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')})` : '', '.'),
-    h('p', {}, 'Il/elle doit ouvrir ce lien, se connecter avec cette adresse, activer son second facteur puis rejoindre l’espace :'),
-    h('code', { class: 'secret' }, location.href.split('#')[0]),
+    h('p', {}, 'Envoyez-lui ce message (SMS, WhatsApp, e-mail…). Il explique tout, étape par étape :'),
+    h('pre', { class: 'secret invite-msg' }, msg),
+    navigator.share
+      ? btn('Envoyer le message', async () => { try { await navigator.share({ text: msg }); } catch { /* partage annulé */ } })
+      : null,
+    copyBtn(msg, 'Copier le message'),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -522,6 +581,13 @@ function itemRow(it) {
         statusChip(it, true))));
 }
 
+function quickAccept(it) {
+  busy(async () => {
+    const ok = await submitRow('review', { id: uuid(), entry_id: it.id, household_id: it.household_id, decision: 'accepted', comment: null });
+    if (ok) flash('ok', `Validé : ${itemTitle(it)} (${formatEuros(it.amount_cents)}).`);
+  });
+}
+
 // Phrase de solde du point de vue de l'utilisateur.
 function netSentence(net) {
   const d = describeNet(net, S.members);
@@ -560,8 +626,9 @@ function todoCard(it) {
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
         settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(it.valueCents ?? otherOwesCents(it))}`))),
+    // « Valider » envoie directement (un geste) ; contester demande toujours un motif.
     h('div', { class: 'todo-actions' },
-      btn(settlement ? 'Confirmer la réception' : 'Valider', review('accepted'), 'ok'),
+      btn(settlement ? '✓ Bien reçu' : '✓ Valider', () => quickAccept(it), 'ok'),
       btn('Contester', review('contested'), 'btn')));
 }
 
@@ -635,7 +702,8 @@ function viewHome() {
     todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
       h('ul', { class: 'cards' }, todo.slice(0, 3).map(todoCard)),
-      todo.length > 3 ? btn(`Voir les ${todo.length}`, () => { S.tab = 'journal'; S.filter = 'todo'; render(); }, 'btn') : null) : null,
+      todo.length > 3 ? btn(`Voir les ${todo.length}`, () => { S.tab = 'journal'; S.filter = 'todo'; render(); }, 'btn') : null,
+      todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
       h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Dernières écritures'),
@@ -723,6 +791,8 @@ function viewAdd() {
   const resMain = h('span', { class: 'res-main' }, '');
   const resSub = h('span', { class: 'res-sub' }, '');
   const result = h('div', { class: 'add-result', hidden: true }, avatar(o), h('span', { class: 'res-text' }, resMain, resSub));
+  // « Plus d'options » : replié par défaut, ouvert pour une correction ; on garde le choix de la personne.
+  const more = d._more ?? !!amend;
   const upd = (form) => {
     const cents = parseEuros(form.elements.amount?.value);
     result.hidden = !cents;
@@ -794,12 +864,23 @@ function viewAdd() {
     h('span', { class: 'hint' }, kind === 'expense'
       ? 'Uniquement ce que VOUS avez payé : l’autre parent enregistre ses propres dépenses.'
       : `Un virement que VOUS avez fait à ${o.display_name}.`)),
+  kind === 'expense' || amend ? h('section', { class: 'panel add-fields' },
+    kind === 'expense' ? field('Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Cantine novembre' })) : null,
+    amend ? field('Motif de la correction (visible par l’autre parent)', h('input', { name: 'note', maxlength: 500, value: v('note', '') })) : null) : null,
+  result,
+  // Le reste a des valeurs par défaut raisonnables (aujourd'hui, « Autre », moitié-moitié) :
+  // replié, pour que l'ajout courant se limite à « combien » et « pour quoi ».
+  h('details', {
+    class: 'more', open: more,
+    ontoggle: (ev) => { S.draft = { ...(S.draft || {}), kind, supersedes: amend, _more: ev.target.open }; },
+  },
+  h('summary', {}, 'Plus d’options', h('span', { class: 'hint block' }, kind === 'expense'
+    ? 'Date, catégorie, partage (moitié-moitié par défaut), justificatif, note'
+    : 'Date, libellé, note')),
   h('section', { class: 'panel add-fields' },
-    kind === 'expense'
-      ? field('Description', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Cantine novembre' }))
-      : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
-    field('Date', h('input', { name: 'date', type: 'date', required: true, value: v('date', d.spent_on || todayLocal()), max: todayLocal() })),
-    field(amend ? 'Motif de la correction (visible par l’autre parent)' : 'Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', amend ? '' : (d.note || '')) }))),
+    kind === 'expense' ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
+    field('Date', h('input', { name: 'date', type: 'date', required: true, value: v('date', d.spent_on || todayLocal()), max: todayLocal() }), 'Par défaut : aujourd’hui.'),
+    amend ? null : field('Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', d.note || '') }))),
   kind === 'expense' ? [
     h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
       CATEGORIES.map((c) => pick('cat', c, c, v('cat', d.category || 'Autre') === c))),
@@ -808,13 +889,14 @@ function viewAdd() {
       h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, 'Votre part, en %'),
         h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 })),
       h('span', { class: 'hint' }, '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Il ou elle validera cette répartition.')),
-  ] : null,
-  result,
-  kind === 'expense' ? h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
-    h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })) : null,
-  kind === 'expense' ? h('p', { class: 'hint' }, 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.') : null,
+    h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
+      h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })),
+    h('p', { class: 'hint' }, 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.'),
+  ] : null),
   h('div', { class: 'add-foot' },
     h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : `Enregistrer et envoyer à ${o.display_name}`)));
+  // Un champ invalide caché dans « Plus d'options » : on l'ouvre pour que le navigateur puisse le montrer.
+  form.addEventListener('invalid', (ev) => { const det = ev.target.closest?.('details'); if (det) det.open = true; }, true);
   queueMicrotask(() => upd(form));
   return form;
 }
@@ -968,10 +1050,33 @@ function sheetWrap(...kids) {
   return h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, ...kids, h('button', { type: 'button', class: 'btn link', onclick: close }, 'Fermer')));
 }
+// « Tout valider » : récapitulatif puis une validation par écriture (même chemin
+// que la validation unitaire, file d'attente hors ligne comprise). On ne valide
+// que les écritures montrées au moment d'ouvrir la fenêtre et encore en attente.
+function reviewAllSheet() {
+  const items = S.sheet.ids.map((id) => S.view.items.find((x) => x.id === id))
+    .filter((it) => it && it.status === 'pending' && !isMine(it));
+  if (!items.length) { S.sheet = null; return null; }
+  const owed = items.reduce((n, it) => n + (it.kind === 'expense' ? (it.valueCents ?? otherOwesCents(it)) : 0), 0);
+  return sheetWrap(h('h2', {}, `Tout valider (${items.length})`),
+    h('ul', { class: 'plain recap' }, items.map((it) => h('li', {}, h('span', {}, `${fmtDay(it.spent_on)} · ${itemTitle(it)}`), h('span', { class: 'amount' }, formatEuros(it.amount_cents))))),
+    owed ? h('p', {}, `Votre part de ces dépenses : `, h('strong', {}, formatEuros(owed)), '.') : null,
+    h('p', { class: 'hint' }, 'Si une ligne ne vous convient pas, fermez cette fenêtre et contestez-la d’abord.'),
+    btn(`Valider les ${items.length}`, () => busy(async () => {
+      for (const it of items) S.queue.push({ t: 'review', row: { id: uuid(), entry_id: it.id, household_id: it.household_id, decision: 'accepted', comment: null } });
+      saveQueue();
+      await flushQueue();
+      await refreshData();
+      S.sheet = null;
+      flash('ok', S.queue.length ? 'Enregistré sur cet appareil : sera envoyé dès que la connexion revient.' : `${items.length} validations envoyées.`);
+    })));
+}
+
 function sheetView() {
   if (S.sheet.type === 'import') return importSheet(sheetWrap);
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
+  if (S.sheet.type === 'review-all') return reviewAllSheet();
   const it = S.view.items.find((x) => x.id === S.sheet.id) || S.view.voided.find((x) => x.id === S.sheet.id);
   const wrap = sheetWrap;
   if (!it) { S.sheet = null; return null; }
