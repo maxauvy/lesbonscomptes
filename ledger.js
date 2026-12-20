@@ -5,10 +5,20 @@
 // Le solde net est exprimé comme "ce que le slot 2 doit au slot 1" (négatif
 // si c'est l'inverse).
 
+// Communes aux dépenses et aux questions / tâches.
 export const CATEGORIES = [
-  'École', 'Santé', 'Activités', 'Vêtements', 'Garde', 'Transport',
+  'Scolarité', 'Santé', 'Activités', 'Vêtements', 'Garde', 'Transport',
   'Alimentation', 'Loisirs', 'Autre',
 ];
+
+// Anciens noms : le journal ne se modifie pas, on les traduit à l'affichage.
+const RENAMED_CATEGORIES = { 'École': 'Scolarité' };
+
+/** Nom actuel d'une catégorie enregistrée (null si absente). */
+export function categoryName(c) {
+  if (!c) return null;
+  return RENAMED_CATEGORIES[c] ?? c;
+}
 
 /** "12,50" | "12.5" | "1 234,5" -> 1250 ; null si invalide. */
 export function parseEuros(input) {
@@ -101,6 +111,7 @@ export function buildState(entries, reviews, members, { rule = null, now = Date.
     const tacit = !last && (closed || (!!deadline && Date.parse(deadline) <= now));
     items.push({
       ...e,
+      category: categoryName(e.category),
       authorSlot: slotOf.get(e.author),
       status: last ? last.decision : tacit ? 'accepted' : 'pending',   // pending | accepted | contested
       tacit,                                      // validée d'office, faute de réponse
@@ -240,8 +251,9 @@ export function netForUser(net, members, userId) {
 // Type : Dépense, Remboursement, Question, Tâche ou Réponse.
 //  - Dépense / Remboursement : Date, Montant ; pour une dépense aussi
 //    Description, Catégorie (sinon « Autre ») et Part du payeur (sinon 50).
-//  - Question / Tâche : Description = titre, Note = détails, Échéance (tâche,
-//    facultative), À propos de = description d'une dépense de l'espace.
+//  - Question / Tâche : Description = titre, Note = détails, Catégorie
+//    (facultative), Échéance (tâche, facultative), À propos de = description
+//    d'une dépense de l'espace.
 //  - Réponse : Description = titre de la question, Note = le message.
 // « Dû par l'autre » et « Statut » sont calculés à l'export et ignorés à
 // l'import. Un fichier fait à la main peut n'avoir que quelques colonnes
@@ -327,7 +339,7 @@ export function exportCsv({ items, threads = [], nameOf }) {
   const tStatus = (t) => (t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');
   for (const t of [...threads].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))) {
     push({ ...blank(), Date: day(t.created_at), Type: TYPE_LABEL[t.kind], Par: nameOf(t.author), Description: t.title,
-      Statut: tStatus(t), Note: t.body || '', Échéance: t.due_on || '',
+      Catégorie: t.category || '', Statut: tStatus(t), Note: t.body || '', Échéance: t.due_on || '',
       'À propos de': t.entry_id ? (descOf.get(t.entryHead ?? t.entry_id) ?? descOf.get(t.entry_id) ?? '') : '' });
     for (const p of (t.posts || []).filter((x) => x.kind === 'reply')) {
       push({ ...blank(), Date: day(p.created_at), Type: 'Réponse', Par: nameOf(p.author), Description: t.title, Note: p.body || '' });
@@ -422,7 +434,8 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
   }
   const seen = new Set(existing.map(dupKey));
   const me = norm(myName), them = norm(otherName);
-  const catOf = new Map(CATEGORIES.map((c) => [norm(c), c]));
+  const catOf = new Map([...CATEGORIES.map((c) => [norm(c), c]),
+    ...Object.entries(RENAMED_CATEGORIES).map(([old, c]) => [norm(old), c])]);
   const threadsOn = Array.isArray(threads);
   const threadByTitle = new Map((threads || []).map((t) => [norm(t.title), t]));
   const newThreadByTitle = new Map();       // titre normalisé -> indice dans out.threads
@@ -485,8 +498,16 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
         else if (newEntryByDesc.has(norm(about))) link.entryIndex = newEntryByDesc.get(norm(about));
         else out.warnings.push({ line, reason: `Dépense « ${about} » introuvable : question importée sans lien.` });
       }
+      let category = null;               // vide : celle de la dépense liée, sinon « Autre » (à l'affichage)
+      if (get('category')) {
+        category = catOf.get(norm(get('category')));
+        if (!category) {
+          category = 'Autre';
+          out.warnings.push({ line, reason: `Catégorie « ${get('category')} » inconnue : classée en « Autre ».` });
+        }
+      }
       newThreadByTitle.set(key, out.threads.length);
-      return out.threads.push({ line, thread: { kind, title, body: body || null, due_on, ...link } });
+      return out.threads.push({ line, thread: { kind, title, body: body || null, due_on, category, ...link } });
     }
 
     // -- dépenses et remboursements
@@ -567,7 +588,7 @@ export function journalDigest(entries, reviews, subtle = globalThis.crypto.subtl
 
 // Empreinte séparée pour les discussions : l'empreinte du journal (déjà
 // notée par les parents) ne change pas quand on discute.
-const THREAD_FIELDS = ['id', 'household_id', 'author', 'kind', 'title', 'body', 'due_on', 'entry_id', 'created_at'];
+const THREAD_FIELDS = ['id', 'household_id', 'author', 'kind', 'title', 'body', 'due_on', 'entry_id', 'category', 'created_at'];
 const POST_FIELDS = ['id', 'thread_id', 'author', 'kind', 'body', 'created_at'];
 
 export function discussionDigest(threads, posts, subtle = globalThis.crypto.subtle) {
@@ -601,6 +622,7 @@ export function currentEntryId(entryId, entries, successor = successorMap(entrie
 
 export function buildThreads(threads, posts, userId, entries = []) {
   const successor = successorMap(entries);
+  const entryById = new Map(entries.map((e) => [e.id, e]));
   const postsBy = new Map();
   for (const p of posts) {
     if (!postsBy.has(p.thread_id)) postsBy.set(p.thread_id, []);
@@ -615,6 +637,7 @@ export function buildThreads(threads, posts, userId, entries = []) {
     const askerTurn = lastGesture.author !== t.author;  // l'autre a répondu en dernier
     const mine = t.author === userId;
     const lastActivity = (ps.at(-1) ?? t).created_at;
+    const entryHead = t.entry_id ? currentEntryId(t.entry_id, entries, successor) : null;
     return {
       ...t,
       posts: ps,
@@ -625,7 +648,9 @@ export function buildThreads(threads, posts, userId, entries = []) {
       myTurn: status === 'open' && (mine ? askerTurn : !askerTurn),
       replyCount: ps.filter((p) => p.kind === 'reply').length,
       lastActivity,
-      entryHead: t.entry_id ? currentEntryId(t.entry_id, entries, successor) : null,
+      entryHead,
+      // Sans catégorie choisie (fils d'avant) : celle de la dépense liée, sinon « Autre ».
+      category: categoryName(t.category) ?? categoryName(entryById.get(entryHead)?.category) ?? 'Autre',
     };
   });
   list.sort((a, b) => {

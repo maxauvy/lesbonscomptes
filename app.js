@@ -84,6 +84,7 @@ const ERR = {
   thread_posts_reply_needs_body: 'Écrivez un message.',
   threads_title_check: 'Titre obligatoire (120 caractères maximum).',
   threads_due_only_tasks: 'Seules les tâches ont une échéance.',
+  threads_category_check: 'Catégorie invalide.',
   no_change: 'C’est déjà la règle en vigueur.',
   bad_days: 'Durée invalide (de 1 à 90 jours).',
   no_proposal: 'Il n’y a plus de proposition en cours : actualisez.',
@@ -117,7 +118,7 @@ const S = {
   view: null, digest: null, tab: 'home', filter: 'all', period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
-  threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
+  threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: '', compose: {}, threadsAvailable: true,
 };
 let channel = null;
 let pollTimer = null;
@@ -213,7 +214,7 @@ function teardown() {
   Object.assign(S, {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
     tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
-    threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', compose: {}, threadsAvailable: true,
+    threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: '', compose: {}, threadsAvailable: true,
     household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
   });
 }
@@ -327,7 +328,13 @@ async function flushQueue() {
   for (const item of S.queue) {
     if (stop) { rest.push(item); continue; }
     const table = QUEUE_TABLES[item.t];
-    const { error } = await S.sb.from(table).insert(item.row);
+    let { error } = await S.sb.from(table).insert(item.row);
+    // Migration 008 pas encore passée : la question part sans sa catégorie.
+    if (error && item.t === 'thread' && 'category' in item.row && /category/.test(String(error.message))
+        && (error.code === 'PGRST204' || error.code === '42703')) {
+      const { category, ...row } = item.row;
+      ({ error } = await S.sb.from(table).insert(row));
+    }
     if (!error || error.code === '23505') continue;                 // envoyé (ou déjà reçu)
     if (isNetworkError(error)) { rest.push(item); stop = true; continue; }
     flash('err', `Un envoi a été refusé : ${errText(error)}`);       // refus définitif : on ne le rejoue pas
@@ -348,6 +355,11 @@ async function submitRow(t, row) {
 function card(...kids) { return h('main', { class: 'card narrow' }, ...kids); }
 function field(label, input, hint) {
   return h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
+}
+// Choix parmi quelques valeurs (catégories, part) : boutons radio habillés en pastilles.
+function pick(name, value, label, checked, extra = {}) {
+  return h('label', { class: 'pick' },
+    h('input', { type: 'radio', name, value, checked, class: 'visually-hidden', ...extra }), h('span', {}, label));
 }
 function btn(text, onclick, cls = 'primary', extra = {}) {
   return h('button', { type: 'button', class: `btn ${cls}`, onclick, disabled: S.busy || extra.disabled }, text);
@@ -1176,8 +1188,6 @@ function viewAdd() {
       resSub.textContent = `Vous déclarez lui avoir versé ${formatEuros(cents)}.`;
     }
   };
-  const pick = (name, value, label, checked) => h('label', { class: 'pick' },
-    h('input', { type: 'radio', name, value, checked, class: 'visually-hidden' }), h('span', {}, label));
   const fileName = h('span', {}, 'Photo du ticket ou facture (facultatif)');
   const form = h('form', {
     class: 'add-form',
@@ -1597,7 +1607,7 @@ function threadPreview(t) {
 }
 function threadRow(t) {
   const e = linkedEntry(t);
-  const tags = [t.kind === 'task' ? 'Tâche' : null,
+  const tags = [t.kind === 'task' ? 'Tâche' : null, t.category,
     t.due_on && t.status === 'open' ? `pour le ${fmtDay(t.due_on)}` : null,
     e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.description} »` : null].filter(Boolean).join(' · ');
   return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}` },
@@ -1620,13 +1630,22 @@ function viewQuestions() {
   }
   const tv = S.tview;
   const f = S.qfilter;
-  const list = tv.list.filter((t) => (f === 'open' ? t.status === 'open' : t.status !== 'open'));
+  const byStatus = tv.list.filter((t) => (f === 'open' ? t.status === 'open' : t.status !== 'open'));
+  // Filtre par catégorie : seules celles présentes, avec le nombre de fils dans l'onglet affiché.
+  const present = CATEGORIES.filter((c) => tv.list.some((t) => t.category === c));
+  const cat = present.includes(S.qcat) ? S.qcat : '';
+  const list = cat ? byStatus.filter((t) => t.category === cat) : byStatus;
   return h('div', { class: 'stack' },
     btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); }),
     h('div', { class: 'seg', role: 'tablist' },
       [['open', `En cours (${tv.openCount})`], ['closed', 'Closes']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.qfilter = k; render(); } }, label))),
+    present.length > 1 ? h('label', { class: 'field cat-filter' }, h('span', { class: 'lbl' }, 'Catégorie'),
+      h('select', { name: 'qcat', onchange: (ev) => { S.qcat = ev.target.value; render(); } },
+        h('option', { value: '', selected: !cat }, 'Toutes'),
+        present.map((c) => h('option', { value: c, selected: cat === c }, `${c} (${byStatus.filter((t) => t.category === c).length})`)))) : null,
     list.length ? h('ul', { class: 'list' }, list.map(threadRow))
+      : cat ? h('p', { class: 'muted' }, `Rien en « ${cat} » ici.`)
       : h('p', { class: 'muted' }, f === 'open'
         ? 'Aucune question en cours. Exemple : « As-tu pris rendez-vous chez le médecin ? ». Seule la personne qui pose la question pourra la marquer comme répondue.'
         : 'Aucune question close.'));
@@ -1635,6 +1654,7 @@ function viewQuestions() {
 function newThreadSheet() {
   const entry = S.sheet.entryId ? (S.view.items.find((x) => x.id === S.sheet.entryId) || S.view.voided.find((x) => x.id === S.sheet.entryId)) : null;
   const kind = draftOf('new:kind') || 'question';
+  const cat = draftOf('new:cat') || entry?.category || 'Autre';
   const o = other();
   return sheetWrap(h('h2', {}, entry ? (entry.kind === 'settlement' ? 'Question sur un remboursement' : 'Question sur une dépense') : 'Nouvelle question ou tâche'),
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
@@ -1651,11 +1671,12 @@ function newThreadSheet() {
           body: String(fd.get('t_body') || '').trim() || null,
           due_on: kind === 'task' ? (String(fd.get('t_due') || '') || null) : null,
           entry_id: entry ? entry.id : null,
+          category: String(fd.get('t_cat') || cat),
         };
         if (!row.title) return flash('err', ERR.threads_title_check);
         busy(async () => {
           const sent = await submitRow('thread', row);
-          for (const k of ['new:kind', 'new:title', 'new:body', 'new:due']) delete S.compose[k];
+          for (const k of ['new:kind', 'new:title', 'new:body', 'new:due', 'new:cat']) delete S.compose[k];
           S.sheet = sent ? { type: 'thread', id: row.id } : null;
           if (sent) flash('ok', `${KIND[kind].one} envoyée à ${o.display_name}.`);
         });
@@ -1666,6 +1687,8 @@ function newThreadSheet() {
         placeholder: kind === 'task' ? 'ex. Prendre rendez-vous chez le dentiste' : (entry ? 'ex. C’est pour quel enfant ?' : 'ex. As-tu pris rendez-vous chez le médecin ?') })),
     field('Détails (facultatif)', h('textarea', { name: 't_body', rows: 3, maxlength: 2000, value: draftOf('new:body'), ...keep('new:body') })),
     kind === 'task' ? field('Pour le (facultatif)', h('input', { name: 't_due', type: 'date', min: todayLocal(), value: draftOf('new:due'), ...keep('new:due') })) : null,
+    h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
+      CATEGORIES.map((c) => pick('t_cat', c, c, cat === c, { onchange: () => { S.compose['new:cat'] = c; } }))),
     h('p', { class: 'hint' }, `${o.display_name} pourra répondre. Vous seul(e) pourrez ensuite la marquer comme ${kind === 'task' ? 'faite' : 'répondue'}, si la réponse vous convient.`),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Envoyer')));
 }
@@ -1717,7 +1740,7 @@ function threadSheet() {
       h('div', { class: 'msg-col' },
         h('div', { class: `bubble${p.kind === 'opening' ? ' opening' : ''}` },
           p.kind === 'opening' ? [
-            h('span', { class: 'opening-tag' }, t.due_on ? `${K.one} · pour le ${fmtDay(t.due_on)}` : K.one),
+            h('span', { class: 'opening-tag' }, [K.one, t.category, t.due_on ? `pour le ${fmtDay(t.due_on)}` : null].filter(Boolean).join(' · ')),
             h('strong', { class: 'opening-title' }, t.title),
             p.body ? h('span', { class: 'opening-body' }, p.body) : null,
           ] : p.body),

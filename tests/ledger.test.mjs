@@ -11,7 +11,7 @@ let n = 0;
 const ts = () => `2026-12-01T10:00:${String(n++).padStart(2, '0')}.000000+00:00`;
 const exp = (id, author, amount, share = 50, over = {}) => ({
   id, author, kind: 'expense', supersedes: null, amount_cents: amount, spent_on: '2026-12-01',
-  description: id, category: 'École', author_share_pct: share, created_at: ts(), ...over });
+  description: id, category: 'Scolarité', author_share_pct: share, created_at: ts(), ...over });
 const rev = (id, entry_id, reviewer, decision, over = {}) => ({ id, entry_id, reviewer, decision, comment: null, created_at: ts(), ...over });
 
 test('parseEuros : formats français et rejets', () => {
@@ -183,6 +183,21 @@ test('questions : rattachement à une écriture qui suit ses corrections', () =>
   assert.equal(s.byEntry.get('v2').length, 1);
 });
 
+test('catégories : « École » devenue « Scolarité », catégorie des questions (choisie, sinon celle de la dépense, sinon « Autre »)', () => {
+  const old = exp('old', A, 1000, 50, { category: 'École' });
+  const corr = exp('corr', A, 1200, 50, { category: 'Santé', supersedes: 'old' });
+  assert.equal(buildState([old], [], members).items[0].category, 'Scolarité');
+  const t = (id, over) => thr(id, A, over);
+  const s = buildThreads([t('libre'), t('choisie', { category: 'Garde' }), t('ancienne', { category: 'École' }),
+    t('liee', { entry_id: 'old' }), t('liee-choisie', { entry_id: 'old', category: 'Loisirs' })], [], A, [old, corr]);
+  const cat = Object.fromEntries(s.list.map((x) => [x.id, x.category]));
+  assert.deepEqual(cat, { libre: 'Autre', choisie: 'Garde', ancienne: 'Scolarité', liee: 'Santé', 'liee-choisie': 'Loisirs' });   // liée : version courante
+  const r = importCsv('Type;Description;Catégorie\nTâche;A;Ecole\nTâche;B;santé\nQuestion;C;Bricolage\nTâche;D;\n', { ...OPTS, threads: [] });
+  assert.deepEqual(r.threads.map((x) => x.thread.category), ['Scolarité', 'Santé', 'Autre', null]);
+  assert.deepEqual(r.warnings.map((x) => x.line), [4]);
+  assert.equal(importCsv('Date;Montant;Description;Catégorie\n2026-12-01;10;X;École\n', OPTS).entries[0].entry.category, 'Scolarité');
+});
+
 test('empreinte des discussions : séparée, déterministe, sensible à toute altération', async () => {
   const t = thr('t9', A);
   const posts = [pst('q1', 't9', B, 'reply', 'oui'), pst('q2', 't9', A, 'resolved', null)];
@@ -191,6 +206,7 @@ test('empreinte des discussions : séparée, déterministe, sensible à toute al
   assert.equal((await discussionDigest([t], [...posts].reverse())).hex, d1.hex);
   assert.notEqual((await discussionDigest([t], [{ ...posts[0], body: 'non' }, posts[1]])).hex, d1.hex);
   assert.notEqual((await discussionDigest([t], posts.slice(0, 1))).hex, d1.hex);
+  assert.notEqual((await discussionDigest([{ ...t, category: 'Santé' }], posts)).hex, d1.hex);
   // L'empreinte du journal ne dépend pas des discussions
   assert.equal((await journalDigest([], [])).short, '—');
 });
@@ -234,6 +250,7 @@ test('export : colonnes, libellés du quotidien, statuts, questions suivies de l
   assert.equal(at(rows[2], 'Note'), '\'-solde');
   assert.equal(at(rows[4], 'À propos de'), 'Cantine');
   assert.equal(at(rows[6], 'Échéance'), '2027-01-10');
+  assert.deepEqual([at(rows[4], 'Catégorie'), at(rows[6], 'Catégorie')], ['Scolarité', 'Autre']);   // celle de la dépense liée, sinon « Autre »
 });
 
 test('aller-retour : ce qu’Alice exporte, Alice le réimporte dans un espace vide (sa part seulement)', () => {
@@ -249,10 +266,10 @@ test('aller-retour : ce qu’Alice exporte, Alice le réimporte dans un espace v
   const r = importCsv(exportCsv({ items, threads, nameOf: nameOfTest }), { ...OPTS, myId: 'A2', items: [], threads: [] });
   assert.deepEqual([r.errors, r.warnings], [[], []]);
   assert.deepEqual(r.entries.map((x) => x.entry), [
-    { kind: 'expense', amount_cents: 7280, spent_on: '2026-11-30', note: '=1+1', description: 'Cantine', category: 'École', author_share_pct: 50 },
+    { kind: 'expense', amount_cents: 7280, spent_on: '2026-11-30', note: '=1+1', description: 'Cantine', category: 'Scolarité', author_share_pct: 50 },
     { kind: 'settlement', amount_cents: 10000, spent_on: '2026-12-01', note: null, description: 'Virement' },
   ]);
-  assert.deepEqual(r.threads.map((x) => x.thread), [{ kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, entryIndex: 0 }]);
+  assert.deepEqual(r.threads.map((x) => x.thread), [{ kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, category: 'Scolarité', entryIndex: 0 }]);
   // Pharmacie et la question de Bob : à Bob de les importer ; la réponse d'Alice attend la question de Bob.
   assert.equal(r.skipped.length, 3);
   assert.match(r.skipped.map((x) => x.reason).join(' | '), /Bob.*Bob.*importez d’abord/);
@@ -260,11 +277,11 @@ test('aller-retour : ce qu’Alice exporte, Alice le réimporte dans un espace v
 
 test('import : erreurs ligne par ligne, catégorie inconnue, doublons', () => {
   const csv = 'date,montant,description,categorie,part\n'
-    + '31/02/2026,10,X,École,50\n'          // date impossible
-    + '2027-01-15,10,X,École,50\n'          // futur
-    + '2026-12-01,-3,X,École,50\n'          // montant
-    + '2026-12-01,10,,École,50\n'           // description
-    + '2026-12-01,10,X,École,150\n'         // part
+    + '31/02/2026,10,X,Scolarité,50\n'          // date impossible
+    + '2027-01-15,10,X,Scolarité,50\n'          // futur
+    + '2026-12-01,-3,X,Scolarité,50\n'          // montant
+    + '2026-12-01,10,,Scolarité,50\n'           // description
+    + '2026-12-01,10,X,Scolarité,150\n'         // part
     + '01/12/2026,"12,5",Judo,Sport,\n'      // catégorie inconnue -> Autre, part 50 par défaut
     + '2026-12-03,20,Cantine,ecole,30';     // déjà présente
   const existing = [{ kind: 'expense', spent_on: '2026-12-03', amount_cents: 2000, description: 'cantine' }];
@@ -307,11 +324,11 @@ test('import : questions, tâches et réponses', () => {
   const r = importCsv(csv, { ...OPTS, myId: 'me', items, threads });
   assert.equal(r.entries.length, 1);
   assert.deepEqual(r.threads.map((x) => x.thread), [
-    { kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, entryIndex: 0 },
-    { kind: 'task', title: 'Prendre rdv dentiste', body: 'Contrôle annuel', due_on: '2026-12-28' },
-    { kind: 'question', title: 'Lunettes', body: null, due_on: null, entryId: 'e-pharma' },
-    { kind: 'question', title: 'Inconnue', body: null, due_on: null },
-    { kind: 'question', title: 'Avec échéance', body: null, due_on: null },
+    { kind: 'question', title: 'Cantine : tarif réduit ?', body: 'On y a droit ?', due_on: null, category: null, entryIndex: 0 },
+    { kind: 'task', title: 'Prendre rdv dentiste', body: 'Contrôle annuel', due_on: '2026-12-28', category: null },
+    { kind: 'question', title: 'Lunettes', body: null, due_on: null, category: null, entryId: 'e-pharma' },
+    { kind: 'question', title: 'Inconnue', body: null, due_on: null, category: null },
+    { kind: 'question', title: 'Avec échéance', body: null, due_on: null, category: null },
   ]);
   assert.deepEqual(r.posts.map((x) => x.post), [
     { threadIndex: 0, body: 'Je regarde demain' },
@@ -369,15 +386,15 @@ test('spendByCategory : par catégorie et par payeur, contestées et virements e
   const items = [
     { kind: 'expense', category: 'Santé', amount_cents: 3000, authorSlot: 1, status: 'accepted', spent_on: '2026-11-02' },
     { kind: 'expense', category: 'Santé', amount_cents: 1000, authorSlot: 2, status: 'pending', spent_on: '2026-12-02' },
-    { kind: 'expense', category: 'École', amount_cents: 5000, authorSlot: 2, status: 'accepted', spent_on: '2026-12-05' },
+    { kind: 'expense', category: 'Scolarité', amount_cents: 5000, authorSlot: 2, status: 'accepted', spent_on: '2026-12-05' },
     { kind: 'expense', category: 'Loisirs', amount_cents: 9999, authorSlot: 1, status: 'contested', spent_on: '2026-12-05' },
     { kind: 'settlement', amount_cents: 7777, authorSlot: 1, status: 'accepted', spent_on: '2026-12-05' },
   ];
   const all = spendByCategory(items);
-  assert.deepEqual(all.rows.map((r) => [r.category, r.total, r.bySlot[1], r.bySlot[2]]), [['École', 5000, 0, 5000], ['Santé', 4000, 3000, 1000]]);
+  assert.deepEqual(all.rows.map((r) => [r.category, r.total, r.bySlot[1], r.bySlot[2]]), [['Scolarité', 5000, 0, 5000], ['Santé', 4000, 3000, 1000]]);
   assert.deepEqual([all.total, all.bySlot[1], all.bySlot[2]], [9000, 3000, 6000]);
   const dec = spendByCategory(items, { from: '2026-12-01', to: '2026-12-31' });
-  assert.deepEqual(dec.rows.map((r) => [r.category, r.total]), [['École', 5000], ['Santé', 1000]]);
+  assert.deepEqual(dec.rows.map((r) => [r.category, r.total]), [['Scolarité', 5000], ['Santé', 1000]]);
   assert.equal(spendByCategory([], {}).rows.length, 0);
 });
 

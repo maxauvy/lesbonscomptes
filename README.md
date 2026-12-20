@@ -12,7 +12,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 - **Rappels par e-mail** : quand quelque chose attend la réponse d'un parent depuis plus d'un jour, il reçoit un e-mail (libellés, montants, lien vers l'application), puis au plus un tous les 3 jours tant que ça attend, et un de plus 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages*.
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
-- **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**. Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
+- **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**, classées dans les mêmes catégories que les dépenses (et filtrables par catégorie). Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
 - Export et import CSV, et deux **codes de vérification** (dépenses, discussions) à comparer de temps en temps entre les deux parents : *Réglages → Vérifier que rien n'a été modifié (avancé)* (voir plus bas).
 
 ## Avant de commencer : qui contrôle quoi ?
@@ -100,6 +100,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/005_rappels_email.sql`** (après la 004) : rappels par e-mail, puis l'étape 6 de l'installation. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
 - **`supabase/migrations/006_cloture.sql`** (après la 005) : arrêter les comptes à une date, d'un commun accord. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
 - **`supabase/migrations/007_rappels_aux_couleurs.sql`** (après la 006) : e-mails de rappel aux couleurs de l'application, avec le logo. Pensez aussi à recoller le modèle du code de connexion (étape 3.2).
+- **`supabase/migrations/008_categories_questions.sql`** (après la 007) : une catégorie pour les questions et tâches. Sans elle, l'application fonctionne : les questions partent sans catégorie (celle de la dépense liée, sinon « Autre », à l'affichage).
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -113,7 +114,7 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 | `Type` | `Dépense` | `Remboursement` | `Question` ou `Tâche` | `Réponse` |
 | `Par` | qui a payé | qui a remboursé | qui l'a posée | qui a répondu |
 | `Description` | ce qui a été payé | libellé (facultatif) | le titre | le titre de la question visée |
-| `Catégorie` | `École`, `Santé`… (sinon `Autre`) | — | — | — |
+| `Catégorie` | `Scolarité`, `Santé`… (sinon `Autre`) | — | la même liste (facultative : sinon celle de la dépense liée, ou `Autre`) | — |
 | `Montant (€)` | montant | montant | — | — |
 | `Part du payeur (%)` | part supportée par celui qui a payé (50 par défaut) | — | — | — |
 | `Dû par l’autre (€)`, `Statut` | calculées à l'export, ignorées à l'import | | | |
