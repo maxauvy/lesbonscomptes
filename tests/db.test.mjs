@@ -470,11 +470,12 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003, 004 puis 005 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 006 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
   const mig5 = readFileSync(new URL('../supabase/migrations/005_rappels_email.sql', import.meta.url), 'utf8');
+  const mig6 = readFileSync(new URL('../supabase/migrations/006_rappels_aux_couleurs.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -487,6 +488,7 @@ test('migrations 003, 004 puis 005 : une base existante migrée est identique à
   await old.exec(mig);
   await old.exec(mig4);
   await old.exec(mig5);
+  await old.exec(mig6);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -593,6 +595,7 @@ test('rappels : premier rappel après 24 h, puis au plus tous les 3 jours, avec 
   assert.ok(!r[0].html.includes('<b>'));                           // texte saisi : toujours échappé
   assert.ok(r[0].txt.includes('Cantine <b>& : 42,50 € payés par Rémi'));
   assert.ok(r[0].html.includes('href="https://exemple.fr/app/"'));
+  assert.ok(r[0].html.includes('src="https://exemple.fr/app/icons/icon-192.png"'));   // logo servi par l'application
 
   // Envoyé à +25 h : rien d'autre pendant 3 jours (2 h de marge pour le cron).
   await sent(R2, '25 hours');
