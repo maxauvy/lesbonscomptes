@@ -61,6 +61,8 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 3. Facultatif mais propre : **Authentication → URL Configuration** → *Site URL* = cette adresse.
 
 ### 6. Première connexion (à faire ensemble, 5 minutes)
+La page d'accueil explique l'application avant toute inscription : comment ça marche, ce qui est garanti, les étapes de l'inscription (dont l'application de codes et pourquoi) et une courte FAQ. À la première arrivée dans l'application, une **visite guidée** en 5 bulles montre le solde, le bouton +, les dépenses, les questions et les réglages ; elle peut être passée, et revue dans *Réglages*.
+
 **Parent 1**
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
 2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Recevoir aussi les codes sur un autre téléphone » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.

@@ -414,3 +414,40 @@ details.more[open] > * + * { margin-top: 1rem; }
 .invite-callout p { margin: 0 0 .5rem; }
 .invite-callout .warn { color: var(--bad); font-weight: 600; }
 .invite-callout .btn { margin-top: .3rem; background: var(--surface); }
+
+/* ---------------------------------------------------------------- page d'accueil */
+.landing { margin: 0 auto 2.5rem; }
+.landing .lp-hero { margin-top: 1.2rem; }
+.lp-hero h1 { font-size: 1.65rem; line-height: 1.2; margin: .2rem 0 .6rem; }
+.lp-lead { font-size: 1.05rem; color: var(--ink); margin: 0 0 1.1rem; }
+.lp-block { padding: 1.2rem .4rem .2rem; }
+.lp-block h2 { font-size: 1.2rem; margin: 0 0 .8rem; }
+.lp-steps, .lp-promises { list-style: none; padding: 0; margin: 0; display: grid; gap: .9rem; }
+.lp-step { display: flex; gap: .8rem; align-items: flex-start; }
+.lp-step p, .lp-promises p { margin: .15rem 0 0; color: var(--muted); }
+.lp-num { flex: none; width: 2.4rem; height: 2.4rem; border-radius: 50%; display: grid; place-items: center; }
+.lp-num.p1 { background: var(--p1-soft); color: var(--p1-text); }
+.lp-num.p2 { background: var(--p2-soft); color: var(--p2-text); }
+.lp-promises li { display: flex; gap: .6rem; align-items: flex-start; }
+.lp-promises svg { flex: none; color: var(--ok); margin-top: .15rem; }
+.lp-signup { padding-left: 1.3rem; margin: 0; display: grid; gap: .55rem; }
+.lp-faq { border-top: 1px solid var(--line); padding: .7rem 0; }
+.lp-faq summary { cursor: pointer; font-weight: 600; }
+.lp-faq p { margin: .5rem 0 0; color: var(--muted); }
+.lp-foot { text-align: center; padding-top: 1rem; }
+
+/* ---------------------------------------------------------------- visite guidée */
+.tour { position: fixed; inset: 0; z-index: 60; touch-action: none; overscroll-behavior: contain; }
+.tour-dim { position: absolute; inset: 0; background: rgba(10, 16, 18, .55); }
+.tour-hole { position: absolute; border-radius: var(--r-md); box-shadow: 0 0 0 9999px rgba(10, 16, 18, .55); outline: 3px solid var(--me); transition: all .2s ease; pointer-events: none; }
+.tour-bubble { position: absolute; left: 50%; transform: translateX(-50%); width: min(22rem, calc(100% - 2rem)); background: var(--surface); color: var(--ink);
+  border-radius: var(--r-lg); padding: 1rem 1.1rem; box-shadow: 0 12px 40px -10px rgba(0, 0, 0, .45); }
+.tour.no-target .tour-bubble { top: 50%; transform: translate(-50%, -50%); }
+.tour-bubble h2 { margin: 0 0 .4rem; font-size: 1.15rem; }
+.tour-bubble p { margin: 0 0 .8rem; }
+.tour-bubble .tour-count { margin: 0 0 .2rem; min-height: 1em; }
+.tour-bubble .row { justify-content: flex-end; align-items: center; gap: .5rem; }
+.tour-bubble .btn { width: auto; }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
+.tour-bubble .row > * { flex: 0 0 auto; }
+.lp-foot a { color: var(--me-text); font-weight: 600; }

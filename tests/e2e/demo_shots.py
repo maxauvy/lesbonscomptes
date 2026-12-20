@@ -52,6 +52,7 @@ def main():
                             timezone_id='Europe/Paris', is_mobile=True, has_touch=True, color_scheme='light',
                             service_workers='block')
         page = ctx.new_page()
+        page.add_locator_handler(page.locator('.tour-skip'), lambda: page.click('.tour-skip'))   # visite guidée : passée
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('dialog', lambda d: d.accept())
 
