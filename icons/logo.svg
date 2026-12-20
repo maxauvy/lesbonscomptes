@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Les Bons Comptes">
+  <!-- Logo « les deux points, d'accord » : un cercle par parent, la zone commune validée.
+       Source des icônes PNG ; suit le thème clair / sombre quand il sert de favicon. -->
+  <style>
+    .p1 { fill: #13777a } .p2 { fill: #e2a21f } .lens { fill: #1f2a30 } .check { stroke: #faf7f1 }
+    @media (prefers-color-scheme: dark) {
+      .p1 { fill: #3bb5b0 } .p2 { fill: #f0b941 } .lens { fill: #e9efed } .check { stroke: #111719 }
+    }
+  </style>
+  <circle class="p1" cx="24" cy="32" r="18"/>
+  <circle class="p2" cx="40" cy="32" r="18"/>
+  <path class="lens" d="M32 15.9 A18 18 0 0 1 32 48.1 A18 18 0 0 1 32 15.9 Z"/>
+  <path class="check" d="M27.2 32.4 L30.6 35.8 L36.9 28.6" fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

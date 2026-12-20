@@ -56,10 +56,8 @@ code, .secret { font-family: ui-monospace, Menlo, Consolas, monospace; font-size
 
 /* -- marque et pastilles de personne */
 .brand { display: flex; align-items: center; gap: .45rem; font-size: 1.08rem; }
-.dot { width: .95rem; height: .95rem; border-radius: 50%; display: inline-block; }
-.dot.a { background: var(--p1); } .dot.b { background: var(--p2); margin-left: -.75rem; mix-blend-mode: multiply; }
-:root[data-theme="dark"] .dot.b { mix-blend-mode: screen; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dot.b { mix-blend-mode: screen; } }
+.logo { flex: none; display: block; }
+.logo-p1 { fill: var(--p1); } .logo-p2 { fill: var(--p2); } .logo-lens { fill: var(--ink); } .logo-check { stroke: var(--paper); }
 .av {
   flex-shrink: 0; width: 2.1rem; height: 2.1rem; border-radius: 50%; display: inline-grid; place-items: center;
   font-family: var(--round); font-weight: 700; font-size: .95rem; background: var(--line); color: var(--ink);
@@ -451,3 +449,4 @@ details.more[open] > * + * { margin-top: 1rem; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
 .tour-bubble .row > * { flex: 0 0 auto; }
 .lp-foot a { color: var(--me-text); font-weight: 600; }
+.brand-lg { font-size: 1.3rem; gap: .6rem; }

@@ -333,7 +333,20 @@ function field(label, input, hint) {
 function btn(text, onclick, cls = 'primary', extra = {}) {
   return h('button', { type: 'button', class: `btn ${cls}`, onclick, disabled: S.busy || extra.disabled }, text);
 }
-function brand() { return h('div', { class: 'brand' }, h('span', { class: 'dot a' }), h('span', { class: 'dot b' }), h('strong', {}, 'Les Bons Comptes')); }
+// Logo « les deux points, d'accord » : un cercle par parent, la zone commune validée.
+// Couleurs prises dans le thème (clair / sombre) ; même dessin que icons/logo.svg.
+function logoMark(size = 28) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  const svg = el('svg', { viewBox: '0 0 64 64', width: size, height: size, class: 'logo', 'aria-hidden': 'true' });
+  svg.append(
+    el('circle', { class: 'logo-p1', cx: 24, cy: 32, r: 18 }),
+    el('circle', { class: 'logo-p2', cx: 40, cy: 32, r: 18 }),
+    el('path', { class: 'logo-lens', d: 'M32 15.9 A18 18 0 0 1 32 48.1 A18 18 0 0 1 32 15.9 Z' }),
+    el('path', { class: 'logo-check', d: 'M27.2 32.4 L30.6 35.8 L36.9 28.6', fill: 'none', 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  return svg;
+}
+function brand(size = 30) { return h('div', { class: `brand${size > 30 ? ' brand-lg' : ''}` }, logoMark(size), h('strong', {}, 'Les Bons Comptes')); }
 
 function viewConfig() {
   return card(brand(), h('h1', {}, 'Configuration manquante'),
@@ -385,7 +398,7 @@ function landing(form) {
   const faq = (q, a) => h('details', { class: 'lp-faq' }, h('summary', {}, q), h('p', {}, a));
   return h('main', { class: 'landing narrow' },
     h('section', { class: 'card lp-hero' },
-      brand(),
+      brand(44),
       h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
       h('p', { class: 'lp-lead' }, 'Pour les parents séparés : chacun note ce qu’il a payé, l’autre valide. Vous savez toujours qui doit combien, sans tableau ni discussion à rallonge.'),
       form,
