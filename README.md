@@ -64,16 +64,19 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 **Parent 1**
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
 2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Ajouter un autre appareil d'authentification » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
-3. Crée l'espace partagé en indiquant l'**e-mail de l'autre parent** (vérifiez-le bien).
-4. L'écran d'attente propose un **message tout prêt** (lien + étapes) à envoyer à l'autre parent par SMS, WhatsApp ou e-mail.
+3. Crée l'espace partagé en indiquant le **prénom** (provisoire) et l'**e-mail de l'autre parent** (vérifiez-le bien).
+4. Peut **commencer tout de suite**, sans attendre l'autre parent : tout ce qu'il saisit reste en attente de validation. L'encart « Inviter » de l'accueil propose un **message tout prêt** (lien + étapes) à envoyer par SMS, WhatsApp ou e-mail. L'invitation est prolongée de 7 jours à chaque écriture, et peut être renouvelée depuis cet encart.
 
 **Parent 2**
 1. Ouvre la même adresse, se connecte avec **son** e-mail, configure son second facteur. Sur téléphone, un bouton ouvre directement l'application d'authentification : pas besoin de scanner un QR code.
-2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom, rejoint l'espace.
+2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom (celui proposé par l'autre parent est pré-rempli), rejoint l'espace. Si l'autre parent avait déjà commencé, un écran de bienvenue résume ce qui l'attend (nombre de dépenses, total, sa part) avec « Tout valider ».
 
 **Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
 
 ## Mettre à jour une installation existante
+Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (SQL Editor → New query → coller → Run), **avant** de publier le nouveau code :
+- **`supabase/migrations/003_demarrer_seul.sql`** : le premier parent peut commencer avant que l'autre ait rejoint, prénom provisoire de l'autre parent, invitation prolongée tant qu'on l'utilise. Sans elle, l'ajout est refusé tant que l'espace n'a qu'un membre.
+
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
 ## Importer un CSV
@@ -112,7 +115,8 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
 | Modifier, supprimer ou réécrire le passé | **Impossible** par l'API ; les triggers bloquent même un `UPDATE`/`DELETE` lancé depuis le tableau de bord |
 | Falsifier la date de saisie | **Ignoré** : horodatage serveur |
-| Rejoindre l'espace avec une autre adresse, ou une 3ᵉ personne | **Refusé** : invitation liée à l'e-mail vérifié, espace fermé à 2, usage unique, expire en 7 jours |
+| Valider ses propres écritures en attendant l'arrivée de l'autre parent | **Refusé** : l'espace peut être utilisé seul, mais tout reste en attente jusqu'à la validation par l'autre parent |
+| Rejoindre l'espace avec une autre adresse, ou une 3ᵉ personne | **Refusé** : invitation liée à l'e-mail vérifié, espace fermé à 2, usage unique, expire 7 jours après la dernière écriture du premier parent |
 | Marquer comme répondue / faite (ou retirer, rouvrir) une question posée par l'autre | **Refusé** : seul le parent qui a posé la question change son statut |
 | Répondre « au nom de » l'autre, ou réécrire / supprimer un message déjà envoyé | **Refusé** : auteur = identité authentifiée ; discussions en ajout seul, comme le journal |
 | Rattacher une question à une écriture d'un autre espace | **Refusé** |
@@ -136,7 +140,7 @@ Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie a
 
 ```bash
 npm install
-npm test            # 56 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
+npm test            # 61 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

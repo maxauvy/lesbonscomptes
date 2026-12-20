@@ -288,12 +288,50 @@ test('contraintes : montants, parts et dates invalides refusés', async () => {
      values ($1,'expense',100,current_date + 400,'futur','Autre',50)`, [H])), /date_in_future/);
 });
 
-test('foyer incomplet : on ne peut pas écrire avant l’arrivée du second parent', async () => {
+test('démarrer seul : le premier parent écrit avant l’arrivée de l’autre ; tout reste à valider par l’invité', async () => {
   const S = '00000000-0000-4000-8000-0000000000a1';
-  EMAIL[S] = 's@ex.fr';
-  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'s@ex.fr',now())`, [S]);
-  const h = (await as(S, () => q(`select public.create_household('Seul','S','x@ex.fr') as id`))).rows[0].id;
-  await rejects(as(S, () => addExpense(h)), /household_incomplete/);
+  const X = '00000000-0000-4000-8000-0000000000a3';
+  EMAIL[S] = 's@ex.fr'; EMAIL[X] = 'x@ex.fr';
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'s@ex.fr',now()), ($2,'x@ex.fr',now())`, [S, X]);
+  const h = (await as(S, () => q(`select public.create_household('Seul','S','x@ex.fr','Xavier') as id`))).rows[0].id;
+  // Invitation presque expirée : une écriture du créateur la prolonge (sans jamais la raccourcir).
+  await q(`update public.invitations set expires_at = now() + interval '1 hour' where household_id = $1`, [h]);
+  const id = await as(S, () => addExpense(h));
+  const inv = await q(`select partner_name, expires_at > now() + interval '6 days' as prolonged from public.invitations where household_id = $1`, [h]);
+  assert.deepEqual(inv.rows[0], { partner_name: 'Xavier', prolonged: true });
+  // Le créateur ne peut toujours pas valider sa propre écriture, seul.
+  await rejects(as(S, () => q(`insert into public.reviews (entry_id, household_id, decision) values ($1,$2,'accepted')`, [id, h])), /cannot_review_own_entry/);
+  // Un inconnu ne peut ni lire ni écrire dans cet espace.
+  await rejects(as(E, () => addExpense(h)), /row-level security|not_a_member/);
+  assert.equal((await as(E, () => q(`select * from public.entries where household_id = $1`, [h]))).rows.length, 0);
+  // L'invité se voit proposer le prénom provisoire, rejoint (avec le prénom de SON choix), voit et valide.
+  const pend = await as(X, () => q(`select suggested_name from public.my_pending_invitations()`));
+  assert.equal(pend.rows[0].suggested_name, 'Xavier');
+  await as(X, () => q(`select public.accept_invitation($1, 'Xav')`, [h]));
+  const seen = await as(X, () => q(`select id from public.entries where household_id = $1`, [h]));
+  assert.deepEqual(seen.rows.map((r) => r.id), [id]);
+  await as(X, () => q(`insert into public.reviews (entry_id, household_id, decision) values ($1,$2,'accepted')`, [id, h]));
+  // Une fois l'invitation utilisée, les écritures ne la « ressuscitent » pas.
+  await as(S, () => addExpense(h));
+  assert.equal((await q(`select used_at is not null as used from public.invitations where household_id = $1`, [h])).rows[0].used, true);
+  await rejects(as(E, () => q(`select public.accept_invitation($1, 'Eve')`, [h])), /no_invitation/);
+});
+
+test('démarrer seul : prénom provisoire facultatif, corrigeable par le créateur seulement, 40 caractères maximum', async () => {
+  const S = '00000000-0000-4000-8000-0000000000a4';
+  EMAIL[S] = 's4@ex.fr';
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'s4@ex.fr',now())`, [S]);
+  const h = (await as(S, () => q(`select public.create_household('Seul4','S','z4@ex.fr') as id`))).rows[0].id;
+  const name = async () => (await q(`select partner_name from public.invitations where household_id = $1`, [h])).rows[0].partner_name;
+  assert.equal(await name(), null);
+  await as(S, () => q(`select public.renew_invitation('z4@ex.fr', '  Zoé ')`));
+  assert.equal(await name(), 'Zoé');
+  await as(S, () => q(`select public.renew_invitation('z4@ex.fr')`));          // sans prénom : on garde l'ancien
+  assert.equal(await name(), 'Zoé');
+  await rejects(as(S, () => q(`select public.renew_invitation('z4@ex.fr', $1)`, ['x'.repeat(41)])), /partner_name_check/);
+  await rejects(as(E, () => q(`select public.renew_invitation('z4@ex.fr', 'Eve')`)), /not_creator/);
+  // Personne ne peut appeler directement la prolongation.
+  await rejects(as(S, () => q(`select public.keep_invitation_alive($1)`, [h])), /permission denied/);
 });
 
 test('règlement : un remboursement est une écriture comme les autres (à valider par l’autre)', async () => {
@@ -404,16 +442,19 @@ test('questions : isolation (autre foyer, inconnu, anonyme, sans second facteur)
   } finally { await q(`reset role`); }
 });
 
-test('questions : foyer incomplet : pas de question avant l’arrivée du second parent', async () => {
+test('questions : le premier parent peut poser une question avant l’arrivée de l’autre', async () => {
   const S2 = '00000000-0000-4000-8000-0000000000a2';
   EMAIL[S2] = 's2@ex.fr';
   await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'s2@ex.fr',now())`, [S2]);
   const h = (await as(S2, () => q(`select public.create_household('Seul2','S','y@ex.fr') as id`))).rows[0].id;
-  await rejects(as(S2, () => addThread(h)), /household_incomplete/);
+  const t = await as(S2, () => addThread(h, { kind: 'task', title: 'Acheter les fournitures' }));
+  const p = await as(S2, () => post(t, 'reply', 'Liste en pièce jointe'));
+  assert.equal(p.rows[0].household_id, h);
 });
 
-test('migration 002 : identique à la section 9 de schema.sql et applicable sur une base existante', async () => {
-  const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+test('migration 002 : identique à la section 9 du schéma de l’époque et applicable sur une base existante', async () => {
+  // Schéma tel qu'il était avant la migration 003 (qui a modifié ensuite threads_guard).
+  const schema = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/002_questions.sql', import.meta.url), 'utf8');
   const section = (s) => s.slice(s.indexOf('-- >>> questions'), s.indexOf('-- <<< questions'));
   assert.ok(section(schema).length > 100);
@@ -426,5 +467,40 @@ test('migration 002 : identique à la section 9 de schema.sql et applicable sur 
   await old.exec(mig);
   const r = await old.query(`select count(*)::int as n from pg_trigger where tgname in ('threads_guard_ins','thread_posts_guard_ins')`);
   assert.equal(r.rows[0].n, 2);
+  await old.close();
+});
+
+test('migration 003 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+  const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
+  const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
+  const old = new PGlite();
+  await old.exec(MOCK);
+  await old.exec(fixture);
+  // Des données d'avant : un espace complet, un autre en attente.
+  await old.exec(`insert into auth.users (id, email, email_confirmed_at) values ('${A}','a@ex.fr',now()), ('${B}','b@ex.fr',now())`);
+  await old.query(`set role authenticated`);
+  await old.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ sub: A, aal: 'aal2', role: 'authenticated' })]);
+  const h = (await old.query(`select public.create_household('Avant','Alice','b@ex.fr') as id`)).rows[0].id;
+  await old.query(`reset role`);
+  await old.exec(mig);
+  const snapshot = async (pg) => ({
+    functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' order by 1, 2`)).rows,
+    columns: (await pg.query(`select table_name, column_name, data_type, is_nullable from information_schema.columns
+      where table_schema = 'public' order by 1, 2`)).rows,
+    checks: (await pg.query(`select conname, pg_get_constraintdef(oid) as def from pg_constraint
+      where connamespace = 'public'::regnamespace and contype = 'c' order by 1`)).rows,
+  });
+  const [got, want] = [await snapshot(old), await snapshot(db)];
+  assert.deepEqual(got.columns, want.columns);
+  assert.deepEqual(got.checks, want.checks);
+  assert.deepEqual(got.functions.map((f) => `${f.proname}(${f.args})`), want.functions.map((f) => `${f.proname}(${f.args})`));
+  for (let i = 0; i < want.functions.length; i++) assert.deepEqual(got.functions[i], want.functions[i], want.functions[i].proname);
+  // L'espace en attente d'avant la migration peut maintenant être utilisé seul.
+  await old.query(`set role authenticated`);
+  await old.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ sub: A, aal: 'aal2', role: 'authenticated' })]);
+  await old.query(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct)
+    values ($1,'expense',100,'2026-12-01','Cantine','École',50)`, [h]);
+  await old.query(`reset role`);
   await old.close();
 });

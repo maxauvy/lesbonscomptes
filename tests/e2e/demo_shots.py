@@ -92,9 +92,9 @@ def main():
 
         # Camille crée l'espace, Thomas le rejoint
         login(A, True); page.wait_for_selector('text=Créer votre espace partagé')
-        page.fill('input[name=me]', 'Camille'); page.fill('input[name=partner]', B); page.click('button:has-text("Créer l’espace")')
-        page.wait_for_selector('text=En attente de l’autre parent')
-        page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+        page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Thomas'); page.fill('input[name=partner]', B); page.click('button:has-text("Créer l’espace")')
+        page.wait_for_selector('.invite-callout')
+        logout()
         login(B, True); page.wait_for_selector('text=Rejoindre l’espace')
         page.fill('input[name=me]', 'Thomas'); page.click('button:has-text("Rejoindre l’espace")'); page.wait_for_selector('nav.tabbar')
         logout()
@@ -117,7 +117,7 @@ def main():
         page.click('.sheet button:has-text("Fermer")')
         page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
         page.fill('input[name=amount]', '42,80'); page.fill('input[name=desc]', 'Pharmacie (sirop + pansements)')
-        page.click('.cats-pick label:has-text("Santé")'); page.evaluate('document.activeElement.blur()'); shot('05-ajout')
+        page.evaluate('document.activeElement.blur()'); shot('05-ajout')  # options repliées : la saisie courante
         page.click('button:has-text("Retour")')
         page.click('nav button:has-text("Questions")'); page.wait_for_selector('.item-btn'); shot('06-questions')
         page.locator('.item-btn').first.click(); page.wait_for_selector('.sheet .bubble'); shot('07-discussion')

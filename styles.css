@@ -409,3 +409,8 @@ a.btn { display: flex; align-items: center; justify-content: center; text-align:
 .recap li { display: flex; justify-content: space-between; gap: .8rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
 details.more > summary { padding: .6rem 0; }
 details.more[open] > * + * { margin-top: 1rem; }
+
+/* Démarrer seul : encart d'invitation sur l'accueil */
+.invite-callout p { margin: 0 0 .5rem; }
+.invite-callout .warn { color: var(--bad); font-weight: 600; }
+.invite-callout .btn { margin-top: .3rem; background: var(--surface); }

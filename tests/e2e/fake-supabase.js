@@ -107,23 +107,23 @@
       if (!aal2(db)) return err('mfa_required');
       if (fn === 'create_household') {
         const hid = uid();
-        db.members.push({ household_id: hid, user_id: me.uid, slot: 1, display_name: a.p_my_name, email: me.email });
-        db.invitations.push({ household_id: hid, email: a.p_partner_email.toLowerCase(), invited_by: me.uid, expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), name: a.p_household_name });
+        db.members.push({ household_id: hid, user_id: me.uid, slot: 1, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db) });
+        db.invitations.push({ household_id: hid, email: a.p_partner_email.toLowerCase(), invited_by: me.uid, expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), name: a.p_household_name, partner_name: (a.p_partner_name || '').trim() || null });
         save(db); return ok(hid);
       }
       if (fn === 'my_pending_invitations') {
         return ok(db.invitations.filter((i) => i.email === me.email && !i.used_at).map((i) => {
           const inv = db.members.find((m) => m.household_id === i.household_id && m.slot === 1);
-          return { household_id: i.household_id, household_name: i.name, inviter_name: inv.display_name, inviter_email: inv.email, expires_at: i.expires_at };
+          return { household_id: i.household_id, household_name: i.name, inviter_name: inv.display_name, inviter_email: inv.email, expires_at: i.expires_at, suggested_name: i.partner_name || null };
         }));
       }
       if (fn === 'accept_invitation') {
         const i = db.invitations.find((x) => x.household_id === a.p_household && x.email === me.email && !x.used_at);
         if (!i) return err('no_invitation');
         i.used_at = new Date().toISOString();
-        db.members.push({ household_id: a.p_household, user_id: me.uid, slot: 2, display_name: a.p_my_name, email: me.email }); save(db); return ok(a.p_household);
+        db.members.push({ household_id: a.p_household, user_id: me.uid, slot: 2, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db) }); save(db); return ok(a.p_household);
       }
-      if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); i.email = a.p_partner_email; save(db); return ok(null); }
+      if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); i.email = a.p_partner_email; i.partner_name = (a.p_partner_name || '').trim() || i.partner_name; i.expires_at = new Date(Date.now() + 7 * 864e5).toISOString(); save(db); return ok(null); }
       return err('unknown rpc');
     };
     return {

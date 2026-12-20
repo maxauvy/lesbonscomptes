@@ -39,9 +39,13 @@ with sync_playwright() as p:
     assert page.locator('a[href^="otpauth://"]').count() == 0  # ordinateur : QR code, pas de lien
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
     page.wait_for_selector('text=Créer votre espace partagé'); shot('03-create')
-    page.fill('input[name=me]', 'Alice'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
-    page.wait_for_selector('text=En attente de l’autre parent'); assert 'b@ex.fr' in txt(); shot('04-waiting')
-    assert 'Ouvre ce lien sur ton téléphone' in page.inner_text('.invite-msg') and BASE in page.inner_text('.invite-msg')
+    page.fill('input[name=me]', 'Alice'); page.fill('input[name=pname]', 'Bob'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
+    # Pas d'écran d'attente : Alice arrive dans l'application, avec un encart pour inviter Bob.
+    page.wait_for_selector('.invite-callout'); assert 'Bob n’a pas encore rejoint' in txt(); shot('04-start-alone')
+    page.click('.invite-callout button:has-text("Inviter Bob")'); page.wait_for_selector('.sheet .invite-msg')
+    m = page.inner_text('.invite-msg'); assert 'Ouvre ce lien sur ton téléphone' in m and BASE in m and 'b@ex.fr' in m and 'déjà commencé' not in m
+    page.click('.sheet button:has-text("Fermer")')
+    page.click('nav button:has-text("Réglages")'); assert 'invitation en attente' in txt()
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- Un inconnu : ne voit aucune invitation
@@ -54,8 +58,10 @@ with sync_playwright() as p:
     login('b@ex.fr'); page.wait_for_selector('text=Sécuriser votre compte')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
     page.wait_for_selector('text=Rejoindre l’espace'); assert 'a@ex.fr' in txt(); shot('05-join')
-    page.fill('input[name=me]', 'Bob'); page.click('button:has-text("Rejoindre l’espace")')
+    assert page.input_value('input[name=me]') == 'Bob'  # prénom proposé par Alice
+    page.click('button:has-text("Rejoindre l’espace")')
     page.wait_for_selector('nav.tabbar'); shot('06-main-empty')
+    assert page.locator('.sheet').count() == 0 and page.locator('.invite-callout').count() == 0  # rien saisi avant : pas d'accueil
     assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', '', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
 
     # --- B ajoute une dépense
@@ -209,6 +215,51 @@ with sync_playwright() as p:
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')
+    # --- Démarrer seul : Carla utilise l'application avant que Dan ait rejoint
+    s2 = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='fr-FR', timezone_id='Europe/Paris')
+    s2.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
+    s2.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
+    sp = s2.new_page(); sp.on('pageerror', lambda e: errors.append(('pageerror', str(e))))
+    sp.on('console', lambda m: errors.append(('console', m.text)) if m.type == 'error' else None)
+    stxt = lambda: sp.inner_text('#app').replace('\u202f', ' ').replace('\xa0', ' ')
+    def slogin(email, first):
+        sp.fill('input[name=email]', email); sp.click('button:has-text("Recevoir un code")')
+        sp.fill('input[name=code]', '123456'); sp.click('button:has-text("Se connecter")')
+        sp.wait_for_selector('text=Sécuriser votre compte' if first else 'text=Second facteur')
+        sp.fill('input[name=code]', '654321'); sp.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
+    sp.goto(BASE); sp.wait_for_selector('input[name=email]'); slogin('carla@ex.fr', True)
+    sp.wait_for_selector('text=Créer votre espace partagé')
+    sp.fill('input[name=me]', 'Carla'); sp.fill('input[name=pname]', 'Dan'); sp.fill('input[name=partner]', 'dan@ex.fr'); sp.click('button:has-text("Créer l’espace")')
+    sp.wait_for_selector('.invite-callout')
+    for amount, desc in (('60', 'Cantine'), ('30', 'Pharmacie')):
+        sp.click('nav .tab-add'); sp.fill('input[name=amount]', amount); sp.fill('input[name=desc]', desc)
+        assert f'Dan vous devra {int(amount) // 2},00 €' in stxt(), stxt()
+        sp.click('button:has-text("Enregistrer")'); sp.wait_for_selector('.banner.ok')
+    sp.click('nav button:has-text("Questions")'); sp.click('button:has-text("Poser une question")'); sp.fill('input[name=t_title]', 'Qui garde les enfants samedi ?')
+    sp.click('.sheet button:has-text("Envoyer")'); sp.wait_for_selector('.sheet .chat'); assert 'En attente de Dan' in sp.inner_text('.sheet'); sp.click('.sheet button.back')
+    sp.click('nav button:has-text("Accueil")'); t = stxt()
+    assert 'Dan n’a pas encore rejoint' in t and 'Avec les 2 écritures en attente : Dan vous doit 45,00 €' in t, t
+    sp.screenshot(path=f'{OUT}/30-start-alone-home.png')
+    sp.click('.invite-callout button'); assert 'déjà commencé' in sp.inner_text('.invite-msg')
+    # Corriger le prénom provisoire
+    sp.click('.sheet summary:has-text("Corriger")'); sp.fill('.sheet input[name=pname]', 'Daniel'); sp.click('.sheet button:has-text("Mettre à jour")')
+    sp.wait_for_selector('.sheet h2:has-text("Inviter Daniel")'); sp.click('.sheet button:has-text("Fermer")')
+    sp.click('nav button:has-text("Réglages")'); sp.click('button:has-text("Se déconnecter")'); sp.wait_for_selector('input[name=email]')
+    # Dan arrive : prénom proposé, puis écran de bienvenue avec le récapitulatif
+    slogin('dan@ex.fr', True); sp.wait_for_selector('text=Rejoindre l’espace')
+    assert sp.input_value('input[name=me]') == 'Daniel'; sp.fill('input[name=me]', 'Dan'); sp.click('button:has-text("Rejoindre l’espace")')
+    sp.wait_for_selector('.sheet h2:has-text("Bienvenue, Dan")'); w = sp.inner_text('.sheet').replace('\u202f', ' ').replace('\xa0', ' ')
+    assert '2 dépenses' in w and '90,00 €' in w and 'Votre part de ces dépenses : 45,00 €' in w and '1 question ou tâche pour vous' in w, w
+    sp.screenshot(path=f'{OUT}/31-welcome.png')
+    sp.click('.sheet button:has-text("Tout valider (2)")'); sp.click('.sheet button:has-text("Valider les 2")'); sp.wait_for_selector('.banner.ok')
+    t = stxt(); assert 'Vous devez à Carla' in t and '45,00 €' in t and 'À vous de valider' not in t, t
+    sp.reload(); sp.wait_for_selector('nav.tabbar'); sp.wait_for_timeout(300); assert sp.locator('.sheet').count() == 0  # une seule fois
+    sp.click('nav button:has-text("Réglages")'); sp.click('button:has-text("Se déconnecter")'); sp.wait_for_selector('input[name=email]')
+    slogin('carla@ex.fr', False); sp.wait_for_selector('nav.tabbar'); t = stxt()
+    assert 'pas encore rejoint' not in t and 'Dan vous doit' in t, t
+    print('Démarrer seul OK')
+    s2.close()
+
     # --- Téléphone : lien vers l'application d'authentification, même facteur après rechargement
     m = b.new_context(**p.devices['iPhone 13'], locale='fr-FR')
     m.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
