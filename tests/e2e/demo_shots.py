@@ -61,7 +61,7 @@ def main():
         def login(email, first):
             page.fill('input[name=email]', email); page.click('button:has-text("Recevoir un code")')
             page.wait_for_selector('input[name=code]'); page.fill('input[name=code]', '123456'); page.click('button:has-text("Se connecter")')
-            page.wait_for_selector('text=Sécuriser votre compte' if first else 'text=Second facteur')
+            page.wait_for_selector('text=Sécuriser votre compte' if first else 'text=Code de sécurité')
             page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
 
         def logout():
@@ -71,7 +71,7 @@ def main():
             logout(); login(email, False); page.wait_for_selector('nav.tabbar')
 
         def import_csv(path):
-            page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest')
+            page.click('nav button:has-text("Réglages")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest')
             page.set_input_files('input[type=file][accept*=csv]', path)
             page.wait_for_selector('.sheet'); page.click('.sheet button:has-text("Importer")')
             page.wait_for_selector('.banner.ok'); page.wait_for_timeout(300)
@@ -122,7 +122,7 @@ def main():
         page.click('nav button:has-text("Questions")'); page.wait_for_selector('.item-btn'); shot('06-questions')
         page.locator('.item-btn').first.click(); page.wait_for_selector('.sheet .bubble'); shot('07-discussion')
         page.click('.sheet button.back')
-        page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); shot('08-reglages')
+        page.click('nav button:has-text("Réglages")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest'); shot('08-reglages')
         page.click('.seg button:has-text("Sombre")')
         page.click('nav button:has-text("Accueil")'); page.wait_for_selector('.balance'); shot('09-accueil-sombre')
         page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); shot('10-depenses-sombre')

@@ -81,10 +81,10 @@ with sync_playwright() as p:
     shot('08-depenses-bob')
     # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
-    assert 'Corriger' in s and 'Valider' not in s and 'Contester' not in s, s
+    assert 'Corriger' in s and 'Valider' not in s and 'Pas d’accord' not in s, s
     assert 'Payé par vous' in s and 'Saisie par vous' in s and 'Validation par Alice' in s and 'Part de Alice' in s, s; page.wait_for_timeout(400); shot('09-detail-own')
     page.click('button:has-text("Fermer")')
-    page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); shot('10-settings')
+    page.click('nav button:has-text("Réglages")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest'); shot('10-settings')
     digest_b = page.inner_text('.digest')
     # Apparence : le choix est appliqué tout de suite, conservé au rechargement, et « Automatique » l'efface
     bg = lambda: page.evaluate("getComputedStyle(document.body).backgroundColor")
@@ -99,12 +99,12 @@ with sync_playwright() as p:
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- A : connexion + second facteur, puis validation
-    login('a@ex.fr'); page.wait_for_selector('text=Second facteur'); shot('11-mfa-challenge')
+    login('a@ex.fr'); page.wait_for_selector('text=Code de sécurité'); shot('11-mfa-challenge')
     page.fill('input[name=code]', '000000'); page.click('button:has-text("Valider")'); page.wait_for_selector('.banner.bad')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
     page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À vous de valider' in txt() and page.locator('.todo .count').inner_text() == '1'; assert 'Pharmacie' in txt()
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
-    assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s
+    assert 'Valider' in s and 'Pas d’accord' in s and 'Corriger' not in s
     assert 'Bob a payé' in s and 'Saisie par Bob' in s and 'Votre validation' in s and 'Votre part' in s, s; page.wait_for_timeout(400); shot('13-detail-other')
     page.click('.sheet button:has-text("Fermer")')
     assert page.locator('button:has-text("Tout valider")').count() == 0  # une seule : pas de « Tout valider »
@@ -120,24 +120,24 @@ with sync_playwright() as p:
     assert 'Bob vous devra 70,00 €' in page.inner_text('.add-result').replace('\u202f', ' ').replace('\xa0', ' '); shot('07b-add-share')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'Avec l’écriture en attente : Bob vous doit 52,75 €' in t and 'Chez Bob' in t, t
+    assert 'En comptant ce qui attend une validation : Bob vous doit 52,75 €' in t and 'Chez Bob' in t, t
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.wait_for_selector('.item'); shot('15-journal')
     page.locator('.item-btn', has_text='Cantine').click(); page.click('.sheet button:has-text("Corriger")')
-    page.wait_for_selector('text=Vous corrigez une écriture'); assert page.input_value('input[name=desc]') == 'Cantine'
+    page.wait_for_selector('text=Corriger la dépense'); assert page.input_value('input[name=desc]') == 'Cantine'
     page.fill('input[name=amount]', '120'); page.fill('input[name=note]', 'Montant corrigé'); shot('16-amend')
     page.click('button:has-text("Enregistrer la correction")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")')
-    page.locator('.item-btn', has_text='Cantine').click(); page.wait_for_selector('text=Historique des versions'); page.wait_for_timeout(400); shot('17-history')
+    page.locator('.item-btn', has_text='Cantine').click(); page.wait_for_selector('text=Modifications précédentes'); page.wait_for_timeout(400); shot('17-history')
     s = page.inner_text('.sheet'); assert '120,00' in s.replace('\xa0', ' ').replace('\u202f', ' ') and 'Montant corrigé' in s
     # Annulation
-    page.click('.sheet button:has-text("Annuler l’écriture")'); page.fill('.sheet input[name=note]', 'Doublon'); page.click('.sheet form button:has-text("Annuler l’écriture")')
+    page.click('.sheet button:has-text("Annuler")'); page.fill('.sheet input[name=note]', 'Doublon'); page.click('.sheet form button:has-text("Confirmer l’annulation")')
     page.wait_for_selector('.banner.ok'); page.click('nav button:has-text("Dépenses")'); page.click('summary:has-text("Annulées")'); page.wait_for_selector('.item.voided'); shot('18-voided')
-    page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest'); digest_a = page.inner_text('.digest')
+    page.click('nav button:has-text("Réglages")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest'); digest_a = page.inner_text('.digest')
 
     # --- Contestation par B
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
-    login('b@ex.fr'); page.wait_for_selector('text=Second facteur'); page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
-    page.wait_for_selector('nav.tabbar'); page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.digest')
+    login('b@ex.fr'); page.wait_for_selector('text=Code de sécurité'); page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
+    page.wait_for_selector('nav.tabbar'); page.click('nav button:has-text("Réglages")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest')
     assert page.inner_text('.digest') != digest_b  # le journal a évolué
     print('digest A/B:', digest_a, page.inner_text('.digest'))
     shot('19-settings-bob')
@@ -160,7 +160,7 @@ with sync_playwright() as p:
     norm = lambda x: x.replace('\u202f', ' ').replace('\xa0', ' ')
     def relogin(email):
         page.click('nav button:has-text("Réglages")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
-        login(email); page.wait_for_selector('text=Second facteur'); page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
+        login(email); page.wait_for_selector('text=Code de sécurité'); page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
         page.wait_for_selector('nav.tabbar')
     page.click('nav button:has-text("Questions")'); page.wait_for_selector('text=Aucune question en cours'); shot('21-questions-empty')
     page.click('button:has-text("Poser une question")'); page.wait_for_selector('.sheet input[name=t_title]')
@@ -184,10 +184,10 @@ with sync_playwright() as p:
     assert page.input_value('textarea[name=reply]') == ''
     page.click('.sheet button.back'); assert 'Vous : Oui, mardi 17h' in txt(), txt()
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); page.locator('.item-btn', has_text='Pharmacie').click()
-    page.click('.sheet button:has-text("Poser une question sur cette écriture")'); page.wait_for_selector('.sheet .callout:has-text("Pharmacie")')
+    page.click('.sheet button:has-text("Poser une question")'); page.wait_for_selector('.sheet .callout:has-text("Pharmacie")')
     page.fill('input[name=t_title]', 'Remboursée par la mutuelle ?'); page.click('.sheet button:has-text("Envoyer")')
-    page.wait_for_selector('.sheet button:has-text("Écriture : Pharmacie")'); shot('24-thread-on-entry')
-    page.click('.sheet button:has-text("Écriture : Pharmacie")'); page.wait_for_selector('text=Questions sur cette écriture')
+    page.wait_for_selector('.sheet button:has-text("À propos de : Pharmacie")'); shot('24-thread-on-entry')
+    page.click('.sheet button:has-text("À propos de : Pharmacie")'); page.wait_for_selector('text=Questions sur cette dépense')
     page.click('.sheet button:has-text("Fermer")'); assert '1 question en cours' in txt(), txt()
 
     # --- Bob : valide la réponse (lui seul), répond à Alice
@@ -201,7 +201,7 @@ with sync_playwright() as p:
     page.click('.item-btn:has-text("mutuelle")'); page.fill('textarea[name=reply]', 'Oui, 60 % remboursés'); page.click('.sheet button.send')
     page.wait_for_selector('.msg.mine'); s = page.inner_text('.sheet'); assert 'Marquer comme' not in s
     page.click('.sheet button.back'); page.click('.seg button:has-text("Closes")'); assert 'Répondue' in txt()
-    page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
+    page.click('nav button:has-text("Réglages")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
     print('Questions OK')
 
     # --- Alice : « Tout valider » les deux dépenses de Bob
@@ -225,7 +225,7 @@ with sync_playwright() as p:
     def slogin(email, first):
         sp.fill('input[name=email]', email); sp.click('button:has-text("Recevoir un code")')
         sp.fill('input[name=code]', '123456'); sp.click('button:has-text("Se connecter")')
-        sp.wait_for_selector('text=Sécuriser votre compte' if first else 'text=Second facteur')
+        sp.wait_for_selector('text=Sécuriser votre compte' if first else 'text=Code de sécurité')
         sp.fill('input[name=code]', '654321'); sp.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
     sp.goto(BASE); sp.wait_for_selector('input[name=email]'); slogin('carla@ex.fr', True)
     sp.wait_for_selector('text=Créer votre espace partagé')
@@ -238,7 +238,7 @@ with sync_playwright() as p:
     sp.click('nav button:has-text("Questions")'); sp.click('button:has-text("Poser une question")'); sp.fill('input[name=t_title]', 'Qui garde les enfants samedi ?')
     sp.click('.sheet button:has-text("Envoyer")'); sp.wait_for_selector('.sheet .chat'); assert 'En attente de Dan' in sp.inner_text('.sheet'); sp.click('.sheet button.back')
     sp.click('nav button:has-text("Accueil")'); t = stxt()
-    assert 'Dan n’a pas encore rejoint' in t and 'Avec les 2 écritures en attente : Dan vous doit 45,00 €' in t, t
+    assert 'Dan n’a pas encore rejoint' in t and 'En comptant ce qui attend une validation : Dan vous doit 45,00 €' in t, t
     sp.screenshot(path=f'{OUT}/30-start-alone-home.png')
     sp.click('.invite-callout button'); assert 'déjà commencé' in sp.inner_text('.invite-msg')
     # Corriger le prénom provisoire

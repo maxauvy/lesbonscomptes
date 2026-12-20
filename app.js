@@ -57,29 +57,29 @@ const fmtStamp = (iso) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric'
 const ERR = {
   author_mismatch: 'Identité incohérente : action refusée.',
   reviewer_mismatch: 'Identité incohérente : action refusée.',
-  cannot_review_own_entry: 'Vous ne pouvez pas valider votre propre écriture : c’est à l’autre parent de le faire.',
-  only_author_can_amend: 'Seul l’auteur d’une écriture peut la corriger ou l’annuler.',
-  entry_superseded: 'Cette écriture vient d’être corrigée. Actualisez pour voir la dernière version.',
+  cannot_review_own_entry: 'Vous ne pouvez pas valider ce que vous avez saisi vous-même : c’est à l’autre parent de le faire.',
+  only_author_can_amend: 'Seul le parent qui l’a saisie peut la corriger ou l’annuler.',
+  entry_superseded: 'Elle vient d’être corrigée. Actualisez pour voir la nouvelle version.',
   not_a_member: 'Accès refusé à cet espace.',
   household_incomplete: 'L’autre parent n’a pas encore rejoint l’espace (base à mettre à jour : migration 003).',
   no_invitation: 'Aucune invitation valide pour votre adresse e-mail.',
   household_full: 'Cet espace a déjà ses deux parents.',
   same_email: 'Indiquez l’adresse e-mail de l’AUTRE parent.',
   invalid_email: 'Adresse e-mail invalide.',
-  mfa_required: 'La double authentification est requise.',
+  mfa_required: 'Le code de sécurité est requis.',
   email_not_confirmed: 'Adresse e-mail non vérifiée.',
   already_member: 'Vous avez déjà un espace partagé.',
-  bad_receipt_path: 'Justificatif invalide.',
+  bad_receipt_path: 'Fichier joint invalide.',
   date_in_future: 'Date trop éloignée dans le futur.',
-  ledger_is_append_only: 'Le journal ne peut pas être modifié : ajoutez une correction.',
-  reviews_contest_needs_comment: 'Expliquez brièvement pourquoi vous contestez.',
+  ledger_is_append_only: 'L’historique ne peut pas être modifié : ajoutez une correction.',
+  reviews_contest_needs_comment: 'Expliquez brièvement ce qui ne va pas.',
   entries_expense_ok: 'Vérifiez les champs (montant, description, catégorie, part).',
-  entries_one_successor: 'Cette écriture a déjà été corrigée : actualisez.',
+  entries_one_successor: 'Elle a déjà été corrigée : actualisez.',
   only_asker_can_change_status: 'Seul le parent qui a posé la question peut changer son statut.',
   thread_already_closed: 'Cette question est déjà close : actualisez.',
   thread_not_closed: 'Cette question est déjà ouverte : actualisez.',
   unknown_thread: 'Question introuvable : actualisez.',
-  bad_entry_link: 'Écriture introuvable dans cet espace.',
+  bad_entry_link: 'Dépense introuvable dans cet espace.',
   thread_posts_reply_needs_body: 'Écrivez un message.',
   threads_title_check: 'Titre obligatoire (120 caractères maximum).',
   threads_due_only_tasks: 'Seules les tâches ont une échéance.',
@@ -88,7 +88,7 @@ function errText(e) {
   const m = String(e?.message || e || '');
   for (const k of Object.keys(ERR)) if (m.includes(k)) return ERR[k];
   if (e?.status === 429 || /rate limit|too many/i.test(m)) return 'Trop de tentatives ou d’e-mails envoyés : patientez quelques minutes.';
-  if (/TOTP|mfa_verification|invalid.*code/i.test(m)) return 'Code incorrect : vérifiez celui affiché dans votre application d’authentification.';
+  if (/TOTP|mfa_verification|invalid.*code/i.test(m)) return 'Code incorrect : tapez celui affiché en ce moment dans votre application de codes.';
   if (/expired or is invalid|invalid.*token|otp/i.test(m)) return 'Code incorrect ou expiré. Demandez-en un nouveau si besoin.';
   if (/signups? not allowed|signup.*disabled/i.test(m)) return 'Les inscriptions sont fermées. Seules les adresses déjà inscrites peuvent se connecter.';
   return `Une erreur est survenue (${m.slice(0, 120)}).`;
@@ -399,7 +399,7 @@ function viewMfaEnroll() {
       h('li', {}, h('strong', {}, 'Revenez ici'), ' et tapez le code à 6 chiffres que l’application affiche.')),
     !f ? h('p', { class: 'muted' }, 'Préparation…')
       : MOBILE
-        ? [uri ? h('a', { class: 'btn primary', href: uri }, 'Ouvrir mon application d’authentification') : null,
+        ? [uri ? h('a', { class: 'btn primary', href: uri }, 'Ouvrir mon application de codes') : null,
           h('details', {}, h('summary', {}, 'Ça ne marche pas ? Saisir la clé à la main'),
             h('p', { class: 'hint' }, 'Dans l’application : « + », puis « Saisir une clé de configuration ». Nom : Les Bons Comptes. Clé :'),
             h('code', { class: 'secret' }, f.totp.secret),
@@ -426,8 +426,8 @@ function viewMfaEnroll() {
 }
 
 function viewMfaChallenge() {
-  return card(brand(), h('h1', {}, 'Second facteur'),
-    h('p', {}, 'Saisissez le code à 6 chiffres affiché par votre application d’authentification.'),
+  return card(brand(), h('h1', {}, 'Code de sécurité'),
+    h('p', {}, 'Tapez le code à 6 chiffres affiché en ce moment dans votre application de codes (Google Authenticator…).'),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -505,7 +505,7 @@ function inviteMessage(email, started) {
 Il faut environ 3 minutes, une seule fois :
 1. Ouvre ce lien sur ton téléphone : ${url}
 2. Tape ton adresse${email ? ` (${email})` : ''} et le code reçu par e-mail.
-3. Installe Google Authenticator si on te le demande, puis appuie sur « Ouvrir mon application d’authentification ».
+3. Installe Google Authenticator si on te le demande, puis appuie sur « Ouvrir mon application de codes ».
 4. Reviens sur la page, tape le code à 6 chiffres, ton prénom, et c’est fini.
 
 Ensuite tu restes connecté : plus de code à taper.`;
@@ -517,7 +517,7 @@ function inviteCallout() {
   const o = other();
   return h('section', { class: 'callout invite-callout' },
     h('p', {}, h('strong', {}, `${o.display_name} n’a pas encore rejoint l’espace.`)),
-    h('p', {}, `Vous pouvez déjà tout enregistrer : rien ne compte dans le solde tant que ${o.display_name} n’a pas validé.`),
+    h('p', {}, `Vous pouvez déjà tout enregistrer : rien n’est pris en compte tant que ${o.display_name} n’a pas validé.`),
     invitationExpired() ? h('p', { class: 'warn' }, 'L’invitation a expiré : renouvelez-la ci-dessous.') : null,
     btn(`Inviter ${o.display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn'));
 }
@@ -584,10 +584,10 @@ function welcomeSheet() {
     h('p', {}, `${o.display_name} a commencé à noter les frais en attendant votre arrivée${since ? `, depuis le ${fmtDay(since)}` : ''} :`),
     h('ul', { class: 'plain recap' },
       exp.length ? h('li', {}, h('span', {}, plural(exp.length, 'dépense', 'dépenses')), h('span', { class: 'amount' }, formatEuros(sum(exp)))) : null,
-      set.length ? h('li', {}, h('span', {}, plural(set.length, `virement à vous`, `virements à vous`)), h('span', { class: 'amount' }, formatEuros(sum(set)))) : null,
+      set.length ? h('li', {}, h('span', {}, plural(set.length, 'remboursement à vous', 'remboursements à vous')), h('span', { class: 'amount' }, formatEuros(sum(set)))) : null,
       asked ? h('li', {}, h('span', {}, plural(asked, 'question ou tâche pour vous', 'questions ou tâches pour vous'))) : null),
     exp.length ? h('p', {}, 'Votre part de ces dépenses : ', h('strong', {}, formatEuros(part)), '.') : null,
-    h('p', { class: 'hint' }, 'Rien n’est compté tant que vous n’avez pas validé. Vérifiez une par une et contestez ce qui ne va pas, ou validez tout d’un coup.'),
+    h('p', { class: 'hint' }, 'Rien n’est pris en compte tant que vous n’avez pas validé. Vérifiez une par une et répondez « Pas d’accord » à ce qui ne va pas, ou validez tout d’un coup.'),
     btn('Voir le détail', () => { S.sheet = null; S.tab = 'journal'; S.filter = 'todo'; render(); }),
     btn(`Tout valider (${items.length})`, () => { S.sheet = { type: 'review-all', ids: items.map((i) => i.id) }; render(); }, 'btn'));
 }
@@ -630,15 +630,21 @@ function icon(name, size = 20) {
 function statusChip(it, short = false) {
   const chip = (cls, ic, text, full) => h('span', { class: `chip ${cls}`, title: full || null }, icon(ic, 13), text);
   if (it.status === 'accepted') return chip('ok', 'check', it.kind === 'settlement' ? 'Reçu' : 'Validée');
-  if (it.status === 'contested') return chip('bad', 'cross', 'Contestée');
+  if (it.status === 'contested') return chip('bad', 'cross', 'Pas d’accord');
   if (!isMine(it)) return chip('todo', 'alert', 'À valider');
   const o = other().display_name;
   return chip('wait', 'clock', short ? `Chez ${o}` : `En attente de ${o}`, `En attente de la validation de ${o}`);
 }
+// « 3 dépenses, 1 remboursement » : plus parlant qu'un terme générique.
+function countLabel(items) {
+  const n = items.filter((i) => i.kind === 'expense').length;
+  const r = items.length - n;
+  return [n ? `${n} dépense${n > 1 ? 's' : ''}` : null, r ? `${r} remboursement${r > 1 ? 's' : ''}` : null].filter(Boolean).join(', ') || '0 dépense';
+}
 const whoLabel = (it) => (isMine(it) ? 'Vous' : nameOf(it.author));
 function itemTitle(it) {
   return it.kind === 'settlement'
-    ? `Virement de ${nameOf(it.author)} à ${nameOf(S.members.find((m) => m.user_id !== it.author).user_id)}`
+    ? (isMine(it) ? `Remboursement à ${other().display_name}` : `Remboursement de ${nameOf(it.author)}`)
     : it.description;
 }
 function itemRow(it) {
@@ -684,7 +690,7 @@ function balanceCard() {
     h('p', { class: 'bal-amount' }, formatEuros(d.cents)),
     h('p', { class: 'bal-cap' }, icon('check', 14), isInviteePending() ? `Validé par vous deux (rien tant que ${other().display_name} n’a pas rejoint)` : 'Validé par vous deux'),
     pending && v.projectedNet !== v.confirmedNet
-      ? h('p', { class: 'bal-next' }, `${pending > 1 ? `Avec les ${pending} écritures en attente` : 'Avec l’écriture en attente'} : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
+      ? h('p', { class: 'bal-next' }, `En comptant ce qui attend une validation : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
       : null);
 }
 
@@ -704,7 +710,7 @@ function todoCard(it) {
     // « Valider » envoie directement (un geste) ; contester demande toujours un motif.
     h('div', { class: 'todo-actions' },
       btn(settlement ? '✓ Bien reçu' : '✓ Valider', () => quickAccept(it), 'ok'),
-      btn('Contester', review('contested'), 'btn')));
+      btn('Pas d’accord', review('contested'), 'btn')));
 }
 
 
@@ -743,7 +749,7 @@ function categoryChart() {
         h('span', {}, h('i', { class: 'sw c1' }), p1.display_name),
         h('span', {}, h('i', { class: 'sw c2' }), p2.display_name)),
       h('ul', { class: 'cats' }, rows),
-      h('p', { class: 'muted small' }, 'Dépenses validées et en attente, selon qui les a payées (les contestées sont exclues). Touchez une catégorie pour voir la répartition.'),
+      h('p', { class: 'muted small' }, 'Dépenses validées et en attente, selon qui les a payées (sauf celles où l’un de vous n’est pas d’accord). Touchez une catégorie pour voir le détail.'),
       h('details', { class: 'table-view', open: S.openChart.has('#table'), ontoggle: keepOpen('#table') }, h('summary', {}, 'Voir en tableau'),
         h('table', {},
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Catégorie'), h('th', { scope: 'col' }, p1.display_name), h('th', { scope: 'col' }, p2.display_name), h('th', { scope: 'col' }, 'Total'))),
@@ -782,7 +788,7 @@ function viewHome() {
       todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
     S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
       h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
-    h('section', {}, h('h2', {}, 'Dernières écritures'),
+    h('section', {}, h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
         : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour enregistrer ce que vous avez payé ; l’autre parent validera.')));
 }
@@ -842,12 +848,12 @@ function viewJournal() {
       [['all', 'Tout'], ['todo', `À traiter${todoCount ? ` (${todoCount})` : ''}`], ['mine', 'Les miennes']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': f === k, onclick: () => { S.filter = k; render(); } }, label))),
     groups.length ? groups.map((g) => h('section', { class: 'month-group' },
-      h('h2', { class: 'month-head' }, h('span', {}, g.label), h('span', {}, `${g.items.length} écriture${g.items.length > 1 ? 's' : ''}`)),
+      h('h2', { class: 'month-head' }, h('span', {}, g.label), h('span', {}, countLabel(g.items))),
       h('ul', { class: 'list' }, g.items.map(itemRow))))
-      : h('p', { class: 'muted' }, f === 'todo' ? 'Rien à traiter : tout est validé.' : 'Aucune écriture dans cette vue. Appuyez sur + pour en ajouter une.'),
+      : h('p', { class: 'muted' }, f === 'todo' ? 'Rien à traiter : tout est validé.' : 'Rien ici pour l’instant. Appuyez sur + pour ajouter une dépense.'),
     v.voided.length ? h('details', {}, h('summary', {}, `Annulées (${v.voided.length})`),
       h('ul', { class: 'list' }, v.voided.map((it) => h('li', { class: 'item voided' },
-        h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Virement' : it.description),
+        h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Remboursement' : it.description),
           h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · annulée par ${nameOf(it.author)} le ${fmtStamp(it.voided_at)}${it.voided_note ? ` : ${it.voided_note}` : ''}`)),
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)))))) : null,
     v.items.some((i) => i.kind === 'expense') ? categoryChart() : null);
@@ -887,7 +893,7 @@ function viewAdd() {
   };
   const pick = (name, value, label, checked) => h('label', { class: 'pick' },
     h('input', { type: 'radio', name, value, checked, class: 'visually-hidden' }), h('span', {}, label));
-  const fileName = h('span', {}, 'Justificatif (facultatif)');
+  const fileName = h('span', {}, 'Photo du ticket ou facture (facultatif)');
   const form = h('form', {
     class: 'add-form',
     oninput: (ev) => {
@@ -896,7 +902,7 @@ function viewAdd() {
       S.draft = { ...(S.draft || {}), kind, supersedes: amend, _vals: vals };
       upd(ev.currentTarget);
     },
-    onchange: (ev) => { if (ev.target.name === 'receipt') fileName.textContent = ev.target.files?.[0]?.name || 'Justificatif (facultatif)'; },
+    onchange: (ev) => { if (ev.target.name === 'receipt') fileName.textContent = ev.target.files?.[0]?.name || 'Photo du ticket ou facture (facultatif)'; },
     onsubmit: (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
@@ -916,7 +922,7 @@ function viewAdd() {
       busy(async () => {
         const file = fd.get('receipt');
         if (kind === 'expense' && file && file.size) {
-          if (S.offline) return flash('err', 'Hors ligne : ajoutez le justificatif plus tard, ou enregistrez sans.');
+          if (S.offline) return flash('err', 'Hors ligne : ajoutez la photo plus tard, ou enregistrez sans.');
           try { row.receipt_path = await uploadReceipt(file, row.household_id); } catch (e) { return flash('err', e.message || errText(e)); }
         } else if (amend && d.receipt_path && kind === 'expense') row.receipt_path = d.receipt_path;
         const sent = await submitRow('entry', row);
@@ -927,8 +933,8 @@ function viewAdd() {
   },
   h('header', { class: 'add-head' },
     h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon('back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
-    h('h1', {}, amend ? 'Corriger l’écriture' : 'Nouvelle écriture')),
-  amend ? h('div', { class: 'callout' }, 'Vous corrigez une écriture. La version précédente reste visible dans l’historique et la nouvelle version devra être revalidée par l’autre parent.') : null,
+    h('h1', {}, amend ? (kind === 'expense' ? 'Corriger la dépense' : 'Corriger le remboursement') : 'Ajouter')),
+  amend ? h('div', { class: 'callout' }, `L’ancienne version reste visible, et ${o.display_name} devra valider la nouvelle.`) : null,
   h('div', { class: 'seg' }, [['expense', 'Dépense'], ['settlement', 'Remboursement']].map(([k, l]) =>
     h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
   h('section', { class: 'panel add-amount' },
@@ -939,7 +945,7 @@ function viewAdd() {
       h('span', { 'aria-hidden': 'true' }, '€')),
     h('span', { class: 'hint' }, kind === 'expense'
       ? 'Uniquement ce que VOUS avez payé : l’autre parent enregistre ses propres dépenses.'
-      : `Un virement que VOUS avez fait à ${o.display_name}.`)),
+      : `Un remboursement que VOUS avez fait à ${o.display_name} (virement, espèces…).`)),
   kind === 'expense' || amend ? h('section', { class: 'panel add-fields' },
     kind === 'expense' ? field('Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Cantine novembre' })) : null,
     amend ? field('Motif de la correction (visible par l’autre parent)', h('input', { name: 'note', maxlength: 500, value: v('note', '') })) : null) : null,
@@ -951,7 +957,7 @@ function viewAdd() {
     ontoggle: (ev) => { S.draft = { ...(S.draft || {}), kind, supersedes: amend, _more: ev.target.open }; },
   },
   h('summary', {}, 'Plus d’options', h('span', { class: 'hint block' }, kind === 'expense'
-    ? 'Date, catégorie, partage (moitié-moitié par défaut), justificatif, note'
+    ? 'Date, catégorie, partage (moitié-moitié par défaut), photo du ticket, note'
     : 'Date, libellé, note')),
   h('section', { class: 'panel add-fields' },
     kind === 'expense' ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
@@ -964,7 +970,7 @@ function viewAdd() {
       h('div', { class: 'share-row' }, PRESETS.map((p) => pick('sharep', p, `${p} %`, preset0 === p)), pick('sharep', 'autre', 'Autre', preset0 === 'autre')),
       h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, 'Votre part, en %'),
         h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 })),
-      h('span', { class: 'hint' }, '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Il ou elle validera cette répartition.')),
+      h('span', { class: 'hint' }, '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Il ou elle validera ce partage.')),
     h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
       h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })),
     h('p', { class: 'hint' }, 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.'),
@@ -1047,23 +1053,26 @@ function viewSettings() {
         return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on, onclick: () => setTheme(k) }, label);
       })),
       h('p', { class: 'muted small' }, 'Automatique suit le réglage du téléphone ou de l’ordinateur. Ce choix ne vaut que pour cet appareil.')),
-    h('section', { class: 'panel' }, h('h2', {}, 'Empreinte du journal'),
-      h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
-      h('p', { class: 'muted' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''}. Si vous et ${o.display_name} voyez la même empreinte au même nombre d’événements, vos journaux sont identiques. Notez-la ensemble de temps en temps (ex. à chaque règlement) : si le passé était modifié, elle changerait.`)),
-    S.threadsAvailable ? h('section', { class: 'panel' }, h('h2', {}, 'Empreinte des discussions'),
-      h('p', { class: 'digest ddigest' }, S.ddigest ? S.ddigest.short : '—'),
-      h('p', { class: 'muted' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, changements de statut). Même principe que l’empreinte du journal, mais séparée : discuter ne change pas l’empreinte du journal.`)) : null,
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
       h('div', { class: 'stack' },
         btn('Exporter en CSV', csv, 'btn'),
         h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
           h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
-        h('p', { class: 'muted small' }, `Import : uniquement ce que vous avez vous-même payé ou écrit (colonnes Date, Type, Description, Catégorie, Montant, Part de l’auteur, Note ; même format que l’export). Type « Question », « Tâche » ou « Réponse » pour les discussions (voir le README). Les lignes de ${o.display_name} sont ignorées ; les écritures arrivent « en attente » de sa validation.`),
-        btn('Ajouter un autre appareil d’authentification', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
+        h('p', { class: 'muted small' }, `Import : uniquement ce que vous avez vous-même payé ou écrit (colonnes Date, Type, Description, Catégorie, Montant, Part de l’auteur, Note ; même format que l’export). Type « Question », « Tâche » ou « Réponse » pour les discussions (voir le README). Les lignes de ${o.display_name} sont ignorées ; vos dépenses arrivent « en attente » de sa validation.`),
+        btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
         btn('Se déconnecter', () => {
           if (S.queue.length && !confirm(`${S.queue.length} envoi(s) non transmis seront perdus. Se déconnecter quand même ?`)) return;
           LS.del('cache'); S.queue = []; saveQueue(); S.sb.auth.signOut();
         }, 'btn danger'))),
+    // Pour les plus méfiants : deux codes à comparer de temps en temps entre parents.
+    h('details', { class: 'panel verify', open: S.verifyOpen, ontoggle: (ev) => { S.verifyOpen = ev.target.open; } }, h('summary', {}, 'Vérifier que rien n’a été modifié (avancé)'),
+      h('p', { class: 'muted' }, `Comparez ces codes avec ${o.display_name}, par exemple à chaque remboursement. Si vous voyez les mêmes, vous avez exactement le même historique. Si le passé était modifié, ils changeraient.`),
+      h('h3', {}, 'Dépenses et remboursements'),
+      h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
+      h('p', { class: 'muted small' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''} pris en compte.`),
+      S.threadsAvailable ? [h('h3', {}, 'Questions et discussions'),
+        h('p', { class: 'digest ddigest' }, S.ddigest ? S.ddigest.short : '—'),
+        h('p', { class: 'muted small' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, clôtures). Séparé, pour que discuter ne change pas le premier code.`)] : null),
     h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')));
 }
 
@@ -1076,7 +1085,7 @@ function importSheet(wrap) {
   const np = r.posts.length;
   const total = r.entries.reduce((s, x) => s + x.entry.amount_cents, 0);
   const plural = (k, one, many) => `${k} ${k > 1 ? many : one}`;
-  const what = [n ? plural(n, 'écriture', 'écritures') : null, nt ? plural(nt, 'question ou tâche', 'questions ou tâches') : null,
+  const what = [n ? countLabel(r.entries.map((x) => x.entry)) : null, nt ? plural(nt, 'question ou tâche', 'questions ou tâches') : null,
     np ? plural(np, 'réponse', 'réponses') : null].filter(Boolean);
   const listOf = (title, arr, cls) => (arr.length ? h('details', { open: cls === 'bad' }, h('summary', {}, `${title} (${arr.length})`),
     h('ul', { class: `plain small ${cls || ''}` }, arr.slice(0, 50).map((x) => h('li', {}, x.line ? `Ligne ${x.line} : ${x.reason}` : x.reason)),
@@ -1100,18 +1109,18 @@ function importSheet(wrap) {
     if (n) { S.tab = 'journal'; S.filter = 'mine'; } else S.tab = 'questions';
     flash('ok', S.queue.length
       ? `Import enregistré sur cet appareil : ${S.queue.length} envoi(s) partiront au retour de la connexion.`
-      : `Importé : ${what.join(', ')}.${n ? ` ${o.display_name} doit maintenant valider les écritures.` : ''}`);
+      : `Importé : ${what.join(', ')}.${n ? ` ${o.display_name} doit maintenant les valider.` : ''}`);
   });
   return wrap(h('h2', {}, 'Importer un CSV'),
     h('p', { class: 'muted' }, fileName),
     what.length ? h('p', {}, h('strong', {}, `Prêt à importer : ${what.join(', ')}.`),
-      n ? ` Écritures : ${formatEuros(total)} au total, « en attente » jusqu’à validation par ${o.display_name}.` : '')
+      n ? ` ${formatEuros(total)} au total, « en attente » jusqu’à validation par ${o.display_name}.` : '')
       : h('p', {}, 'Rien à importer.'),
     n ? h('ul', { class: 'list' }, r.entries.slice(0, 5).map(({ entry: e }) => h('li', { class: 'item preview' },
-      h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, e.kind === 'settlement' ? `Virement à ${o.display_name}` : e.description),
+      h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, e.kind === 'settlement' ? `Remboursement à ${o.display_name}` : e.description),
         h('span', { class: 'item-sub' }, `${fmtDay(e.spent_on)} · ${e.kind === 'settlement' ? (e.description || 'Remboursement') : `${e.category} · votre part ${e.author_share_pct} %`}`)),
       h('span', { class: 'amount' }, formatEuros(e.amount_cents))))) : null,
-    n > 5 ? h('p', { class: 'muted small' }, `… et ${n - 5} autre(s) écriture(s).`) : null,
+    n > 5 ? h('p', { class: 'muted small' }, `… et ${n - 5} autre(s).`) : null,
     nt ? h('ul', { class: 'list' }, r.threads.slice(0, 5).map(({ thread: t }) => h('li', { class: 'item preview' },
       h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, t.title),
         h('span', { class: 'item-sub' }, t.kind === 'task' ? `Tâche${t.due_on ? ` pour le ${fmtDay(t.due_on)}` : ''}` : 'Question'))))) : null,
@@ -1119,7 +1128,7 @@ function importSheet(wrap) {
     listOf('Erreurs : lignes non importées', r.errors, 'bad'),
     listOf('Ignorées', r.skipped),
     listOf('Avertissements', r.warnings),
-    what.length ? h('p', { class: 'muted small' }, 'Rien ne s’efface : une écriture importée par erreur devra être annulée une par une (elle restera visible dans « Annulées ») ; une question pourra être retirée.') : null,
+    what.length ? h('p', { class: 'muted small' }, 'Rien ne s’efface : une dépense importée par erreur devra être annulée une par une (elle restera visible dans « Annulées ») ; une question pourra être retirée.') : null,
     what.length ? btn('Importer', go) : null);
 }
 
@@ -1139,7 +1148,7 @@ function reviewAllSheet() {
   return sheetWrap(h('h2', {}, `Tout valider (${items.length})`),
     h('ul', { class: 'plain recap' }, items.map((it) => h('li', {}, h('span', {}, `${fmtDay(it.spent_on)} · ${itemTitle(it)}`), h('span', { class: 'amount' }, formatEuros(it.amount_cents))))),
     owed ? h('p', {}, `Votre part de ces dépenses : `, h('strong', {}, formatEuros(owed)), '.') : null,
-    h('p', { class: 'hint' }, 'Si une ligne ne vous convient pas, fermez cette fenêtre et contestez-la d’abord.'),
+    h('p', { class: 'hint' }, 'Si une ligne ne vous convient pas, fermez cette fenêtre et répondez d’abord « Pas d’accord » sur celle-ci.'),
     btn(`Valider les ${items.length}`, () => busy(async () => {
       for (const it of items) S.queue.push({ t: 'review', row: { id: uuid(), entry_id: it.id, household_id: it.household_id, decision: 'accepted', comment: null } });
       saveQueue();
@@ -1164,7 +1173,7 @@ function sheetView() {
 
   if (S.sheet.type === 'review') {
     const accept = S.sheet.decision === 'accepted';
-    return wrap(h('h2', {}, accept ? (it.kind === 'settlement' ? 'Confirmer la réception' : 'Valider cette dépense') : 'Contester'),
+    return wrap(h('h2', {}, accept ? (it.kind === 'settlement' ? 'Confirmer la réception' : 'Valider cette dépense') : 'Pas d’accord ?'),
       h('p', {}, `${itemTitle(it)} · ${formatEuros(it.amount_cents)}`),
       h('form', {
         class: 'stack',
@@ -1174,16 +1183,16 @@ function sheetView() {
           busy(async () => {
             const ok = await submitRow('review', { id: uuid(), entry_id: it.id, household_id: it.household_id, decision: S.sheet.decision, comment });
             S.sheet = null;
-            if (ok) flash('ok', accept ? 'Validé.' : 'Contestation envoyée.');
+            if (ok) flash('ok', accept ? 'Validé.' : `Envoyé à ${nameOf(it.author)}, qui pourra corriger ou annuler.`);
           });
         },
-      }, field(accept ? 'Commentaire (facultatif)' : 'Pourquoi contestez-vous ?', h('textarea', { name: 'comment', rows: 3, maxlength: 500, required: !accept, autofocus: !accept })),
-      h('button', { class: `btn ${accept ? 'primary' : 'danger'}`, disabled: S.busy }, accept ? 'Valider' : 'Envoyer la contestation')));
+      }, field(accept ? 'Commentaire (facultatif)' : 'Qu’est-ce qui ne va pas ?', h('textarea', { name: 'comment', rows: 3, maxlength: 500, required: !accept, autofocus: !accept })),
+      h('button', { class: `btn ${accept ? 'primary' : 'danger'}`, disabled: S.busy }, accept ? 'Valider' : 'Envoyer')));
   }
   if (S.sheet.type === 'void') {
-    return wrap(h('h2', {}, 'Annuler cette écriture'),
+    return wrap(h('h2', {}, it.kind === 'settlement' ? 'Annuler ce remboursement' : 'Annuler cette dépense'),
       h('p', {}, `${itemTitle(it)} · ${formatEuros(it.amount_cents)}`),
-      h('p', { class: 'muted' }, 'L’écriture sortira du solde mais restera visible dans « Annulées ».'),
+      h('p', { class: 'muted' }, 'Elle ne sera plus prise en compte, mais restera visible dans « Annulées ».'),
       h('form', {
         class: 'stack',
         onsubmit: (ev) => {
@@ -1192,10 +1201,10 @@ function sheetView() {
           busy(async () => {
             const ok = await submitRow('entry', { id: uuid(), household_id: it.household_id, kind: 'void', supersedes: it.id, note });
             S.sheet = null;
-            if (ok) flash('ok', 'Écriture annulée.');
+            if (ok) flash('ok', 'Annulée.');
           });
         },
-      }, field('Motif (facultatif)', h('input', { name: 'note', maxlength: 500 })), h('button', { class: 'btn danger', disabled: S.busy }, 'Annuler l’écriture')));
+      }, field('Motif (facultatif)', h('input', { name: 'note', maxlength: 500 })), h('button', { class: 'btn danger', disabled: S.busy }, 'Confirmer l’annulation')));
   }
 
   // détail : qui a saisi, où en est l'écriture (parcours en étapes), puis les détails.
@@ -1212,18 +1221,19 @@ function sheetView() {
       const by = r.reviewer === S.user.id ? 'vous' : nameOf(r.reviewer);
       steps.push(r.decision === 'accepted'
         ? { s: 'done', t: `${settle ? 'Réception confirmée' : 'Validée'} par ${by}`, sub: fmtStamp(r.created_at), quote: r.comment }
-        : { s: 'bad', t: `Contestée par ${by}`, sub: fmtStamp(r.created_at), quote: r.comment });
+        : { s: 'bad', t: by === 'vous' ? 'Vous n’étiez pas d’accord' : `${by} n’était pas d’accord`, sub: fmtStamp(r.created_at), quote: r.comment });
     }
     if (it.status === 'pending') {
       steps.push(mine ? { s: 'now', t: `Validation par ${o.display_name}`, sub: `En attente ${since(it.created_at)}` }
         : { s: 'now', t: 'Votre validation', sub: `C’est à vous, ${since(it.created_at)}` });
     }
-    steps.push(it.status === 'accepted' ? { s: 'done', t: 'Comptée dans le solde' }
-      : it.status === 'contested' ? { s: 'off', t: 'Hors solde', sub: mine ? 'À corriger ou à annuler par vous' : `En attente d’une correction de ${author}` }
-        : { s: 'todo', t: 'Comptée dans le solde', sub: 'Une fois validée' });
+    const counted = settle ? 'Pris en compte' : 'Prise en compte';
+    steps.push(it.status === 'accepted' ? { s: 'done', t: counted }
+      : it.status === 'contested' ? { s: 'off', t: `Pas ${counted.toLowerCase()} pour l’instant`, sub: mine ? 'À corriger ou à annuler par vous' : `En attente d’une correction de ${author}` }
+        : { s: 'todo', t: counted, sub: settle ? 'Une fois la réception confirmée' : 'Une fois validée' });
   }
   const DOT = { done: 'check', bad: 'cross', off: 'cross' };
-  const timeline = steps.length ? h('section', { class: 'panel tl' }, h('h3', {}, settle ? 'Où en est ce virement' : 'Où en est cette dépense'),
+  const timeline = steps.length ? h('section', { class: 'panel tl' }, h('h3', {}, settle ? 'Où en est ce remboursement' : 'Où en est cette dépense'),
     h('ol', { class: 'tl-list' }, steps.map((x) => h('li', { class: `tl-${x.s}` },
       h('span', { class: 'tl-dot', 'aria-hidden': 'true' }, DOT[x.s] ? icon(DOT[x.s], 13) : null),
       h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, x.t),
@@ -1233,7 +1243,7 @@ function sheetView() {
   const lines = [
     ['Date', fmtDay(it.spent_on)],
     settle ? null : ['Catégorie', it.category],
-    settle ? null : ['Répartition', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
+    settle ? null : ['Partage', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
     settle ? null : [mine ? `Part de ${o.display_name}` : 'Votre part', formatEuros(it.valueCents ?? otherOwesCents(it))],
     it.note ? ['Note', it.note] : null,
     live ? null : ['Annulée le', fmtStamp(it.voided_at)],
@@ -1243,15 +1253,15 @@ function sheetView() {
     const { data, error } = await S.sb.storage.from('receipts').createSignedUrl(it.receipt_path, 120);
     if (error) return flash('err', errText(error));
     window.open(data.signedUrl, '_blank', 'noopener');
-  } }, h('span', { class: 'kv-k' }, icon('file', 18), 'Justificatif'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
+  } }, h('span', { class: 'kv-k' }, icon('file', 18), 'Ticket ou facture'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
   const actions = !live ? null
     : mine
       ? h('div', { class: 'row actions detail-actions' },
         btn('Corriger', () => { S.addFrom = S.tab === 'add' ? S.addFrom : S.tab; S.draft = { ...it, kind: it.kind, supersedes: it.id }; S.ctx.kind = it.kind; S.tab = 'add'; S.sheet = null; render(); }, 'btn'),
-        btn('Annuler l’écriture', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
+        btn('Annuler', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
       : h('div', { class: 'row actions detail-actions' },
         btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
-        btn('Contester', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn danger'));
+        btn('Pas d’accord', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn danger'));
   return wrap(
     h('section', { class: 'detail-hero' },
       h('span', { class: 'author-chip' }, avatar(memberOf(it.author), 'xs'), chipText),
@@ -1260,14 +1270,14 @@ function sheetView() {
       live ? statusChip(it) : h('span', { class: 'chip' }, 'Annulée')),
     timeline,
     h('section', { class: 'panel kv-card' }, lines.map(([k, v]) => h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v))), receipt),
-    it.history?.length ? h('details', { class: 'panel history' }, h('summary', {}, `Historique des versions (${it.history.length})`),
+    it.history?.length ? h('details', { class: 'panel history' }, h('summary', {}, `Modifications précédentes (${it.history.length})`),
       h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
-    S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, 'Questions sur cette écriture'),
+    S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, settle ? 'Questions sur ce remboursement' : 'Questions sur cette dépense'),
       h('ul', { class: 'list' }, S.tview.byEntry.get(it.id).map(threadRow))) : null,
     S.threadsAvailable ? h('button', { type: 'button', class: 'ask-row', onclick: () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); } },
       icon('chat', 20),
-      h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Poser une question sur cette écriture'),
-        h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Sans contester : elle reste en attente de votre validation.' : `${o.display_name} vous répondra dans le fil.`))) : null,
+      h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Poser une question'),
+        h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Sans dire non : elle reste en attente de votre validation.' : `${o.display_name} vous répondra dans le fil.`))) : null,
     actions);
 }
 
@@ -1299,7 +1309,7 @@ function threadRow(t) {
   const e = linkedEntry(t);
   const tags = [t.kind === 'task' ? 'Tâche' : null,
     t.due_on && t.status === 'open' ? `pour le ${fmtDay(t.due_on)}` : null,
-    e ? `sur « ${e.kind === 'settlement' ? 'Virement' : e.description} »` : null].filter(Boolean).join(' · ');
+    e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.description} »` : null].filter(Boolean).join(' · ');
   return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}` },
     h('button', { class: 'item-btn', type: 'button', 'aria-label': `${t.title}${t.myTurn ? ' (à vous)' : ''}`, onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
       avatar(memberOf(t.author)),
@@ -1336,7 +1346,7 @@ function newThreadSheet() {
   const entry = S.sheet.entryId ? (S.view.items.find((x) => x.id === S.sheet.entryId) || S.view.voided.find((x) => x.id === S.sheet.entryId)) : null;
   const kind = draftOf('new:kind') || 'question';
   const o = other();
-  return sheetWrap(h('h2', {}, entry ? 'Question sur une écriture' : 'Nouvelle question ou tâche'),
+  return sheetWrap(h('h2', {}, entry ? (entry.kind === 'settlement' ? 'Question sur un remboursement' : 'Question sur une dépense') : 'Nouvelle question ou tâche'),
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
     h('div', { class: 'seg' }, [['question', 'Question'], ['task', 'Tâche']].map(([k, l]) =>
       h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': kind === k, onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
@@ -1451,7 +1461,7 @@ function threadSheet() {
         h('span', { class: 'chat-sub' }, threadChip(t), ` ${K.one} de ${t.mine ? 'vous' : nameOf(t.author)}`)),
       avatar(other())),
     e ? h('button', { type: 'button', class: 'chat-entry', onclick: () => { S.sheet = { type: 'detail', id: e.id }; render(); } },
-      h('span', {}, `Écriture : ${itemTitle(e)}`), h('span', { class: 'amount' }, formatEuros(e.amount_cents))) : null,
+      h('span', {}, `À propos de : ${itemTitle(e)}`), h('span', { class: 'amount' }, formatEuros(e.amount_cents))) : null,
     h('ul', { class: 'chat', 'aria-live': 'polite' }, nodes),
     h('div', { class: 'chat-foot' },
       statusBar,
@@ -1471,7 +1481,7 @@ function viewMain() {
     adding ? null : h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
     h('main', { class: 'content' }, body),
     adding ? null : h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
-      ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une écriture', onclick: () => openAdd('expense') }, icon('plus', 24))
+      ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une dépense ou un remboursement', onclick: () => openAdd('expense') }, icon('plus', 24))
       : h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => { S.draft = null; S.tab = k; render(); } },
         h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label)))));
 }

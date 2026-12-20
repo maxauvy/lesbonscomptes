@@ -6,11 +6,11 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 ## Comment ça marche
 
 - Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif) ou **un virement qu'il a fait** à l'autre.
-- L'**autre parent valide ou conteste**. Seules les écritures validées entrent dans le « solde confirmé » ; les écritures en attente sont montrées à part ; les contestées sont exclues.
+- L'**autre parent valide, ou répond « Pas d'accord »** en expliquant pourquoi. Seul ce qui est validé est pris en compte dans le solde ; ce qui attend une validation est montré à part ; ce qui a reçu un « Pas d'accord » est exclu.
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
 - **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**. Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
-- Export et import CSV, et deux **empreintes** (journal, discussions) à comparer de temps en temps entre les deux parents (voir plus bas).
+- Export et import CSV, et deux **codes de vérification** (dépenses, discussions) à comparer de temps en temps entre les deux parents : *Réglages → Vérifier que rien n'a été modifié (avancé)* (voir plus bas).
 
 ## Avant de commencer : qui contrôle quoi ?
 
@@ -63,7 +63,7 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 ### 6. Première connexion (à faire ensemble, 5 minutes)
 **Parent 1**
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
-2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Ajouter un autre appareil d'authentification » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
+2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Recevoir aussi les codes sur un autre téléphone » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
 3. Crée l'espace partagé en indiquant le **prénom** (provisoire) et l'**e-mail de l'autre parent** (vérifiez-le bien).
 4. Peut **commencer tout de suite**, sans attendre l'autre parent : tout ce qu'il saisit reste en attente de validation. L'encart « Inviter » de l'accueil propose un **message tout prêt** (lien + étapes) à envoyer par SMS, WhatsApp ou e-mail. L'invitation est prolongée de 7 jours à chaque écriture, et peut être renouvelée depuis cet encart.
 
@@ -72,6 +72,9 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom (celui proposé par l'autre parent est pré-rempli), rejoint l'espace. Si l'autre parent avait déjà commencé, un écran de bienvenue résume ce qui l'attend (nombre de dépenses, total, sa part) avec « Tout valider ».
 
 **Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : *Partager → Sur l'écran d'accueil* (iPhone) ou *Installer l'application* (Android/Chrome).
+
+## Vocabulaire de l'interface
+L'interface évite le jargon comptable. Correspondance avec le code et la base : *écriture* (`entries`) = « dépense » ou « remboursement » ; *contester* (`contested`) = « Pas d'accord » ; *second facteur* (TOTP) = « code de sécurité » / « application de codes » ; *justificatif* = « ticket ou facture » ; *empreinte* = « code de vérification ». L'export CSV garde ses intitulés (Type, Statut « Contesté »…) pour rester stable.
 
 ## Mettre à jour une installation existante
 Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (SQL Editor → New query → coller → Run), **avant** de publier le nouveau code :
@@ -126,7 +129,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ## Limites à connaître honnêtement
 
-1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, l'**empreinte du journal** (Réglages) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Une seconde **empreinte des discussions** fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas l'empreinte du journal. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
+1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, le **code de vérification des dépenses** (*Réglages → Vérifier que rien n'a été modifié*, techniquement une empreinte du journal) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Un second code, pour les **discussions**, fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas le premier. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
 2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Exportez le **CSV** chaque mois et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
