@@ -3,7 +3,7 @@
   const KEY = 'fake_db';
   const load = () => {
     const db = JSON.parse(localStorage.getItem(KEY) || 'null') || (window.__FAKE_SEED && structuredClone(window.__FAKE_SEED)) || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
-    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= [];
+    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= [];
     return db;
   };
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
@@ -19,11 +19,30 @@
     const hhRow = (db, hid) => {
       let row = db.households.find((x) => x.id === hid);
       if (!row) {
-        row = { id: hid, name: db.invitations.find((i) => i.household_id === hid)?.name || 'Famille', auto_accept_days: null, auto_accept_since: null, auto_accept_proposed_days: null, auto_accept_proposed_by: null };
+        row = { id: hid, name: db.invitations.find((i) => i.household_id === hid)?.name || 'Famille', auto_accept_days: null, auto_accept_since: null, auto_accept_proposed_days: null, auto_accept_proposed_by: null, closed_through: null, closed_net: null, closure_proposed_through: null, closure_proposed_net: null, closure_proposed_by: null };
         db.households.push(row);
       }
       return row;
     };
+    // Clôture : version simplifiée de private.closure_totals (sans validation d'office par délai).
+    const closureTotals = (db, hid, through) => {
+      const h = hhRow(db, hid);
+      const slot = (u) => db.members.find((m) => m.user_id === u)?.slot;
+      let pending = 0, net = 0;
+      for (const e of db.entries) {
+        if (e.household_id !== hid || e.kind === 'void' || e.spent_on > through) continue;
+        if (db.entries.some((n) => n.supersedes === e.id)) continue;
+        const last = db.reviews.filter((r) => r.entry_id === e.id).sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).at(-1);
+        const status = last ? last.decision : h.closed_through && e.spent_on <= h.closed_through ? 'accepted' : 'pending';
+        if (status === 'pending') pending++;
+        if (status === 'accepted') {
+          const v = e.kind === 'expense' ? Math.round(e.amount_cents * (100 - e.author_share_pct) / 100) : e.amount_cents;
+          net += slot(e.author) === 1 ? v : -v;
+        }
+      }
+      return { pending, net };
+    };
+    const isClosed = (db, hid, day) => { const c = hhRow(db, hid).closed_through; return !!c && !!day && day <= c; };
     const auth = {
       async getSession() { return { data: { session: sess() } }; },
       onAuthStateChange(cb) { cbs.push(cb); return { data: { subscription: {} } }; },
@@ -68,6 +87,7 @@
             if (db.entries.some((e) => e.id === row.id)) return err('duplicate', '23505');
             if (db.entries.some((e) => e.supersedes && e.supersedes === row.supersedes)) return err('entries_one_successor', '23505');
             if (row.supersedes && db.entries.find((e) => e.id === row.supersedes)?.author !== db.session.uid) return err('only_author_can_amend', '42501');
+            if ((row.kind !== 'void' && isClosed(db, hh, row.spent_on)) || (row.supersedes && isClosed(db, hh, db.entries.find((e) => e.id === row.supersedes)?.spent_on))) return err('period_closed', '42501');
             Object.assign(row, { author: db.session.uid, created_at: nowIso(db) });
             db.entries.push(row);
           } else if (name === 'threads') {
@@ -104,7 +124,7 @@
           const row = hhRow(db, hh); save(db);
           return ok(q.single ? row : [row]);
         }
-        const src = { members: db.members, household_events: db.household_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
+        const src = { members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
         const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
         return q.single ? ok(rows[0] || null) : ok(rows);
       };
@@ -150,6 +170,27 @@
           if (a.p_accept) Object.assign(h, { auto_accept_days: d || null, auto_accept_since: d ? nowIso(db) : null });
           Object.assign(h, { auto_accept_proposed_days: null, auto_accept_proposed_by: null });
           ev(a.p_accept ? 'auto_accept_accepted' : mine ? 'auto_accept_withdrawn' : 'auto_accept_refused', d);
+        }
+        save(db); return ok(null);
+      }
+      if (fn === 'propose_closure' || fn === 'answer_closure') {
+        const hid = myHh(db); if (!hid) return err('not_a_member');
+        const h = hhRow(db, hid);
+        const ev = (kind, through, net) => db.closure_events.push({ id: uid(), household_id: hid, actor: me.uid, kind, through, net_cents: net, seq: db.closure_events.length + 1, created_at: nowIso(db) });
+        if (fn === 'propose_closure') {
+          if (db.members.filter((m) => m.household_id === hid).length !== 2) return err('partner_missing');
+          if (h.closed_through && a.p_through <= h.closed_through) return err('already_closed');
+          const t = closureTotals(db, hid, a.p_through);
+          if (t.pending) return err('pending_items');
+          Object.assign(h, { closure_proposed_through: a.p_through, closure_proposed_net: t.net, closure_proposed_by: me.uid }); ev('closure_proposed', a.p_through, t.net);
+        } else {
+          if (!h.closure_proposed_by) return err('no_proposal');
+          const mine = h.closure_proposed_by === me.uid, through = h.closure_proposed_through, net = h.closure_proposed_net;
+          if (a.p_accept && mine) return err('cannot_accept_own_proposal');
+          if (a.p_accept && closureTotals(db, hid, through).net !== net) return err('closure_changed');
+          if (a.p_accept) Object.assign(h, { closed_through: through, closed_net: net });
+          Object.assign(h, { closure_proposed_through: null, closure_proposed_net: null, closure_proposed_by: null });
+          ev(a.p_accept ? 'closure_accepted' : mine ? 'closure_withdrawn' : 'closure_refused', through, net);
         }
         save(db); return ok(null);
       }
