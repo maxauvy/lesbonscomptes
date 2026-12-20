@@ -7,6 +7,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 
 - Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif) ou **un virement qu'il a fait** à l'autre.
 - L'**autre parent valide, ou répond « Pas d'accord »** en expliquant pourquoi. Seul ce qui est validé est pris en compte dans le solde ; ce qui attend une validation est montré à part ; ce qui a reçu un « Pas d'accord » est exclu.
+- **Validation automatique (facultative, si les deux l'acceptent)** : une dépense ou un remboursement resté **sans aucune réponse** pendant 7, 15 ou 30 jours est « validé d'office », pour qu'un parent qui ne répond pas ne bloque pas tout. On peut toujours répondre « Pas d'accord » ensuite, et la date de validation d'office est affichée sur chaque dépense en attente. La règle se propose à la création de l'espace ou dans *Réglages* ; elle ne s'applique et ne change que si **l'autre parent l'accepte**, et chaque étape est gardée dans un historique. Pour ce qui attendait déjà, le délai part du jour de l'acceptation.
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
 - **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**. Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
@@ -79,6 +80,7 @@ L'interface évite le jargon comptable. Correspondance avec le code et la base :
 ## Mettre à jour une installation existante
 Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (SQL Editor → New query → coller → Run), **avant** de publier le nouveau code :
 - **`supabase/migrations/003_demarrer_seul.sql`** : le premier parent peut commencer avant que l'autre ait rejoint, prénom provisoire de l'autre parent, invitation prolongée tant qu'on l'utilise. Sans elle, l'ajout est refusé tant que l'espace n'a qu'un membre.
+- **`supabase/migrations/004_validation_sans_reponse.sql`** (après la 003) : validation automatique sans réponse, d'un commun accord. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -115,12 +117,13 @@ Le journal étant définitif, **ne les importez pas dans votre vrai espace** : u
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
-Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (34 scénarios d'attaque sur un vrai Postgres, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
+Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (38 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
 
 | Tentative d'un parent contre l'autre | Résultat |
 |---|---|
 | Enregistrer une dépense « au nom de » l'autre | **Refusé** : l'auteur est toujours l'identité authentifiée ; une valeur différente envoyée par le client provoque une erreur |
 | Valider sa propre dépense ou valider à la place de l'autre | **Refusé** |
+| Mettre en place ou changer seul la validation automatique, ou réécrire son historique | **Refusé** : une proposition ne s'applique que si l'autre parent l'accepte ; règle et historique ne se modifient qu'à travers ces deux étapes, historique en ajout seul |
 | Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
 | Modifier, supprimer ou réécrire le passé | **Impossible** par l'API ; les triggers bloquent même un `UPDATE`/`DELETE` lancé depuis le tableau de bord |
 | Falsifier la date de saisie | **Ignoré** : horodatage serveur |
@@ -149,7 +152,7 @@ Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie a
 
 ```bash
 npm install
-npm test            # 62 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
+npm test            # 65 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
