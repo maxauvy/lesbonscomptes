@@ -1,6 +1,6 @@
 """Captures de démo en format mobile, avec le faux Supabase et les CSV de demo/.
 
-Crée le foyer Camille / Thomas, importe demo/demo-parent-1.csv et demo-parent-2.csv
+Crée l'espace partagé de Camille et Thomas, importe demo/demo-parent-1.csv et demo-parent-2.csv
 dans l'ordre du README, valide la plupart des écritures (il en reste quelques-unes
 « à valider » de chaque côté), puis prend les captures côté Camille.
 
@@ -9,7 +9,7 @@ Usage (depuis la racine du dépôt) :
   python3 tests/e2e/demo_shots.py
 
   --out DOSSIER     où écrire les PNG (par défaut demo/captures-mobile, ignoré par git)
-  --no-seed         ne pas réécrire demo/fake-db.json (le foyer servi par serve.py --demo)
+  --no-seed         ne pas réécrire demo/fake-db.json (l'espace servi par serve.py --demo)
   CHROME_PATH=...   navigateur à utiliser (sinon Google Chrome s'il est installé, sinon le Chromium de Playwright)
 
 Les captures font 390×844 points à l'échelle 3 (1170×2532 px, un iPhone récent).
@@ -90,13 +90,13 @@ def main():
 
         page.goto(base); page.wait_for_selector('input[name=email]'); shot('01-connexion')
 
-        # Camille crée le foyer, Thomas le rejoint
-        login(A, True); page.wait_for_selector('text=Créer votre foyer')
-        page.fill('input[name=me]', 'Camille'); page.fill('input[name=partner]', B); page.click('button:has-text("Créer le foyer")')
+        # Camille crée l'espace, Thomas le rejoint
+        login(A, True); page.wait_for_selector('text=Créer votre espace partagé')
+        page.fill('input[name=me]', 'Camille'); page.fill('input[name=partner]', B); page.click('button:has-text("Créer l’espace")')
         page.wait_for_selector('text=En attente de l’autre parent')
         page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
-        login(B, True); page.wait_for_selector('text=Rejoindre le foyer')
-        page.fill('input[name=me]', 'Thomas'); page.click('button:has-text("Rejoindre le foyer")'); page.wait_for_selector('nav.tabbar')
+        login(B, True); page.wait_for_selector('text=Rejoindre l’espace')
+        page.fill('input[name=me]', 'Thomas'); page.click('button:has-text("Rejoindre l’espace")'); page.wait_for_selector('nav.tabbar')
         logout()
 
         # Imports dans l'ordre du README
@@ -104,10 +104,10 @@ def main():
         relogin(B); import_csv(CSV2); validate_others(KEEP_PENDING)
         relogin(A); import_csv(CSV1); validate_others(KEEP_PENDING)
 
-        if not a.no_seed:  # foyer servi par serve.py --demo (déconnecté : on se reconnecte soi-même)
+        if not a.no_seed:  # espace servi par serve.py --demo (déconnecté : on se reconnecte soi-même)
             db = json.loads(page.evaluate("localStorage.getItem('fake_db')")); db['session'] = None; db.pop('pending', None)
             with open(SEED, 'w', encoding='utf-8') as f: json.dump(db, f, ensure_ascii=False, indent=1); f.write('\n')
-            print('foyer de démo écrit dans', os.path.relpath(SEED, ROOT))
+            print('espace de démo écrit dans', os.path.relpath(SEED, ROOT))
 
         # --- Captures côté Camille (rechargement : plus de bandeau « Validé. »)
         page.reload(); page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300)
