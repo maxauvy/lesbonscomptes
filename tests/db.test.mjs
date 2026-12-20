@@ -470,10 +470,11 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 puis 004 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003, 004 puis 005 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
+  const mig5 = readFileSync(new URL('../supabase/migrations/005_rappels_email.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -485,22 +486,25 @@ test('migrations 003 puis 004 : une base existante migrée est identique à sche
   await old.query(`reset role`);
   await old.exec(mig);
   await old.exec(mig4);
+  await old.exec(mig5);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' order by 1, 2`)).rows,
-    columns: (await pg.query(`select table_name, column_name, data_type, is_nullable from information_schema.columns
-      where table_schema = 'public' order by 1, 2`)).rows,
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
+    columns: (await pg.query(`select table_schema, table_name, column_name, data_type, is_nullable from information_schema.columns
+      where table_schema in ('public', 'private') order by 1, 2, 3`)).rows,
     checks: (await pg.query(`select conname, pg_get_constraintdef(oid) as def from pg_constraint
-      where connamespace = 'public'::regnamespace and contype = 'c' order by 1`)).rows,
+      where connamespace in ('public'::regnamespace, 'private'::regnamespace) and contype = 'c' order by 1`)).rows,
     tables: (await pg.query(`select c.relname, c.relrowsecurity, coalesce(c.relacl::text, '') as acl,
         (select string_agg(polname || ':' || polcmd::text || ':' || polpermissive::text, ',' order by polname) from pg_policy where polrelid = c.oid) as pols,
         (select string_agg(tgname, ',' order by tgname) from pg_trigger where tgrelid = c.oid and not tgisinternal) as trg
-      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1`)).rows,
+      from pg_class c where c.relnamespace in ('public'::regnamespace, 'private'::regnamespace) and c.relkind = 'r' order by 1`)).rows,
+    schemas: (await pg.query(`select nspname, coalesce(nspacl::text, '') as acl from pg_namespace where nspname in ('public', 'private') order by 1`)).rows,
   });
   const [got, want] = [await snapshot(old), await snapshot(db)];
   assert.deepEqual(got.columns, want.columns);
   assert.deepEqual(got.checks, want.checks);
   assert.deepEqual(got.tables, want.tables);
+  assert.deepEqual(got.schemas, want.schemas);
   assert.deepEqual(got.functions.map((f) => `${f.proname}(${f.args})`), want.functions.map((f) => `${f.proname}(${f.args})`));
   for (let i = 0; i < want.functions.length; i++) assert.deepEqual(got.functions[i], want.functions[i], want.functions[i].proname);
   // L'espace en attente d'avant la migration peut maintenant être utilisé seul.
@@ -558,4 +562,147 @@ test('validation automatique : seul, le premier parent peut proposer mais person
   await as(S, () => q(`select public.propose_auto_accept(15)`));
   await rejects(as(S, () => q(`select public.answer_auto_accept(true)`)), /cannot_accept_own_proposal/);
   assert.equal((await q(`select auto_accept_days from public.households where id = $1`, [h])).rows[0].auto_accept_days, null);
+});
+
+// ---------------------------------------------------------------- rappels par e-mail
+const R1 = '00000000-0000-4000-8000-0000000000e1';
+const R2 = '00000000-0000-4000-8000-0000000000e2';
+let HR, ER;
+// Rappels dus à « maintenant + after », pour les deux parents de ce test uniquement.
+const due = async (after, users = [R1, R2]) => (await q(
+  `select * from private.reminders_due(now() + $1::interval) where user_id = any($2::uuid[]) order by user_id`, [after, users])).rows;
+const sent = (user, after) => q(
+  `insert into private.reminder_log (user_id, sent_at, items, threads) values ($1, now() + $2::interval, 1, 0)`, [user, after]);
+
+test('rappels : premier rappel après 24 h, puis au plus tous les 3 jours, avec libellés et montants', async () => {
+  Object.assign(EMAIL, { [R1]: 'r1@ex.fr', [R2]: 'r2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'r1@ex.fr',now()), ($2,'r2@ex.fr',now())`, [R1, R2]);
+  HR = (await as(R1, () => q(`select public.create_household('Rappels','Rémi','r2@ex.fr') as id`))).rows[0].id;
+  await as(R2, () => q(`select public.accept_invitation($1, 'Rose')`, [HR]));
+  // Sans configuration, rien n'est prêt à partir.
+  const e1 = await as(R1, () => addExpense(HR, { desc: 'Cantine <b>&', amount: 4250, share: 40 }));
+  assert.deepEqual(await due('2 days'), []);
+  await q(`insert into private.reminder_settings (app_url, sender_email) values ('https://exemple.fr/app/', 'rappels@exemple.fr')`);
+
+  assert.deepEqual(await due('1 hour'), []);                       // moins de 24 h : on laisse le temps
+  let r = await due('25 hours');
+  assert.equal(r.length, 1);                                       // seulement celle qui doit valider
+  assert.deepEqual([r[0].user_id, r[0].email, r[0].items, r[0].threads], [R2, 'r2@ex.fr', 1, 0]);
+  assert.equal(r[0].subject, 'Les Bons Comptes : 1 dépense à valider');
+  assert.ok(r[0].html.includes('Cantine &lt;b&gt;&amp; : 42,50 € payés par Rémi le 01/12/2026 (votre part : 25,50 €)'), r[0].html);
+  assert.ok(!r[0].html.includes('<b>'));                           // texte saisi : toujours échappé
+  assert.ok(r[0].txt.includes('Cantine <b>& : 42,50 € payés par Rémi'));
+  assert.ok(r[0].html.includes('href="https://exemple.fr/app/"'));
+
+  // Envoyé à +25 h : rien d'autre pendant 3 jours (2 h de marge pour le cron).
+  await sent(R2, '25 hours');
+  assert.deepEqual(await due('2 days'), []);
+  assert.deepEqual(await due('3 days 20 hours'), []);
+  assert.equal((await due('4 days')).length, 1);
+
+  // Validée : plus de rappel. Une correction compte pour une seule ligne ; une annulation, pour aucune.
+  await as(R2, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [e1]));
+  assert.deepEqual(await due('10 days'), []);
+  const e2 = await as(R1, () => addExpense(HR, { desc: 'Piscine' }));
+  const e3 = await as(R1, () => addExpense(HR, { desc: 'Piscine (corrigée)', supersedes: e2 }));
+  r = await due('10 days');
+  assert.equal(r[0].subject, 'Les Bons Comptes : 1 dépense à valider');
+  assert.ok(r[0].html.includes('Piscine (corrigée) :') && !r[0].html.includes('Piscine :'));
+  await as(R1, () => q(`insert into public.entries (household_id, kind, supersedes) values ($1,'void',$2)`, [HR, e3]));
+  assert.deepEqual(await due('10 days'), []);
+  // Un remboursement se lit comme tel.
+  ER = (await as(R1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description)
+    values ($1,'settlement',5000,'2026-12-02','Virement') returning id`, [HR]))).rows[0].id;
+  r = await due('10 days');
+  assert.equal(r[0].subject, 'Les Bons Comptes : 1 remboursement à valider');
+  assert.ok(r[0].txt.includes('Remboursement de 50,00 € que Rémi dit vous avoir versé le 02/12/2026 (Virement)'));
+  await as(R2, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [ER]));
+});
+
+test('rappels : une question rappelle celui qui doit répondre, puis celui qui l’a posée', async () => {
+  const t = (await as(R1, () => q(`insert into public.threads (household_id, kind, title) values ($1,'question','Vacances <été>') returning id`, [HR]))).rows[0].id;
+  let r = await due('10 days');
+  assert.deepEqual(r.map((x) => [x.user_id, x.subject]), [[R2, 'Les Bons Comptes : 1 question en attente de votre réponse']]);
+  assert.ok(r[0].html.includes('Question « Vacances &lt;été&gt; »'));
+  await as(R2, () => q(`insert into public.thread_posts (thread_id, kind, body) values ($1,'reply','Oui')`, [t]));
+  r = await due('10 days');
+  assert.deepEqual(r.map((x) => x.user_id), [R1]);                 // à l'auteur de dire si la réponse lui va
+  await as(R1, () => q(`insert into public.thread_posts (thread_id, kind) values ($1,'resolved')`, [t]));
+  assert.deepEqual(await due('10 days'), []);
+  // Dépenses et questions dans le même e-mail.
+  await as(R1, () => addExpense(HR, { desc: 'Dentiste' }));
+  await as(R1, () => addExpense(HR, { desc: 'Cahiers' }));
+  await as(R1, () => q(`insert into public.threads (household_id, kind, title) values ($1,'task','Signer le carnet')`, [HR]));
+  r = await due('10 days');
+  assert.equal(r[0].subject, 'Les Bons Comptes : 2 dépenses à valider, 1 question en attente de votre réponse');
+  assert.ok(r[0].txt.includes('Tâche « Signer le carnet »'));
+});
+
+test('rappels : chacun coupe SES rappels, et seulement par la fonction prévue', async () => {
+  await as(R2, () => q(`select public.set_email_reminders(false)`));
+  assert.deepEqual(await due('10 days'), []);
+  assert.equal((await as(R1, () => q(`select email_reminders from public.members where user_id = $1`, [R2]))).rows[0].email_reminders, false);
+  await rejects(as(R1, () => q(`update public.members set email_reminders = true where user_id = $1`, [R2])), /permission denied/);
+  await rejects(as(R2, () => q(`select public.set_email_reminders(true)`), { aal: 'aal1' }), /mfa_required/);
+  await rejects(as(E, () => q(`select public.set_email_reminders(true)`)), /not_a_member/);
+  await rejects(as(R2, () => q(`select public.set_email_reminders(null)`)), /bad_value/);
+  await as(R2, () => q(`select public.set_email_reminders(true)`));
+  assert.equal((await due('10 days')).length, 1);
+  // La configuration et le journal des envois ne sont pas accessibles par l'API.
+  await rejects(as(R1, () => q(`select * from private.reminders_due()`)), /permission denied/);
+  await rejects(as(R1, () => q(`select * from private.reminder_settings`)), /permission denied/);
+  await rejects(as(R1, () => q(`select private.send_reminders()`)), /permission denied/);
+  await rejects(q(`set role anon`).then(() => q(`select * from private.reminder_log`)).finally(() => q(`reset role`)), /permission denied/);
+});
+
+test('rappels : un rappel en plus dans les 2 jours qui précèdent une validation d’office', async () => {
+  const [R3, R4] = ['00000000-0000-4000-8000-0000000000e3', '00000000-0000-4000-8000-0000000000e4'];
+  Object.assign(EMAIL, { [R3]: 'r3@ex.fr', [R4]: 'r4@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'r3@ex.fr',now()), ($2,'r4@ex.fr',now())`, [R3, R4]);
+  const h = (await as(R3, () => q(`select public.create_household('Délai','Théo','r4@ex.fr') as id`))).rows[0].id;
+  await as(R4, () => q(`select public.accept_invitation($1, 'Inès')`, [h]));
+  await as(R3, () => q(`select public.propose_auto_accept(7)`));
+  await as(R4, () => q(`select public.answer_auto_accept(true)`));
+  await as(R3, () => addExpense(h, { desc: 'Lunettes' }));
+  const users = [R3, R4];
+  await sent(R4, '4 days 2 hours');                                // rappel ordinaire déjà parti
+  const r = await due('5 days 1 hour', users);                     // échéance dans moins de 2 jours
+  assert.deepEqual(r.map((x) => x.user_id), [R4]);
+  const day = (await q(`select to_char((now() + interval '7 days') at time zone 'Europe/Paris', 'DD/MM/YYYY') as d`)).rows[0].d;
+  assert.ok(r[0].txt.includes(`Lunettes : 42,00 € payés par Théo le 01/12/2026 (votre part : 21,00 €). Sans réponse, validée d’office le ${day}`), r[0].txt);
+  await sent(R4, '5 days 1 hour');
+  assert.deepEqual(await due('6 days', users), []);                // une seule fois par échéance
+  assert.deepEqual(await due('7 days 1 hour', users), []);         // validée d'office : plus rien à rappeler
+});
+
+test('rappels : l’envoi passe par l’API Brevo, est noté, et ne repart pas deux fois', async () => {
+  // Imitations de pg_net et du Vault de Supabase.
+  await db.exec(`
+    create schema net;
+    create table net.calls (id bigserial primary key, url text, headers jsonb, body jsonb);
+    create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}',
+      headers jsonb default '{}', timeout_milliseconds integer default 5000)
+      returns bigint language sql as $$ insert into net.calls (url, headers, body) values (url, headers, body) returning id $$;
+    create schema vault;
+    create table vault.decrypted_secrets (name text, decrypted_secret text);`);
+  const send = async () => (await q(`select private.send_reminders(now() + interval '30 days') as n`)).rows[0].n;
+  const callsTo = async (email) => (await q(`select * from net.calls where body -> 'to' -> 0 ->> 'email' = $1`, [email])).rows;
+  try {
+    assert.equal(await send(), 0);                                 // pas de clé : rien ne part
+    await q(`insert into vault.decrypted_secrets values ('brevo_api_key', 'xkeysib-test')`);
+    assert.ok(await send() >= 1);
+    const [c] = await callsTo('r2@ex.fr');
+    assert.equal(c.url, 'https://api.brevo.com/v3/smtp/email');
+    assert.equal(c.headers['api-key'], 'xkeysib-test');
+    assert.deepEqual(c.body.sender, { name: 'Les Bons Comptes', email: 'rappels@exemple.fr' });
+    assert.deepEqual(c.body.to, [{ email: 'r2@ex.fr', name: 'Rose' }]);
+    assert.equal(c.body.subject, 'Les Bons Comptes : 2 dépenses à valider, 1 question en attente de votre réponse');
+    assert.ok(c.body.htmlContent.includes('Dentiste') && c.body.textContent.includes('Dentiste'));
+    const log = (await q(`select items, threads, request_id from private.reminder_log where user_id = $1 order by sent_at desc limit 1`, [R2])).rows[0];
+    assert.deepEqual(log, { items: 2, threads: 1, request_id: c.id });
+    await send();                                                  // même instant : déjà envoyé
+    assert.equal((await callsTo('r2@ex.fr')).length, 1);
+  } finally {
+    await db.exec(`drop schema net cascade; drop schema vault cascade;`);
+  }
 });

@@ -420,7 +420,7 @@ function landing(form) {
         h('li', {}, h('strong', {}, 'Votre espace'), ' : votre prénom, celui de l’autre parent et son adresse. Vous pouvez commencer tout de suite, sans l’attendre.')),
       h('p', { class: 'muted small' }, 'Ensuite, vous restez connecté sur cet appareil.')),
     h('section', { class: 'lp-block' }, h('h2', {}, 'Questions fréquentes'),
-      faq('Et si l’autre parent ne répond pas ?', 'Ce qu’il n’a pas validé reste « en attente », visible des deux côtés avec sa date. Rien n’est pris en compte sans lui, et rien ne se perd.'),
+      faq('Et si l’autre parent ne répond pas ?', 'Ce qu’il n’a pas validé reste « en attente », visible des deux côtés avec sa date, et il reçoit un rappel par e-mail tous les 3 jours. Vous pouvez aussi convenir ensemble qu’une dépense sans réponse soit validée d’office au bout de 7, 15 ou 30 jours. Rien ne se perd.'),
       faq('Et s’il n’est pas d’accord ?', 'Il répond « Pas d’accord » en expliquant pourquoi. La dépense est mise de côté, vous pouvez la corriger ou l’annuler, et en discuter dans un fil de questions.'),
       faq('Et si je change de téléphone ?', 'Enregistrez dès maintenant l’application de codes sur un second appareil (Réglages). Sinon, la personne qui a installé l’espace peut réinitialiser votre code de sécurité ; il faudra toujours le code reçu sur votre e-mail.'),
       faq('Qui voit mes données ?', 'Vous et l’autre parent uniquement. La personne qui a installé l’application peut techniquement accéder à la base ; c’est pourquoi l’historique ne peut pas être réécrit sans que cela se voie.'),
@@ -674,6 +674,22 @@ function rulePanel() {
     S.hevents.length ? h('details', {}, h('summary', {}, `Historique (${S.hevents.length})`), h('ul', { class: 'plain small' }, S.hevents.map(event))) : null);
 }
 
+// Rappels par e-mail (migration 005) : chacun coupe ou rétablit les siens.
+function remindersPanel() {
+  if (typeof S.me?.email_reminders !== 'boolean') return null;   // base pas encore à jour
+  const on = S.me.email_reminders;
+  const set = (v) => busy(async () => {
+    const { error } = await S.sb.rpc('set_email_reminders', { p_on: v });
+    if (error) return flash('err', errText(error));
+    S.me.email_reminders = v;
+    flash('ok', v ? 'Rappels par e-mail activés.' : 'Rappels par e-mail coupés.');
+  });
+  return h('section', { class: 'panel reminders-panel' }, h('h2', { id: 'remind-h' }, 'Rappels par e-mail'),
+    h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'remind-h' }, [[true, 'Activés'], [false, 'Coupés']].map(([v, label]) =>
+      h('button', { type: 'button', class: on === v ? 'on' : '', 'aria-pressed': String(on === v), disabled: S.busy, onclick: () => { if (on !== v) set(v); } }, label))),
+    h('p', { class: 'muted small' }, `Un e-mail à ${S.me.email} quand quelque chose attend votre réponse depuis plus d’un jour, puis au plus tous les 3 jours tant que ça attend, et 2 jours avant une validation d’office. Il reprend les libellés et les montants concernés.`));
+}
+
 // En attendant l'autre parent : un encart sur l'accueil (au lieu d'un écran bloquant).
 function inviteCallout() {
   const o = other();
@@ -905,7 +921,7 @@ function categoryChart() {
   const node = h('section', { class: 'panel chart' },
     h('h2', {}, 'Dépenses par catégorie'),
     h('div', { class: 'seg small-seg', role: 'tablist' }, PERIODS.map(([k, label]) =>
-      h('button', { type: 'button', class: S.period === k ? 'on' : '', 'aria-pressed': S.period === k, onclick: () => { S.period = k; render(); } }, label))),
+      h('button', { type: 'button', class: S.period === k ? 'on' : '', 'aria-pressed': String(S.period === k), onclick: () => { S.period = k; render(); } }, label))),
     data.rows.length ? [
       h('p', { class: 'chart-total' }, h('span', { class: 'amount' }, formatEuros(data.total)),
         h('span', { class: 'muted' }, ` dépensés, dont ${p1.display_name} ${pct(data.bySlot[1], data.total)}\u00a0% et ${p2.display_name} ${pct(data.bySlot[2], data.total)}\u00a0%`)),
@@ -1011,7 +1027,7 @@ function viewJournal() {
     monthSummary(),
     h('div', { class: 'seg', role: 'tablist' },
       [['all', 'Tout'], ['todo', `À traiter${todoCount ? ` (${todoCount})` : ''}`], ['mine', 'Les miennes']].map(([k, label]) =>
-        h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': f === k, onclick: () => { S.filter = k; render(); } }, label))),
+        h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.filter = k; render(); } }, label))),
     groups.length ? groups.map((g) => h('section', { class: 'month-group' },
       h('h2', { class: 'month-head' }, h('span', {}, g.label), h('span', {}, countLabel(g.items))),
       h('ul', { class: 'list' }, g.items.map(itemRow))))
@@ -1207,10 +1223,11 @@ function viewSettings() {
       isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
       h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
     rulePanel(),
+    remindersPanel(),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
         const on = (document.documentElement.dataset.theme || 'auto') === k;
-        return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': on, onclick: () => setTheme(k) }, label);
+        return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => setTheme(k) }, label);
       })),
       h('p', { class: 'muted small' }, 'Automatique suit le réglage du téléphone ou de l’ordinateur. Ce choix ne vaut que pour cet appareil.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
@@ -1500,7 +1517,7 @@ function viewQuestions() {
     btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); }),
     h('div', { class: 'seg', role: 'tablist' },
       [['open', `En cours (${tv.openCount})`], ['closed', 'Closes']].map(([k, label]) =>
-        h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': f === k, onclick: () => { S.qfilter = k; render(); } }, label))),
+        h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.qfilter = k; render(); } }, label))),
     list.length ? h('ul', { class: 'list' }, list.map(threadRow))
       : h('p', { class: 'muted' }, f === 'open'
         ? 'Aucune question en cours. Exemple : « As-tu pris rendez-vous chez le médecin ? ». Seule la personne qui pose la question pourra la marquer comme répondue.'
@@ -1514,7 +1531,7 @@ function newThreadSheet() {
   return sheetWrap(h('h2', {}, entry ? (entry.kind === 'settlement' ? 'Question sur un remboursement' : 'Question sur une dépense') : 'Nouvelle question ou tâche'),
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
     h('div', { class: 'seg' }, [['question', 'Question'], ['task', 'Tâche']].map(([k, l]) =>
-      h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': kind === k, onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
+      h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': String(kind === k), onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {

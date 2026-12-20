@@ -287,6 +287,13 @@ with sync_playwright() as p:
     sp.click('.rule-panel summary:has-text("Historique (2)")'); t = sp.inner_text('.rule-panel')
     assert 'Carla a proposé 15 jours' in t and 'Vous avez accepté 15 jours' in t, t
     sp.screenshot(path=f'{OUT}/33-rule-settings.png')
+    # Rappels par e-mail : activés par défaut, Dan les coupe puis les rétablit
+    t = sp.inner_text('.reminders-panel'); assert 'Rappels par e-mail' in t and 'dan@ex.fr' in t, t
+    assert sp.get_attribute('.reminders-panel button:has-text("Activés")', 'aria-pressed') == 'true'
+    sp.click('.reminders-panel button:has-text("Coupés")'); sp.wait_for_selector('.banner.ok:has-text("coupés")')
+    assert sp.get_attribute('.reminders-panel button:has-text("Coupés")', 'aria-pressed') == 'true'
+    sp.screenshot(path=f'{OUT}/34-reminders.png')
+    sp.click('.reminders-panel button:has-text("Activés")'); sp.wait_for_selector('.banner.ok:has-text("activés")')
     sp.click('nav button:has-text("Réglages")'); sp.click('button:has-text("Se déconnecter")'); sp.wait_for_selector('input[name=email]')
     slogin('carla@ex.fr', False); sp.wait_for_selector('nav.tabbar'); t = stxt()
     assert 'pas encore rejoint' not in t and 'Dan vous doit' in t, t

@@ -8,6 +8,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 - Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif) ou **un virement qu'il a fait** à l'autre.
 - L'**autre parent valide, ou répond « Pas d'accord »** en expliquant pourquoi. Seul ce qui est validé est pris en compte dans le solde ; ce qui attend une validation est montré à part ; ce qui a reçu un « Pas d'accord » est exclu.
 - **Validation automatique (facultative, si les deux l'acceptent)** : une dépense ou un remboursement resté **sans aucune réponse** pendant 7, 15 ou 30 jours est « validé d'office », pour qu'un parent qui ne répond pas ne bloque pas tout. On peut toujours répondre « Pas d'accord » ensuite, et la date de validation d'office est affichée sur chaque dépense en attente. La règle se propose à la création de l'espace ou dans *Réglages* ; elle ne s'applique et ne change que si **l'autre parent l'accepte**, et chaque étape est gardée dans un historique. Pour ce qui attendait déjà, le délai part du jour de l'acceptation.
+- **Rappels par e-mail** : quand quelque chose attend la réponse d'un parent depuis plus d'un jour, il reçoit un e-mail (libellés, montants, lien vers l'application), puis au plus un tous les 3 jours tant que ça attend, et un de plus 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages*.
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
 - **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**. Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
@@ -61,7 +62,24 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 2. **Settings → Pages → Deploy from a branch → `main` / `(root)`**. L'adresse sera de la forme `https://votre-nom.github.io/nom-du-depot/`.
 3. Facultatif mais propre : **Authentication → URL Configuration** → *Site URL* = cette adresse.
 
-### 6. Première connexion (à faire ensemble, 5 minutes)
+### 6. Activer les rappels par e-mail (5 minutes)
+Le schéma programme déjà l'envoi, chaque matin à 7 h UTC (`pg_cron`, appel HTTP par `pg_net`). Rien ne part tant que les deux réglages ci-dessous manquent.
+1. **Brevo → SMTP & API → API Keys** : créez une clé API (elle commence par `xkeysib-`). L'adresse d'expédition doit être un expéditeur validé dans Brevo (*Senders, Domains*) : celle qui envoie déjà les codes de connexion convient.
+2. **SQL Editor** (la clé va dans le coffre-fort chiffré de Supabase, le Vault ; ni l'une ni l'autre ligne n'est lisible par l'application) :
+   ```sql
+   select vault.create_secret('xkeysib-…', 'brevo_api_key');
+   insert into private.reminder_settings (app_url, sender_email)
+   values ('https://votre-nom.github.io/nom-du-depot/', 'expediteur@votre-domaine.fr');
+   ```
+3. **Vérifier** :
+   - `select jobname, schedule from cron.job;` doit montrer `rappels-email`. Sinon, activez **pg_cron** et **pg_net** (*Database → Extensions*), puis relancez `select cron.schedule('rappels-email', '0 7 * * *', 'select private.send_reminders()');`.
+   - Ce qui partirait maintenant, sans rien envoyer : `select email, subject from private.reminders_due();`.
+   - Les derniers envois et la réponse de Brevo (201 = accepté ; gardée quelques heures) :
+     `select l.sent_at, l.items, l.threads, r.status_code, r.content from private.reminder_log l left join net._http_response r on r.id = l.request_id order by l.sent_at desc limit 10;`
+
+Changer la clé : `select vault.update_secret((select id from vault.secrets where name = 'brevo_api_key'), 'xkeysib-…');`. Changer l'heure (UTC) : relancer `cron.schedule` avec le même nom et une autre heure.
+
+### 7. Première connexion (à faire ensemble, 5 minutes)
 La page d'accueil explique l'application avant toute inscription : comment ça marche, ce qui est garanti, les étapes de l'inscription (dont l'application de codes et pourquoi) et une courte FAQ. À la première arrivée dans l'application, une **visite guidée** en 5 bulles montre le solde, le bouton +, les dépenses, les questions et les réglages ; elle peut être passée, et revue dans *Réglages*.
 
 **Parent 1**
@@ -83,6 +101,7 @@ L'interface évite le jargon comptable. Correspondance avec le code et la base :
 Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (SQL Editor → New query → coller → Run), **avant** de publier le nouveau code :
 - **`supabase/migrations/003_demarrer_seul.sql`** : le premier parent peut commencer avant que l'autre ait rejoint, prénom provisoire de l'autre parent, invitation prolongée tant qu'on l'utilise. Sans elle, l'ajout est refusé tant que l'espace n'a qu'un membre.
 - **`supabase/migrations/004_validation_sans_reponse.sql`** (après la 003) : validation automatique sans réponse, d'un commun accord. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
+- **`supabase/migrations/005_rappels_email.sql`** (après la 004) : rappels par e-mail, puis l'étape 6 de l'installation. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -119,7 +138,7 @@ Le journal étant définitif, **ne les importez pas dans votre vrai espace** : u
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
-Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (38 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
+Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (43 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
 
 | Tentative d'un parent contre l'autre | Résultat |
 |---|---|
@@ -135,7 +154,8 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Répondre « au nom de » l'autre, ou réécrire / supprimer un message déjà envoyé | **Refusé** : auteur = identité authentifiée ; discussions en ajout seul, comme le journal |
 | Rattacher une question à une écriture d'un autre espace | **Refusé** |
 | Lire les données d'un autre espace / sans compte | **Refusé** (RLS ; rôle anonyme sans aucun droit) |
-| Se connecter avec seulement l'accès à la boîte mail de l'autre | **Refusé** : sans le second facteur (téléphone de l'autre), aucune donnée n'est lisible |
+| Se connecter avec seulement l'accès à la boîte mail de l'autre | **Refusé** : sans le second facteur (téléphone de l'autre), impossible de se connecter, de valider ou de lire l'espace. Seuls les **rappels par e-mail** déjà reçus montrent les libellés et montants alors en attente ; chacun peut couper les siens |
+| Couper les rappels de l'autre, ou lire la clé et la configuration d'envoi | **Refusé** : chacun ne règle que ses propres rappels ; clé (Vault) et configuration (schéma `private`) hors de portée de l'API |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
 ## Limites à connaître honnêtement
@@ -145,10 +165,10 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Exportez le **CSV** chaque mois et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
-6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1).
+6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente.
 
 ## Idées pour la suite
-Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie avec accord des deux, notifications (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
+Clôture mensuelle (figer un mois), répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
 
 ## Développement
 

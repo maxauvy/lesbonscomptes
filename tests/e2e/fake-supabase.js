@@ -120,7 +120,7 @@
       if (!aal2(db)) return err('mfa_required');
       if (fn === 'create_household') {
         const hid = uid();
-        db.members.push({ household_id: hid, user_id: me.uid, slot: 1, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db) });
+        db.members.push({ household_id: hid, user_id: me.uid, slot: 1, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db), email_reminders: true });
         db.invitations.push({ household_id: hid, email: a.p_partner_email.toLowerCase(), invited_by: me.uid, expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), name: a.p_household_name, partner_name: (a.p_partner_name || '').trim() || null });
         save(db); return ok(hid);
       }
@@ -134,7 +134,7 @@
         const i = db.invitations.find((x) => x.household_id === a.p_household && x.email === me.email && !x.used_at);
         if (!i) return err('no_invitation');
         i.used_at = new Date().toISOString();
-        db.members.push({ household_id: a.p_household, user_id: me.uid, slot: 2, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db) }); save(db); return ok(a.p_household);
+        db.members.push({ household_id: a.p_household, user_id: me.uid, slot: 2, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db), email_reminders: true }); save(db); return ok(a.p_household);
       }
       if (fn === 'propose_auto_accept' || fn === 'answer_auto_accept') {
         const hid = myHh(db); if (!hid) return err('not_a_member');
@@ -152,6 +152,10 @@
           ev(a.p_accept ? 'auto_accept_accepted' : mine ? 'auto_accept_withdrawn' : 'auto_accept_refused', d);
         }
         save(db); return ok(null);
+      }
+      if (fn === 'set_email_reminders') {
+        const m = db.members.find((x) => x.user_id === me.uid); if (!m) return err('not_a_member');
+        m.email_reminders = !!a.p_on; save(db); return ok(null);
       }
       if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); i.email = a.p_partner_email; i.partner_name = (a.p_partner_name || '').trim() || i.partner_name; i.expires_at = new Date(Date.now() + 7 * 864e5).toISOString(); save(db); return ok(null); }
       return err('unknown rpc');
