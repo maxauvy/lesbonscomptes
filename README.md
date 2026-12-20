@@ -13,6 +13,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 - Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
 - Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
 - **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**, classées dans les mêmes catégories que les dépenses (filtrables et regroupables par catégorie). Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
+- **Relevé imprimable** (PDF) sur une période, présentable à un tiers, et **sauvegarde complète** (ZIP, avec les photos des justificatifs) : voir plus bas.
 - Export et import CSV, et deux **codes de vérification** (dépenses, discussions) à comparer de temps en temps entre les deux parents : *Réglages → Vérifier que rien n'a été modifié (avancé)* (voir plus bas).
 
 ## Avant de commencer : qui contrôle quoi ?
@@ -104,9 +105,25 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
+## Relevé imprimable et sauvegarde complète
+
+**Réglages → Relevé imprimable (PDF)** : on choisit une période (tout, cette année, l'année dernière, le mois dernier, ou deux dates), puis *Imprimer ou enregistrer en PDF*. Le relevé, présentable à un tiers (médiateur, avocat…), contient :
+- une synthèse : solde au début et à la fin de la période, ce que chacun a payé et ce qui reste à sa charge après partage, les remboursements ;
+- les dépenses et remboursements validés, avec **qui les a validés et quand** (ou « d'office ») ;
+- ce qui attend une validation, les « Pas d'accord » avec leur motif, et ce qui a été annulé ;
+- le code de vérification, que l'autre parent peut comparer avec le sien pour confirmer que le relevé n'a pas été retouché.
+
+**Réglages → Sauvegarde complète (ZIP)** télécharge une archive avec :
+- `LISEZMOI.txt` ;
+- le **CSV** décrit ci-dessous, réimportable ;
+- `releve-AAAA-MM-JJ.html` : le relevé de tout l'historique, à ouvrir dans un navigateur, avec des liens vers les justificatifs ;
+- `justificatifs/` : **toutes les photos et PDF joints**, toutes versions comprises, nommés « date description (code).jpg ». Le code court figure aussi dans le relevé (« oui · 1a2b3c4d »).
+
+Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque mois et gardez-en chacun une copie.
+
 ## Exporter et importer (CSV)
 
-**Réglages → Exporter en CSV** produit une **sauvegarde complète** lisible dans un tableur : dépenses et remboursements en cours, puis chaque question ou tâche suivie de ses réponses. **Réglages → Importer un CSV** relit exactement ce format. Séparateur `;`, virgule décimale, dates `AAAA-MM-JJ` (ou `JJ/MM/AAAA` à l'import).
+**Réglages → Exporter en CSV seul** produit le même CSV que dans la sauvegarde, sans les justificatifs : dépenses et remboursements en cours, puis chaque question ou tâche suivie de ses réponses. **Réglages → Importer un CSV** relit exactement ce format. Séparateur `;`, virgule décimale, dates `AAAA-MM-JJ` (ou `JJ/MM/AAAA` à l'import).
 
 | Colonne | Dépense | Remboursement | Question / Tâche | Réponse |
 |---|---|---|---|---|
@@ -121,6 +138,7 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 | `Note` | note | note | détails | le message |
 | `Échéance` | — | — | pour une tâche (facultative) | — |
 | `À propos de` | — | — | description d'une dépense à laquelle rattacher la question | — |
+| `Justificatif` | nom du fichier dans la sauvegarde ZIP (`oui` dans le CSV seul) ; ignorée à l'import | — | — | — |
 
 - Chacun n'importe que **ce que lui-même a payé, versé ou écrit** : les lignes dont `Par` est l'autre parent sont ignorées (c'est à lui de les importer) ; `Par` vide ou `moi` = vous. Tout arrive **en attente** de validation par l'autre.
 - Un fichier fait à la main peut n'avoir que quelques colonnes : au minimum `Date` et `Montant` (sans colonne `Type`, chaque ligne est une dépense). Une colonne inconnue est signalée puis ignorée.
@@ -162,13 +180,17 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, le **code de vérification des dépenses** (*Réglages → Vérifier que rien n'a été modifié*, techniquement une empreinte du journal) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Un second code, pour les **discussions**, fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas le premier. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
 2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
-3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Exportez le **CSV** chaque mois et gardez-en chacun une copie.
+3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Faites une **sauvegarde complète (ZIP)** chaque mois, elle contient aussi les justificatifs, et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente.
 
 ## Idées pour la suite
 Répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
+- **Accord avant de dépenser** pour les frais exceptionnels (« stage de février, environ 250 €, à 50 % ? »), puis la dépense réelle rattachée à cet accord.
+- **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : seul le reste à charge se partage.
+- **Mouvements récurrents** proposés chaque mois, à confirmer : des **dépenses** (cantine, assurance, garde) mais aussi des **revenus** (allocations CAF reçues par l'un des parents, à partager), et le suivi de la **pension alimentaire** (versée / reçue chaque mois).
+- **E-mail d'alerte** quand un second facteur est ajouté ou supprimé sur son compte.
 
 ## Développement
 

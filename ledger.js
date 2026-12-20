@@ -199,6 +199,64 @@ export function spendByCategory(items, { from = null, to = null } = {}) {
   return { rows, total: bySlot[1] + bySlot[2], bySlot };
 }
 
+/**
+ * Contenu d'un relevé sur une période (bornes AAAA-MM-JJ incluses ; `from`
+ * null = depuis le début). Mêmes règles que le solde : seul ce qui est
+ * validé compte ; en attente et « Pas d'accord » sont listés à part.
+ * @param items    `buildState(...).items`
+ * @param voided   `buildState(...).voided`
+ * @returns {{ from, to, accepted, pending, contested, voided, paid, borne,
+ *   settled, openingNet, closingNet }}  listes chronologiques ; montants en
+ *   centimes par slot ; net : positif = le parent 2 doit au parent 1.
+ */
+export function statement(items, voided = [], { from = null, to }) {
+  const inside = (i) => (!from || i.spent_on >= from) && i.spent_on <= to;
+  const chrono = (a, b) => (a.spent_on === b.spent_on ? (a.created_at < b.created_at ? -1 : 1) : a.spent_on < b.spent_on ? -1 : 1);
+  const list = items.filter(inside).sort(chrono);
+  const accepted = list.filter((i) => i.status === 'accepted');
+  const netOf = (pred) => items.filter((i) => i.status === 'accepted' && pred(i))
+    .reduce((sum, i) => sum + (i.authorSlot === 1 ? i.valueCents : -i.valueCents), 0);
+  const paid = { 1: 0, 2: 0 };     // dépenses validées, payées par chacun
+  const borne = { 1: 0, 2: 0 };    // à la charge de chacun, après partage
+  const settled = { 1: 0, 2: 0 };  // remboursements validés, versés par chacun
+  for (const i of accepted) {
+    const me = i.authorSlot === 2 ? 2 : 1, them = 3 - me;
+    if (i.kind === 'settlement') { settled[me] += i.amount_cents; continue; }
+    paid[me] += i.amount_cents;
+    borne[me] += i.amount_cents - i.valueCents;
+    borne[them] += i.valueCents;
+  }
+  return {
+    from, to, accepted, paid, borne, settled,
+    pending: list.filter((i) => i.status === 'pending'),
+    contested: list.filter((i) => i.status === 'contested'),
+    voided: voided.filter(inside).sort(chrono),
+    openingNet: from ? netOf((i) => i.spent_on < from) : 0,
+    closingNet: netOf((i) => i.spent_on <= to),
+  };
+}
+
+/**
+ * Noms des justificatifs dans la sauvegarde ZIP, lisibles et uniques :
+ * « justificatifs/2026-11-30 Cantine novembre (1a2b3c4d).jpg ».
+ * Toutes les versions sont reprises (une correction peut changer de photo).
+ * @param entries lignes de `entries`
+ * @returns {Map<receipt_path, string>}
+ */
+export function receiptNames(entries) {
+  const out = new Map();
+  const clean = (x) => String(x ?? '').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 60).trim();
+  const sorted = [...entries].sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+  for (const e of sorted) {
+    if (!e.receipt_path || out.has(e.receipt_path)) continue;
+    const ext = (/\.([a-z0-9]{1,5})$/i.exec(e.receipt_path)?.[1] || 'bin').toLowerCase();
+    const id = String(e.receipt_path.split('/').pop()).slice(0, 8);
+    out.set(e.receipt_path, `justificatifs/${e.spent_on} ${clean(e.description) || 'Justificatif'} (${id}).${ext}`);
+  }
+  return out;
+}
+
 /** Traduit un solde net (slot2 doit au slot1) en phrase exploitable. */
 export function describeNet(net, members) {
   const p1 = members.find((m) => m.slot === 1);
@@ -246,7 +304,8 @@ export function netForUser(net, members, userId) {
 //
 // Colonnes, dans l'ordre de l'export (séparateur « ; », virgule décimale) :
 //   Date · Type · Par · Description · Catégorie · Montant (€) ·
-//   Part du payeur (%) · Dû par l'autre (€) · Statut · Note · Échéance · À propos de
+//   Part du payeur (%) · Dû par l'autre (€) · Statut · Note · Échéance · À propos de ·
+//   Justificatif
 //
 // Type : Dépense, Remboursement, Question, Tâche ou Réponse.
 //  - Dépense / Remboursement : Date, Montant ; pour une dépense aussi
@@ -255,7 +314,8 @@ export function netForUser(net, members, userId) {
 //    (facultative), Échéance (tâche, facultative), À propos de = description
 //    d'une dépense de l'espace.
 //  - Réponse : Description = titre de la question, Note = le message.
-// « Dû par l'autre » et « Statut » sont calculés à l'export et ignorés à
+// « Dû par l'autre », « Statut » et « Justificatif » (nom du fichier dans
+// la sauvegarde ZIP, sinon « oui ») sont remplis à l'export et ignorés à
 // l'import. Un fichier fait à la main peut n'avoir que quelques colonnes
 // (au minimum Date et Montant s'il n'y a pas de colonne Type), séparées par
 // « ; », « , » ou une tabulation ; dates AAAA-MM-JJ ou JJ/MM/AAAA.
@@ -269,7 +329,7 @@ export function netForUser(net, members, userId) {
 export const IMPORT_MAX_ROWS = 2000;
 
 export const CSV_COLUMNS = ['Date', 'Type', 'Par', 'Description', 'Catégorie', 'Montant (€)',
-  'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut', 'Note', 'Échéance', 'À propos de'];
+  'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut', 'Note', 'Échéance', 'À propos de', 'Justificatif'];
 
 const TYPE_LABEL = { expense: 'Dépense', settlement: 'Remboursement', question: 'Question', task: 'Tâche', reply: 'Réponse' };
 
@@ -320,7 +380,7 @@ const euros = (cents) => (cents / 100).toFixed(2).replace('.', ',');
  * @param nameOf   (userId) => prénom
  * @returns {string} CSV sans BOM
  */
-export function exportCsv({ items, threads = [], nameOf }) {
+export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) {
   const rows = [CSV_COLUMNS];
   const blank = () => Object.fromEntries(CSV_COLUMNS.map((c) => [c, '']));
   const push = (o) => rows.push(CSV_COLUMNS.map((c) => o[c]));
@@ -334,7 +394,8 @@ export function exportCsv({ items, threads = [], nameOf }) {
       Catégorie: it.category || '', 'Montant (€)': euros(it.amount_cents),
       'Part du payeur (%)': settle ? '' : it.author_share_pct, 'Dû par l’autre (€)': euros(otherOwesCents(it)),
       Statut: { accepted: it.tacit ? 'Validée d’office' : settle ? 'Reçu' : 'Validée', pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
-      Note: it.note || '' });
+      Note: it.note || '',
+      Justificatif: it.receipt_path ? (receiptNames?.get(it.receipt_path) ?? 'oui') : '' });
   }
   const tStatus = (t) => (t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');
   for (const t of [...threads].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))) {
@@ -360,7 +421,7 @@ const HEADERS = [
   ['note', (k) => k === 'note' || k === 'message' || k === 'details' || k === 'commentaire'],
   ['due', (k) => k === 'echeance'],
   ['about', (k) => k === 'a propos de'],
-  ['ignored', (k) => k.startsWith('du par l autre') || k === 'statut'],   // calculées à l'export
+  ['ignored', (k) => k.startsWith('du par l autre') || k === 'statut' || k === 'justificatif'],   // calculées à l'export
 ];
 
 function parseDay(v) {

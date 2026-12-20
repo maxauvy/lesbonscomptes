@@ -204,7 +204,8 @@
     return {
       auth, from: table, rpc,
       channel() { const c = { on() { return c; }, subscribe() { return c; } }; return c; }, removeChannel() {},
-      storage: { from: () => ({ async upload() { return ok({}); }, async createSignedUrl() { return ok({ signedUrl: 'https://example.supabase.co/x' }); } }) },
+      storage: { from: () => ({ async upload() { return ok({}); }, async createSignedUrl() { return ok({ signedUrl: 'https://example.supabase.co/x' }); },
+        async download(path) { return ok(new Blob([`fichier:${path}`], { type: 'application/pdf' })); } }) },
     };
   } };
 })();

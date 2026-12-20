@@ -178,6 +178,43 @@ with sync_playwright() as p:
     assert csv.splitlines()[0].startswith('"Date";"Type";"Par";"Description"') and 'Part du payeur (%)' in csv.splitlines()[0], csv
     assert csv.count(chr(10)) >= 3
     print('CSV OK, XSS inerte')
+
+    # --- Sauvegarde ZIP (avec un justificatif) et relevé imprimable
+    import zipfile, tempfile
+    pdf = os.path.join(tempfile.mkdtemp(), 'ticket.pdf'); open(pdf, 'wb').write(b'%PDF-1.4 test')
+    page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '80'); page.fill('input[name=desc]', 'Lunettes : verres/monture')
+    page.click('summary:has-text("Plus d’options")'); page.set_input_files('input[name=receipt]', pdf)
+    page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
+    page.click('nav button:has-text("Réglages")')
+    with page.expect_download() as dl: page.click('button:has-text("Sauvegarde complète")')
+    assert dl.value.suggested_filename.endswith('.zip')
+    z = zipfile.ZipFile(dl.value.path()); assert z.testzip() is None
+    names = z.namelist()
+    assert names[0] == 'LISEZMOI.txt' and any(n.endswith('.csv') for n in names) and any(n.startswith('releve-') for n in names), names
+    rec = [n for n in names if n.startswith('justificatifs/')]
+    assert len(rec) == 1 and re.match(r'justificatifs/\d{4}-\d\d-\d\d Lunettes verres monture \([0-9a-f-]{8}\)\.pdf$', rec[0]), rec
+    assert z.read(rec[0]).startswith(b'fichier:')
+    zcsv = z.read([n for n in names if n.endswith('.csv')][0]).decode('utf-8-sig')
+    assert rec[0] in zcsv and '"Justificatif"' in zcsv.splitlines()[0], zcsv.splitlines()[0]
+    zhtml = z.read([n for n in names if n.startswith('releve-')][0]).decode('utf-8')
+    assert '<script' not in zhtml and '&lt;img src=x' in zhtml and f'href="{rec[0]}"' in zhtml and '.releve' in zhtml
+    assert re.search(r'>oui · [0-9a-f-]{8}</a>', zhtml), 'lien vers le justificatif'
+    assert 'Sauvegarde téléchargée (1 justificatif)' in txt(), txt()
+    page.evaluate("() => { window.print = () => { window.__printed = (window.__printed || 0) + 1 } }")
+    page.click('button:has-text("Relevé imprimable")'); page.wait_for_selector('.sheet .st-preview')
+    page.click('.sheet .pill:has-text("Cette année")'); shot('20b-releve-choix')
+    page.click('.sheet button:has-text("Imprimer ou enregistrer en PDF")')
+    assert page.evaluate('window.__printed') == 1
+    r = page.inner_text('#print-root')
+    assert 'Synthèse' in r and 'Dépenses et remboursements validés' in r and 'Code de vérification' in r and 'Lunettes' in r, r
+    assert page.locator('#print-root img, #print-root script').count() == 0 and '<img src=x' in r
+    page.set_viewport_size({'width': 794, 'height': 1123})                        # largeur d'une page A4
+    page.emulate_media(media='print'); assert not page.is_visible('#app') and page.is_visible('#print-root .releve')
+    page.screenshot(path=os.path.join(OUT, '20c-releve-impression.png'), full_page=True)
+    page.emulate_media(media='screen'); assert not page.is_visible('#print-root')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.click('.sheet button:has-text("Fermer")')
+    print('ZIP et relevé OK')
     # --- Questions / tâches : Bob pose une question
     norm = lambda x: x.replace('\u202f', ' ').replace('\xa0', ' ')
     def relogin(email):
@@ -239,11 +276,11 @@ with sync_playwright() as p:
     page.click('nav button:has-text("Réglages")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
     print('Questions OK')
 
-    # --- Alice : « Tout valider » les deux dépenses de Bob
-    relogin('a@ex.fr'); assert page.locator('.todo .count').inner_text() == '2', txt()
-    page.click('button:has-text("Tout valider (2)")'); page.wait_for_selector('.sheet .recap'); shot('28-review-all')
-    assert page.locator('.sheet .recap li').count() == 2
-    page.click('.sheet button:has-text("Valider les 2")'); page.wait_for_selector('.banner.ok')
+    # --- Alice : « Tout valider » les trois dépenses de Bob
+    relogin('a@ex.fr'); assert page.locator('.todo .count').inner_text() == '3', txt()
+    page.click('button:has-text("Tout valider (3)")'); page.wait_for_selector('.sheet .recap'); shot('28-review-all')
+    assert page.locator('.sheet .recap li').count() == 3
+    page.click('.sheet button:has-text("Valider les 3")'); page.wait_for_selector('.banner.ok')
     assert 'À vous de valider' not in txt(), txt()
     print('Validation rapide OK')
 

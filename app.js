@@ -6,8 +6,10 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
-  closurePreview, closureChoices,
+  closurePreview, closureChoices, statement, receiptNames,
 } from './ledger.js';
+import { makeZip } from './zip.js';
+import { statementDocument } from './releve.js';
 
 const root = document.getElementById('app');
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i.test(SUPABASE_URL || '') && !!SUPABASE_ANON_KEY && !/VOTRE/.test(SUPABASE_ANON_KEY);
@@ -1308,14 +1310,102 @@ function setTheme(t) {
   else { LS.set('theme', t); document.documentElement.dataset.theme = t; }
   render();
 }
+// -- relevé et sauvegarde
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60e3);
+}
+const csvText = (names = null) => '\ufeff' + exportCsv({ items: S.view.items, threads: S.threadsAvailable ? S.tview.list : [], nameOf, receiptNames: names });   // BOM : accents corrects dans Excel
+const statementCtx = (names, links) => ({
+  householdName: S.household?.name, members: S.members, nameOf, me: S.me, digest: S.digest,
+  receiptNames: names, links, closedThrough: closedThrough(),
+});
+// Impression : le relevé est placé hors de #app, seul visible à l'impression (releve.css).
+function printStatement(from, to) {
+  const st = statement(S.view.items, S.view.voided, { from, to });
+  let box = document.getElementById('print-root');
+  if (!box) { box = h('div', { id: 'print-root' }); document.body.append(box); }
+  box.replaceChildren(statementDocument(st, statementCtx(receiptNames(S.entries), false)));
+  const title = document.title;
+  document.title = `Relevé ${from || 'début'} au ${to}`;     // nom proposé pour le PDF
+  addEventListener('afterprint', () => { document.title = title; }, { once: true });
+  window.print();
+}
+// Sauvegarde complète : CSV + relevé (HTML autonome) + tous les justificatifs.
+async function backupZip() {
+  if (S.offline) return flash('err', 'Hors ligne : la sauvegarde a besoin de la connexion pour récupérer les justificatifs.');
+  await busy(async () => {
+    const names = receiptNames(S.entries);
+    const files = [];
+    const missing = [];
+    let n = 0;
+    for (const [path, name] of names) {
+      flash('ok', `Récupération des justificatifs : ${++n} / ${names.size}…`);
+      const { data, error } = await S.sb.storage.from('receipts').download(path);
+      if (error || !data) { missing.push(name); continue; }
+      files.push({ name, data: new Uint8Array(await data.arrayBuffer()) });
+    }
+    const today = todayLocal();
+    let css = '';
+    try { css = await (await fetch('releve.css')).text(); } catch { /* relevé sans mise en forme */ }
+    const doc = statementDocument(statement(S.view.items, S.view.voided, { from: null, to: today }), statementCtx(names, true));
+    const html = `<!doctype html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
+      + `<title>Relevé au ${today}</title><style>${css}</style></head><body>${doc.outerHTML}</body></html>\n`;
+    const readme = [
+      `Les Bons Comptes : sauvegarde complète du ${today}, faite par ${S.me.display_name}.`, '',
+      `- lesbonscomptes-${today}.csv : dépenses, remboursements, questions et réponses (s'ouvre dans un tableur ; se réimporte dans l'application). La colonne « Justificatif » donne le nom du fichier.`,
+      `- releve-${today}.html : relevé complet, à ouvrir dans un navigateur (et à imprimer ou enregistrer en PDF au besoin).`,
+      `- justificatifs/ : ${files.length} fichier(s), toutes versions comprises.`,
+      missing.length ? `\nNon récupérés (réessayez plus tard) :\n${missing.map((m) => `- ${m}`).join('\n')}` : '',
+      '', `Code de vérification des dépenses à cette date : ${S.digest?.short || '—'}`,
+    ].join('\n');
+    const zip = makeZip([
+      { name: 'LISEZMOI.txt', data: readme.replace(/\n/g, '\r\n') },
+      { name: `lesbonscomptes-${today}.csv`, data: csvText(names) },
+      { name: `releve-${today}.html`, data: html },
+      ...files,
+    ]);
+    download(new Blob([zip], { type: 'application/zip' }), `lesbonscomptes-${today}.zip`);
+    flash(missing.length ? 'err' : 'ok', missing.length
+      ? `Sauvegarde téléchargée, mais ${missing.length} justificatif(s) n’ont pas pu être récupérés (liste dans LISEZMOI.txt).`
+      : `Sauvegarde téléchargée (${files.length} justificatif${files.length > 1 ? 's' : ''}).`);
+  });
+}
+function statementSheet() {
+  const today = todayLocal();
+  const y = Number(today.slice(0, 4));
+  const pad = (x) => String(x).padStart(2, '0');
+  const [ty, tm] = today.split('-').map(Number);
+  const lm = tm === 1 ? [ty - 1, 12] : [ty, tm - 1];
+  const lmEnd = new Date(lm[0], lm[1], 0).getDate();
+  const presets = [
+    ['Tout', null, today],
+    ['Cette année', `${y}-01-01`, today],
+    ['L’année dernière', `${y - 1}-01-01`, `${y - 1}-12-31`],
+    ['Le mois dernier', `${lm[0]}-${pad(lm[1])}-01`, `${lm[0]}-${pad(lm[1])}-${pad(lmEnd)}`],
+  ];
+  const { from = null, to = today } = S.sheet;
+  const st = statement(S.view.items, S.view.voided, { from, to });
+  const d = describeNet(st.closingNet, S.members);
+  const set = (k) => (ev) => { S.sheet = { ...S.sheet, [k]: ev.target.value || null }; render(); };
+  return sheetWrap(h('h2', {}, 'Relevé imprimable'),
+    h('p', { class: 'muted' }, 'Un relevé daté, présentable à un tiers (médiateur, avocat…) : synthèse, dépenses validées avec qui les a validées et quand, en attente, « Pas d’accord » avec leur motif, et le code de vérification.'),
+    h('div', { class: 'chips-row' }, presets.map(([label, f, t]) =>
+      h('button', { type: 'button', class: `pill${from === f && to === t ? ' on' : ''}`, onclick: () => { S.sheet = { ...S.sheet, from: f, to: t }; render(); } }, label))),
+    h('div', { class: 'two-cols' },
+      field('Du (facultatif)', h('input', { name: 'st_from', type: 'date', value: from || '', max: to, onchange: set('from') })),
+      field('Au', h('input', { name: 'st_to', type: 'date', value: to, max: today, required: true, onchange: (ev) => { if (ev.target.value) set('to')(ev); } }))),
+    h('p', { class: 'callout st-preview' }, `${st.accepted.length} validé${st.accepted.length > 1 ? 's' : ''}, ${st.pending.length} en attente, ${st.contested.length} « Pas d’accord ». `
+      + `Solde au ${fmtDay(to)} : ${d.settled ? 'personne ne doit rien' : `${d.debtor.display_name} doit ${formatEuros(d.cents)} à ${d.creditor.display_name}`}.`),
+    btn('Imprimer ou enregistrer en PDF', () => printStatement(from, to)),
+    h('p', { class: 'hint' }, 'Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » (sur iPhone : Partager → Imprimer, puis Partager à nouveau).'));
+}
+
 function viewSettings() {
   const o = other();
-  const csv = () => {
-    const text = exportCsv({ items: S.view.items, threads: S.threadsAvailable ? S.tview.list : [], nameOf });
-    const blob = new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' });   // BOM : accents corrects dans Excel
-    const a = h('a', { href: URL.createObjectURL(blob), download: `lesbonscomptes-${todayLocal()}.csv` });
-    document.body.append(a); a.click(); a.remove();
-  };
+  const csv = () => download(new Blob([csvText()], { type: 'text/csv;charset=utf-8' }), `lesbonscomptes-${todayLocal()}.csv`);
   const pickCsv = async (ev) => {
     const file = ev.target.files?.[0];
     ev.target.value = '';
@@ -1349,10 +1439,12 @@ function viewSettings() {
       h('p', { class: 'muted small' }, 'Automatique suit le réglage du téléphone ou de l’ordinateur. Ce choix ne vaut que pour cet appareil.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
       h('div', { class: 'stack' },
-        btn('Exporter en CSV', csv, 'btn'),
+        btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn'),
+        btn('Sauvegarde complète (ZIP, avec les justificatifs)', backupZip, 'btn'),
+        btn('Exporter en CSV seul', csv, 'btn'),
         h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
           h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
-        h('p', { class: 'muted small' }, `L’export est une sauvegarde complète (dépenses, remboursements, questions, réponses), lisible dans un tableur. Gardez-en chacun une copie chaque mois. L’import relit ce même format : vous n’importez que ce que vous avez payé ou écrit ; les lignes de ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
+        h('p', { class: 'muted small' }, `La sauvegarde ZIP contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. Gardez-en chacun une copie chaque mois. L’import relit ce même format : vous n’importez que ce que vous avez payé ou écrit ; les lignes de ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
         btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
         btn('Revoir la visite guidée', startTour, 'btn'),
         btn('Se déconnecter', () => {
@@ -1456,6 +1548,7 @@ function reviewAllSheet() {
 
 function sheetView() {
   if (S.sheet.type === 'import') return importSheet(sheetWrap);
+  if (S.sheet.type === 'statement') return statementSheet();
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
   if (S.sheet.type === 'review-all') return reviewAllSheet();

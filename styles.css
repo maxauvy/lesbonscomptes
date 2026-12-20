@@ -458,3 +458,7 @@ details.more[open] > * + * { margin-top: 1rem; }
 .closure-callout .warn, .closure-panel .warn { color: var(--bad); font-weight: 600; }
 .bal-closed { display: inline-flex; align-items: center; gap: .3rem; }
 .closed-note { margin: .5rem 0 0; }
+
+/* Relevé imprimable : choix de la période */
+.chips-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
