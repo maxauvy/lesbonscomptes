@@ -780,6 +780,11 @@ create table private.reminder_log (
 );
 create index reminder_log_user on private.reminder_log (user_id, sent_at);
 
+-- Aucune policy : seul le propriétaire (postgres, donc le cron) y accède.
+-- Défense en plus : le schéma private n'est ni exposé ni accordé à l'API.
+alter table private.reminder_settings enable row level security;
+alter table private.reminder_log      enable row level security;
+
 create or replace function private.html(t text)
 returns text language sql immutable set search_path = ''
 as $$
