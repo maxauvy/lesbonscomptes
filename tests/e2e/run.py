@@ -224,8 +224,11 @@ with sync_playwright() as p:
     # Filtre par catégorie : Santé (médecin) et Autre (question sur la pharmacie)
     page.select_option('select[name=qcat]', 'Santé'); page.wait_for_timeout(200)
     titles = page.locator('.list .item-title').all_inner_texts(); assert titles == ['As-tu pris rdv chez le médecin ?'], titles
+    page.select_option('select[name=qcat]', '*groupes'); page.wait_for_timeout(200)       # regroupées, dans l'ordre des catégories
+    heads = page.locator('.cat-group .month-head').all_inner_texts(); assert [x.split('\n')[0] for x in heads] == ['Santé', 'Autre'], heads
+    assert page.locator('.cat-group:has-text("Santé") .item-title').all_inner_texts() == ['As-tu pris rdv chez le médecin ?']; shot('25b-questions-groupees')
     page.select_option('select[name=qcat]', ''); page.wait_for_timeout(200)
-    assert page.locator('.list .item-title').count() == 2
+    assert page.locator('.list .item-title').count() == 2 and page.locator('.cat-group').count() == 0
     page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet .chip:has-text("Réponse à valider")')
     page.click('.sheet button:has-text("Marquer comme répondue")'); page.wait_for_selector('.banner.ok')
     page.wait_for_selector('.sheet .event.resolved'); assert 'Rouvrir la question' in page.inner_text('.sheet'); shot('26-resolved')
