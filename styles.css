@@ -70,7 +70,8 @@ code, .secret { font-family: ui-monospace, Menlo, Consolas, monospace; font-size
 /* -- écrans d'accès */
 .card { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--lift); padding: 1.4rem; margin: 1.2rem auto; }
 .narrow { max-width: 30rem; width: calc(100% - 1.6rem); }
-.card .brand { margin-bottom: 1rem; }
+.card .brand { margin-bottom: 1rem; font-size: 1.2rem; gap: .6rem; }
+.card .brand .logo { width: 2.6rem; height: 2.6rem; }   /* écrans de connexion : logo plus présent */
 .steps { padding-left: 1.2rem; } .qr { text-align: center; } .qr img { background: #fff; padding: 8px; border-radius: var(--r-sm); }
 .callout { background: var(--me-soft); color: var(--ink); border-radius: var(--r-md); padding: .8rem 1rem; }
 
@@ -415,7 +416,11 @@ details.more[open] > * + * { margin-top: 1rem; }
 
 /* ---------------------------------------------------------------- page d'accueil */
 .landing { margin: 0 auto 2.5rem; }
-.landing .lp-hero { margin-top: 1.2rem; }
+.landing .lp-hero { margin-top: 1.2rem; overflow: hidden; }
+/* Bandeau du logo, en haut de la carte : bord à bord, couleur douce du thème. */
+.lp-brand { display: flex; flex-direction: column; align-items: center; gap: .55rem; margin: -1.4rem -1.4rem 1.3rem; padding: 1.8rem 1rem 1.4rem;
+  background: linear-gradient(135deg, var(--p1-soft), var(--p2-soft)); }
+.lp-brand strong { font-family: var(--round); font-size: 1.55rem; letter-spacing: -.01em; color: var(--ink); }
 .lp-hero h1 { font-size: 1.65rem; line-height: 1.2; margin: .2rem 0 .6rem; }
 .lp-lead { font-size: 1.05rem; color: var(--ink); margin: 0 0 1.1rem; }
 .lp-block { padding: 1.2rem .4rem .2rem; }
@@ -449,4 +454,3 @@ details.more[open] > * + * { margin-top: 1rem; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
 .tour-bubble .row > * { flex: 0 0 auto; }
 .lp-foot a { color: var(--me-text); font-weight: 600; }
-.brand-lg { font-size: 1.3rem; gap: .6rem; }

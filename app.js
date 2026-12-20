@@ -346,7 +346,7 @@ function logoMark(size = 28) {
     el('path', { class: 'logo-check', d: 'M27.2 32.4 L30.6 35.8 L36.9 28.6', fill: 'none', 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
   return svg;
 }
-function brand(size = 30) { return h('div', { class: `brand${size > 30 ? ' brand-lg' : ''}` }, logoMark(size), h('strong', {}, 'Les Bons Comptes')); }
+function brand() { return h('div', { class: 'brand' }, logoMark(30), h('strong', {}, 'Les Bons Comptes')); }
 
 function viewConfig() {
   return card(brand(), h('h1', {}, 'Configuration manquante'),
@@ -398,7 +398,7 @@ function landing(form) {
   const faq = (q, a) => h('details', { class: 'lp-faq' }, h('summary', {}, q), h('p', {}, a));
   return h('main', { class: 'landing narrow' },
     h('section', { class: 'card lp-hero' },
-      brand(44),
+      h('div', { class: 'lp-brand' }, logoMark(96), h('strong', {}, 'Les Bons Comptes')),
       h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
       h('p', { class: 'lp-lead' }, 'Pour les parents séparés : chacun note ce qu’il a payé, l’autre valide. Vous savez toujours qui doit combien, sans tableau ni discussion à rallonge.'),
       form,
