@@ -43,12 +43,7 @@ Les intitulés exacts des menus Supabase peuvent légèrement varier.
 Depuis juin 2026, les nouveaux projets gratuits ne peuvent plus modifier les modèles d'e-mail avec l'envoi par défaut de Supabase, et cet envoi par défaut est de toute façon très limité (quelques e-mails par heure, destinataires restreints). Il faut donc un expéditeur SMTP à vous (gratuit chez la plupart des services d'e-mail transactionnel, par exemple Brevo ou Resend) :
 
 1. **Authentication → SMTP Settings** : activez le SMTP personnalisé et renseignez les identifiants fournis par votre service d'envoi.
-2. **Authentication → Email Templates** : dans **Magic Link** et dans **Confirm signup**, remplacez le contenu par par exemple :
-   ```html
-   <h2>Votre code Les Bons Comptes</h2>
-   <p>Code de connexion : <strong>{{ .Token }}</strong></p>
-   <p>Valable une heure. Ne le communiquez à personne.</p>
-   ```
+2. **Authentication → Email Templates** : dans **Magic Link** et dans **Confirm signup**, sujet `Votre code Les Bons Comptes`, et remplacez le contenu (onglet *Source*) par celui de **`supabase/emails/code-connexion.html`** : un e-mail aux couleurs de l'application, avec son logo. Le logo est chargé depuis l'application publiée via `{{ .SiteURL }}` : renseignez la *Site URL* (étape 5.3), avec le `/` final.
    Il faut bien la variable `{{ .Token }}` (le code), pas `{{ .ConfirmationURL }}` (un lien).
 3. **Authentication → Sign In / Providers → Email** : laissez l'e-mail activé et la confirmation d'e-mail activée.
 4. L'authentification TOTP (second facteur) est gratuite et activée par défaut : rien à faire.
@@ -61,7 +56,7 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 1. Créez un dépôt GitHub et envoyez-y tous les fichiers de ce dossier (sans `node_modules`).
    Un dépôt **public** est sans risque : il ne contient aucune donnée, seulement le code et les deux valeurs publiques de l'étape 4. (Pages sur dépôt privé exige un abonnement payant.)
 2. **Settings → Pages → Deploy from a branch → `main` / `(root)`**. L'adresse sera de la forme `https://votre-nom.github.io/nom-du-depot/`.
-3. Facultatif mais propre : **Authentication → URL Configuration** → *Site URL* = cette adresse.
+3. **Authentication → URL Configuration** → *Site URL* = cette adresse, avec le `/` final (le logo des e-mails de code en dépend).
 
 ### 6. Activer les rappels par e-mail (5 minutes)
 Le schéma programme déjà l'envoi, chaque matin à 7 h UTC (`pg_cron`, appel HTTP par `pg_net`). Rien ne part tant que les deux réglages ci-dessous manquent.
@@ -104,6 +99,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/004_validation_sans_reponse.sql`** (après la 003) : validation automatique sans réponse, d'un commun accord. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
 - **`supabase/migrations/005_rappels_email.sql`** (après la 004) : rappels par e-mail, puis l'étape 6 de l'installation. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
 - **`supabase/migrations/006_cloture.sql`** (après la 005) : arrêter les comptes à une date, d'un commun accord. Sans elle, l'application fonctionne mais n'affiche pas ce réglage.
+- **`supabase/migrations/007_rappels_aux_couleurs.sql`** (après la 006) : e-mails de rappel aux couleurs de l'application, avec le logo. Pensez aussi à recoller le modèle du code de connexion (étape 3.2).
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
