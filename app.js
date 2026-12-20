@@ -179,6 +179,7 @@ async function loadHousehold() {
   clearInterval(pollTimer);
   pollTimer = setInterval(() => { if (!document.hidden) refreshData(); }, 90000);
   flushQueue();
+  if (!LS.get(`toured:${S.user.id}`, false)) S.tourPending = true;   // première arrivée sur cet appareil
   show('main');
   maybeWelcome();
 }
@@ -369,8 +370,49 @@ function viewLogin() {
       field('Code reçu par e-mail', h('input', { name: 'code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,10}', minlength: 6, maxlength: 12, required: true, autofocus: true })),
       h('button', { class: 'btn primary', disabled: S.busy }, 'Se connecter'),
       h('button', { type: 'button', class: 'btn link', onclick: () => show('login', { email: c.email }) }, 'Changer d’adresse / renvoyer un code')]);
-  return card(brand(), h('h1', {}, 'Connexion'),
-    h('p', { class: 'muted' }, 'Pas de mot de passe : un code vous est envoyé par e-mail. La première fois, on vous aidera aussi à installer une application de sécurité (2 minutes). Ensuite, vous restez connecté.'), form);
+  if (!emailStep) {
+    return card(brand(), h('h1', {}, 'Vérifiez vos e-mails'), form);
+  }
+  return landing(form);
+}
+
+// Page d'accueil : ce qu'est l'application, avant de donner son adresse. Le
+// formulaire reste en haut ; le reste se lit en faisant défiler.
+function landing(form) {
+  const step = (n, ic, title, text) => h('li', { class: 'lp-step' },
+    h('span', { class: `lp-num p${n === 2 ? 2 : 1}`, 'aria-hidden': 'true' }, icon(ic, 20)),
+    h('div', {}, h('strong', {}, title), h('p', {}, text)));
+  const faq = (q, a) => h('details', { class: 'lp-faq' }, h('summary', {}, q), h('p', {}, a));
+  return h('main', { class: 'landing narrow' },
+    h('section', { class: 'card lp-hero' },
+      brand(),
+      h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
+      h('p', { class: 'lp-lead' }, 'Pour les parents séparés : chacun note ce qu’il a payé, l’autre valide. Vous savez toujours qui doit combien, sans tableau ni discussion à rallonge.'),
+      form,
+      h('p', { class: 'muted small' }, 'Pas de mot de passe : un code vous est envoyé par e-mail. Déjà inscrit ? Même chemin.')),
+    h('section', { class: 'lp-block' }, h('h2', {}, 'Comment ça marche'),
+      h('ol', { class: 'lp-steps' },
+        step(1, 'plus', 'Chacun note ce qu’il a payé', 'Cantine, pharmacie, judo… Le montant et « pour quoi », c’est tout. Ou un remboursement versé à l’autre.'),
+        step(2, 'check', 'L’autre valide, ou répond « Pas d’accord »', 'En un geste. S’il n’est pas d’accord, il dit pourquoi ; la dépense peut être corrigée.'),
+        step(1, 'home', 'Le compte est toujours à jour', 'Seul ce qui est validé par les deux compte. Une question à poser ? Il y a un fil de discussion pour ça, sans contester.'))),
+    h('section', { class: 'lp-block' }, h('h2', {}, 'Ce que l’application garantit'),
+      h('ul', { class: 'lp-promises' },
+        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Personne ne valide à votre place. '), 'Chacun valide uniquement ce que l’autre a noté, jamais ses propres dépenses.')),
+        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Rien ne s’efface. '), 'Une correction crée une nouvelle version, une annulation reste visible. L’historique est le même pour les deux.')),
+        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Vos données restent entre vous deux. '), 'Gratuit, sans publicité, sans revente de données ; exportables à tout moment.')))),
+    h('section', { class: 'lp-block' }, h('h2', {}, 'L’inscription, étape par étape'),
+      h('ol', { class: 'lp-signup' },
+        h('li', {}, h('strong', {}, 'Votre adresse e-mail'), ' : vous recevez un code à 6 chiffres.'),
+        h('li', {}, h('strong', {}, 'Un code de sécurité'), ' avec l’application gratuite Google Authenticator (2 minutes, une seule fois). C’est ce qui garantit que personne ne valide à votre place, même avec l’accès à votre boîte mail.'),
+        h('li', {}, h('strong', {}, 'Votre espace'), ' : votre prénom, celui de l’autre parent et son adresse. Vous pouvez commencer tout de suite, sans l’attendre.')),
+      h('p', { class: 'muted small' }, 'Ensuite, vous restez connecté sur cet appareil.')),
+    h('section', { class: 'lp-block' }, h('h2', {}, 'Questions fréquentes'),
+      faq('Et si l’autre parent ne répond pas ?', 'Ce qu’il n’a pas validé reste « en attente », visible des deux côtés avec sa date. Rien n’est pris en compte sans lui, et rien ne se perd.'),
+      faq('Et s’il n’est pas d’accord ?', 'Il répond « Pas d’accord » en expliquant pourquoi. La dépense est mise de côté, vous pouvez la corriger ou l’annuler, et en discuter dans un fil de questions.'),
+      faq('Et si je change de téléphone ?', 'Enregistrez dès maintenant l’application de codes sur un second appareil (Réglages). Sinon, la personne qui a installé l’espace peut réinitialiser votre code de sécurité ; il faudra toujours le code reçu sur votre e-mail.'),
+      faq('Qui voit mes données ?', 'Vous et l’autre parent uniquement. La personne qui a installé l’application peut techniquement accéder à la base ; c’est pourquoi l’historique ne peut pas être réécrit sans que cela se voie.'),
+      faq('Est-ce que ça remplace un accord ou un jugement ?', 'Non. L’application trace et fait valider ; les parts (50 % par défaut) sont à convenir entre vous.')),
+    h('p', { class: 'lp-foot muted small' }, h('a', { href: '#top', onclick: (ev) => { ev.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); document.querySelector('input[name=email]')?.focus({ preventScroll: true }); } }, 'Commencer : recevoir un code')));
 }
 
 // Sur téléphone, on ne peut pas scanner un QR code affiché sur son propre écran :
@@ -1165,6 +1207,7 @@ function viewSettings() {
           h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
         h('p', { class: 'muted small' }, `L’export est une sauvegarde complète (dépenses, remboursements, questions, réponses), lisible dans un tableur. Gardez-en chacun une copie chaque mois. L’import relit ce même format : vous n’importez que ce que vous avez payé ou écrit ; les lignes de ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
         btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
+        btn('Revoir la visite guidée', startTour, 'btn'),
         btn('Se déconnecter', () => {
           if (S.queue.length && !confirm(`${S.queue.length} envoi(s) non transmis seront perdus. Se déconnecter quand même ?`)) return;
           LS.del('cache'); S.queue = []; saveQueue(); S.sb.auth.signOut();
@@ -1595,6 +1638,56 @@ function viewMain() {
         h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label)))));
 }
 
+// ---------------------------------------------------------------- visite guidée
+// Quelques bulles qui montrent les vrais éléments de l'écran, une fois par appareil
+// (relançable dans Réglages). Pour le second parent, après l'écran de bienvenue.
+function tourSteps() {
+  const o = other();
+  const pending = isInviteePending();
+  return [
+    { title: `Bienvenue, ${S.me.display_name} !`, text: 'Petit tour de l’application en 5 étapes. Vous pouvez le passer et le revoir plus tard dans Réglages.' },
+    { sel: '.balance', title: 'Qui doit combien', text: `Seul ce que vous avez validé tous les deux compte ici. Ce qui attend une validation est indiqué juste en dessous.` },
+    { sel: '.tab-add', title: 'Noter une dépense', text: `Le bouton + : le montant, « pour quoi », et c’est enregistré. ${o.display_name} n’a plus qu’à valider. Un remboursement se note au même endroit.` },
+    { sel: '.tabbar button:nth-child(2)', title: 'Les dépenses', text: `Tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord » : ça apparaît aussi sur l’accueil.` },
+    { sel: '.tabbar button:nth-child(4)', title: 'Questions et tâches', text: '« Remboursée par la mutuelle ? », « Peux-tu prendre rendez-vous ? » : demandez une précision sans contester, et suivez la réponse.' },
+    { sel: '.tabbar button:nth-child(5)', title: 'Réglages', text: pending
+      ? `Pour exporter une sauvegarde chaque mois. Et pensez à inviter ${o.display_name} : le bouton est sur l’accueil.`
+      : 'Pour exporter une sauvegarde chaque mois, et revoir ce petit tour.' },
+  ];
+}
+function startTour() { S.tourPending = false; S.sheet = null; S.tab = 'home'; S.tour = { i: 0 }; scrollTo(0, 0); render(); }
+addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.tour) endTour(); });
+function endTour() { S.tour = null; LS.set(`toured:${S.user.id}`, true); render(); }
+function tourView() {
+  const steps = tourSteps();
+  const i = S.tour.i;
+  const st = steps[i];
+  const last = i === steps.length - 1;
+  const target = st.sel ? root.querySelector(st.sel) : null;
+  const r = target?.getBoundingClientRect();
+  const pad = 6;
+  // Positions posées via element.style (la CSP interdit l'attribut style).
+  const hole = r ? h('div', { class: 'tour-hole' }) : null;
+  if (hole) Object.assign(hole.style, { top: `${r.top - pad}px`, left: `${r.left - pad}px`, width: `${r.width + 2 * pad}px`, height: `${r.height + 2 * pad}px` });
+  const bubble = h('div', { class: 'tour-bubble' });
+  // Bulle sous la cible si elle est en haut de l'écran, au-dessus sinon.
+  if (r && r.top + r.height / 2 < innerHeight / 2) bubble.style.top = `${r.bottom + pad + 12}px`;
+  else if (r) bubble.style.bottom = `${innerHeight - r.top + pad + 12}px`;
+  return h('div', { class: `tour${r ? '' : ' no-target'}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tour-t' },
+    hole || h('div', { class: 'tour-dim' }),
+    withKids(bubble,
+      h('p', { class: 'tour-count muted small' }, i ? `${i} / ${steps.length - 1}` : ''),
+      h('h2', { id: 'tour-t' }, st.title),
+      h('p', {}, st.text),
+      h('div', { class: 'row' },
+        last ? null : h('button', { type: 'button', class: 'btn link tour-skip', onclick: endTour }, 'Passer'),
+        h('button', { type: 'button', class: 'btn primary tour-next', autofocus: true, onclick: () => (last ? endTour() : (S.tour.i += 1, render())) },
+          last ? 'C’est parti' : i ? 'Suivant' : 'Commencer'))));
+}
+const withKids = (node, ...kids) => { node.append(...kids.filter(Boolean)); return node; };
+// La position de la bulle dépend de la taille de l'écran.
+addEventListener('resize', () => { if (S.tour) render(); });
+
 // ---------------------------------------------------------------- rendu
 function banner() {
   const kids = [];
@@ -1632,6 +1725,13 @@ function render() {
       else if (S.sheet.type === 'thread') sheet.scrollTop = sheet.scrollHeight;   // fil : derniers messages
       delete S.sheet.toBottom;
     }
+  }
+  if (S.screen === 'main' && S.tourPending && !S.sheet && !S.tour && S.tab === 'home') { S.tourPending = false; S.tour = { i: 0 }; }
+  if (S.screen === 'main' && S.tour) {
+    window.scrollTo(0, 0);
+    root.append(tourView());
+    root.querySelector('.tour-next')?.focus({ preventScroll: true });
+    return;
   }
   if (focusKey) {
     const n = [...root.querySelectorAll('[data-keep]')].find((x) => x.getAttribute('data-keep') === focusKey);

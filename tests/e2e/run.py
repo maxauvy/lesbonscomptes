@@ -32,6 +32,8 @@ with sync_playwright() as p:
         page.wait_for_selector('input[name=code]'); page.fill('input[name=code]', '123456'); page.click('button:has-text("Se connecter")')
 
     page.goto(BASE); page.wait_for_selector('input[name=email]'); shot('01-login')
+    t = txt(); assert 'Comment ça marche' in t and 'Google Authenticator' in t and 'Questions fréquentes' in t, t
+    page.screenshot(path=f'{OUT}/01b-landing-full.png', full_page=True)
 
     # --- Parent A : connexion, MFA, création
     login('a@ex.fr')
@@ -40,6 +42,25 @@ with sync_playwright() as p:
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
     page.wait_for_selector('text=Créer votre espace partagé'); shot('03-create')
     page.fill('input[name=me]', 'Alice'); page.fill('input[name=pname]', 'Bob'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
+    # Première arrivée : visite guidée (6 bulles), une seule fois par appareil.
+    page.wait_for_selector('.tour'); assert 'Bienvenue, Alice' in page.inner_text('.tour'); shot('04a-tour-start')
+    titles = []
+    for i in range(6):
+        titles.append(page.inner_text('.tour h2'))
+        assert (page.locator('.tour-hole').count() == 1) == (i > 0), i
+        if i == 2:
+            hole, plus = page.locator('.tour-hole').bounding_box(), page.locator('.tab-add').bounding_box()
+            assert hole['x'] < plus['x'] and hole['x'] + hole['width'] > plus['x'] + plus['width'] and hole['y'] < plus['y'], (hole, plus)
+            shot('04b-tour-add')
+        page.click('.tour-next')
+    assert titles == ['Bienvenue, Alice !', 'Qui doit combien', 'Noter une dépense', 'Les dépenses', 'Questions et tâches', 'Réglages'], titles
+    assert page.locator('.tour').count() == 0
+    page.reload(); page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); assert page.locator('.tour').count() == 0
+    page.click('nav button:has-text("Réglages")'); page.click('button:has-text("Revoir la visite guidée")'); page.wait_for_selector('.tour')
+    page.keyboard.press('Escape'); assert page.locator('.tour').count() == 0
+    page.click('nav button:has-text("Accueil")')
+    # Pour les autres comptes : la visite est passée automatiquement si elle s'affiche.
+    page.add_locator_handler(page.locator('.tour-skip'), lambda: page.click('.tour-skip'))
     # Pas d'écran d'attente : Alice arrive dans l'application, avec un encart pour inviter Bob.
     page.wait_for_selector('.invite-callout'); assert 'Bob n’a pas encore rejoint' in txt(); shot('04-start-alone')
     page.click('.invite-callout button:has-text("Inviter Bob")'); page.wait_for_selector('.sheet .invite-msg')
@@ -221,6 +242,7 @@ with sync_playwright() as p:
     s2.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
     s2.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
     sp = s2.new_page(); sp.on('pageerror', lambda e: errors.append(('pageerror', str(e))))
+    sp.add_locator_handler(sp.locator('.tour-skip'), lambda: sp.click('.tour-skip'))
     sp.on('console', lambda m: errors.append(('console', m.text)) if m.type == 'error' else None)
     stxt = lambda: sp.inner_text('#app').replace('\u202f', ' ').replace('\xa0', ' ')
     def slogin(email, first):
