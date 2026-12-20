@@ -361,6 +361,46 @@ with sync_playwright() as p:
     t = norm(page.inner_text('.closure-panel')); assert 'Bob a proposé' in t and 'Vous avez accepté' in t and 'Rien à arrêter' in t, t
     print('Clôture OK')
 
+    # --- Pension alimentaire : Alice indique que Bob lui verse 300 € avant le 5, depuis le mois dernier
+    prev_m = last_end.replace(day=1); MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+    prev_lbl = f'{MOIS[prev_m.month - 1]} {prev_m.year}'
+    bal = norm(page.inner_text('.balance')) if page.locator('.balance').count() else None
+    page.click('.pension-panel summary:has-text("Indiquer la pension")')
+    page.select_option('.pension-panel select[name=payer]', label='Bob'); page.fill('.pension-panel input[name=amount]', '300')
+    page.fill('.pension-panel input[name=from]', prev_m.strftime('%Y-%m')); page.fill('.pension-panel input[name=due]', '5')
+    page.locator('.pension-panel').screenshot(path=f'{OUT}/40-pension-propose.png')
+    page.click('.pension-panel button:has-text("Proposer à Bob")'); page.wait_for_selector('.banner.ok')
+    t = norm(page.inner_text('.pension-panel')); assert 'Vous avez proposé' in t and 'Bob vous verse 300,00 € avant le 5 de chaque mois' in t, t
+    relogin('b@ex.fr'); page.wait_for_selector('.pension-callout'); t = norm(page.inner_text('.pension-callout'))
+    assert 'Alice propose' in t and 'vous versez 300,00 € à Alice avant le 5' in t, t
+    page.click('.pension-callout button:has-text("Accepter")'); page.wait_for_selector('.banner.ok:has-text("Pension enregistrée")')
+    page.wait_for_selector('.pension-card'); t = norm(page.inner_text('.pension-card'))
+    late = 600 if datetime.date.today().day > 5 else 300
+    assert f'En retard : {late},00 € à verser' in t, t
+    page.locator('.pension-card').screenshot(path=f'{OUT}/41-pension-card.png')
+    page.click(f'.pension-card button:has-text("Verser {MOIS[prev_m.month - 1]}")')
+    assert page.input_value('.sheet input[name=amount]') == '300'
+    page.locator('.sheet').screenshot(path=f'{OUT}/42-pension-pay.png')
+    page.click('.sheet button.primary'); page.wait_for_selector('.banner.ok:has-text("Versement enregistré")')
+    t = norm(page.inner_text('.pension-card')); assert f'En retard : {late - 300},00 €' in t if late > 300 else 'En retard' not in t, t
+    assert 'À confirmer' in t, t
+    # Alice confirme la réception ; le solde des frais ne bouge pas (et la période close n'empêche rien).
+    relogin('a@ex.fr'); page.wait_for_selector(f'.todo-card:has-text("Pension de {prev_lbl}")')
+    page.click(f'.todo-card:has-text("Pension de {prev_lbl}") button:has-text("Bien reçu")'); page.wait_for_selector('.banner.ok')
+    assert bal is None or norm(page.inner_text('.balance')) == bal, (bal, page.inner_text('.balance'))
+    page.click('.pension-card button:has-text("Tous les mois")'); t = norm(page.inner_text('.sheet'))
+    assert prev_lbl.capitalize() in t and 'Reçue' in t and 'Accords successifs' in t, t
+    page.wait_for_timeout(300); page.locator('.sheet').screenshot(path=f'{OUT}/43-pension-mois.png'); page.click('.sheet button:has-text("Fermer")')
+    page.click('nav button:has-text("Réglages")')
+    page.click('button:has-text("Relevé imprimable")'); page.wait_for_selector('.sheet .st-preview')
+    page.click('.sheet .pill:text-is("Tout")')
+    page.evaluate("() => { window.print = () => {} }")
+    page.click('.sheet button:has-text("Imprimer ou enregistrer en PDF")')
+    r = norm(page.inner_text('#print-root')); assert 'Pension alimentaire' in r and 'Versements' in r and prev_lbl in r and 'n’entre pas dans le solde' in r, r
+    assert 'En retard' in r or late == 300, r
+    if page.locator('.sheet').count(): page.click('.sheet button:has-text("Fermer")')
+    print('Pension OK')
+
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')

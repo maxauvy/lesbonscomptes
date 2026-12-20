@@ -111,7 +111,7 @@ export function buildState(entries, reviews, members, { rule = null, now = Date.
     }
     const list = reviewsByEntry.get(e.id) ?? [];
     const last = latestReview(list);
-    const closed = !!closedThrough && e.spent_on <= closedThrough;
+    const closed = !!closedThrough && e.spent_on <= closedThrough && e.kind !== 'pension';   // la pension vit à part
     const deadline = last ? null : deadlineOf(e);
     const tacit = !last && (closed || (!!deadline && Date.parse(deadline) <= now));
     items.push({
@@ -211,13 +211,15 @@ export function spendByCategory(items, { from = null, to = null } = {}) {
  * @param items    `buildState(...).items`
  * @param voided   `buildState(...).voided`
  * @returns {{ from, to, accepted, pending, contested, voided, paid, borne,
- *   settled, received, openingNet, closingNet }}  listes chronologiques ; montants en
+ *   settled, received, pension, openingNet, closingNet }}  (pension : versements
+ *   de la période, à part : validés ou en attente)  listes chronologiques ; montants en
  *   centimes par slot ; net : positif = le parent 2 doit au parent 1.
  */
 export function statement(items, voided = [], { from = null, to }) {
   const inside = (i) => (!from || i.spent_on >= from) && i.spent_on <= to;
   const chrono = (a, b) => (a.spent_on === b.spent_on ? (a.created_at < b.created_at ? -1 : 1) : a.spent_on < b.spent_on ? -1 : 1);
-  const list = items.filter(inside).sort(chrono);
+  const all = items.filter(inside).sort(chrono);
+  const list = all.filter((i) => i.kind !== 'pension');          // la pension a sa propre section
   const accepted = list.filter((i) => i.status === 'accepted');
   const netOf = (pred) => items.filter((i) => i.status === 'accepted' && pred(i))
     .reduce((sum, i) => sum + (i.authorSlot === 1 ? i.valueCents : -i.valueCents), 0);
@@ -238,6 +240,7 @@ export function statement(items, voided = [], { from = null, to }) {
     pending: list.filter((i) => i.status === 'pending'),
     contested: list.filter((i) => i.status === 'contested'),
     voided: voided.filter(inside).sort(chrono),
+    pension: all.filter((i) => i.kind === 'pension' && i.status !== 'contested'),
     openingNet: from ? netOf((i) => i.spent_on < from) : 0,
     closingNet: netOf((i) => i.spent_on <= to),
   };
@@ -339,7 +342,7 @@ export const IMPORT_MAX_ROWS = 2000;
 export const CSV_COLUMNS = ['Date', 'Type', 'Par', 'Description', 'Catégorie', 'Montant (€)',
   'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut', 'Note', 'Échéance', 'À propos de', 'Justificatif'];
 
-const TYPE_LABEL = { expense: 'Dépense', income: 'Revenu', settlement: 'Remboursement', question: 'Question', task: 'Tâche', reply: 'Réponse' };
+const TYPE_LABEL = { expense: 'Dépense', income: 'Revenu', settlement: 'Remboursement', pension: 'Pension', question: 'Question', task: 'Tâche', reply: 'Réponse' };
 
 /** Découpe un texte CSV en lignes de cellules (guillemets, "" et sauts de ligne gérés). */
 export function parseCsv(text) {
@@ -397,11 +400,14 @@ export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) 
   const descOf = new Map(items.map((it) => [it.id, it.description || '']));
   for (const it of [...items].sort(byTime)) {
     const settle = it.kind === 'settlement';
+    const pension = it.kind === 'pension';
+    const e = it.kind === 'expense' ? 'e' : '';
     push({ ...blank(),
-      Date: it.spent_on, Type: TYPE_LABEL[it.kind], Par: nameOf(it.author), Description: it.description || '',
+      Date: it.spent_on, Type: TYPE_LABEL[it.kind], Par: nameOf(it.author),
+      Description: it.description || (pension ? `Pension de ${monthLabel(it.pension_month)}` : ''),
       Catégorie: it.category || '', 'Montant (€)': euros(it.amount_cents),
-      'Part du payeur (%)': settle ? '' : it.author_share_pct, 'Dû par l’autre (€)': euros(otherOwesCents(it)),
-      Statut: { accepted: it.tacit ? (it.kind === 'expense' ? 'Validée d’office' : 'Validé d’office') : settle ? 'Reçu' : it.kind === 'income' ? 'Validé' : 'Validée', pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
+      'Part du payeur (%)': settle || pension ? '' : it.author_share_pct, 'Dû par l’autre (€)': pension ? '' : euros(otherOwesCents(it)),
+      Statut: { accepted: it.tacit ? `Validé${e} d’office` : settle || pension ? 'Reçu' : `Validé${e}`, pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
       Note: it.note || '',
       Justificatif: it.receipt_path ? (receiptNames?.get(it.receipt_path) ?? 'oui') : '' });
   }
@@ -454,6 +460,7 @@ function kindOf(v) {
   if (t === '' || t.startsWith('depense')) return 'expense';
   if (t.startsWith('rembours')) return 'settlement';
   if (t.startsWith('revenu')) return 'income';
+  if (t.startsWith('pension')) return 'pension';
   if (t === 'question') return 'question';
   if (t.startsWith('tache')) return 'task';
   if (t.startsWith('reponse')) return 'reply';
@@ -526,6 +533,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     const kind = kindOf(get('kind'));
     if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense, Revenu, Remboursement, Question, Tâche ou Réponse).`);
     const isTalk = kind === 'question' || kind === 'task' || kind === 'reply';
+    if (kind === 'pension') return skip('Pension : se saisit dans l’appli, mois par mois (accueil, carte « Pension »).');
 
     const payer = norm(get('payer'));
     if (payer && payer !== 'moi' && payer !== me) {
@@ -627,7 +635,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
 // ---------------------------------------------------------------------
 
 const ENTRY_FIELDS = ['id', 'household_id', 'author', 'kind', 'supersedes', 'amount_cents', 'spent_on',
-  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'recurrence_id', 'created_at'];
+  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'recurrence_id', 'pension_month', 'created_at'];
 const REVIEW_FIELDS = ['id', 'entry_id', 'reviewer', 'decision', 'comment', 'created_at'];
 
 function canonical(type, row, fields) {
@@ -787,3 +795,58 @@ export function recurrencesDue(recurrences, entries, userId, today) {
   return { due, advance };
 }
 
+
+// ---------------------------------------------------------------------
+// Pension alimentaire : à part du solde des frais.
+// Modalités (pension_terms) acceptées par les deux ; pour chaque mois, le
+// montant dû est celui de l'accord en vigueur ce mois-là (0 = plus de pension).
+// ---------------------------------------------------------------------
+
+const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+/** « décembre 2026 » pour '2026-12-01'. */
+export const monthLabel = (ymd) => (ymd ? `${MONTHS_FR[Number(ymd.slice(5, 7)) - 1]} ${ymd.slice(0, 4)}` : '');
+/** Premier jour du mois de `ymd`, décalé de `delta` mois. */
+export function monthStart(ymd, delta = 0) {
+  const y = Number(ymd.slice(0, 4)), m = Number(ymd.slice(5, 7)) - 1 + delta;
+  const d = new Date(Date.UTC(y, m, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`;
+}
+
+/** Accord en vigueur pour un mois (même règle que private.pension_terms_at). */
+export function pensionTermsAt(terms, month) {
+  return terms.filter((t) => t.from_month <= month)
+    .sort((a, b) => (a.from_month !== b.from_month ? (a.from_month < b.from_month ? 1 : -1)
+      : a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : (a.id < b.id ? 1 : -1)))[0] || null;
+}
+
+/**
+ * Mois par mois, du premier accord jusqu'au mois de `today` : dû, reçu
+ * (versements confirmés ou validés d'office), en attente de confirmation.
+ * Les versements « Pas d'accord » ne comptent pas.
+ * @param terms  lignes de pension_terms
+ * @param items  `buildState(...).items`
+ * @returns {{ months: [{ month, payer, due, dueOn, received, waiting, missing,
+ *   status: 'paid'|'waiting'|'late'|'due'|'none' }], late }}  months : le plus
+ *   récent en premier ; late : total manquant des mois en retard (centimes).
+ */
+export function pensionMonths(terms, items, today) {
+  if (!terms.length) return { months: [], late: 0 };
+  const pays = items.filter((i) => i.kind === 'pension' && i.status !== 'contested');
+  const last = monthStart(today);
+  const months = [];
+  let late = 0;
+  for (let m = terms.reduce((a, t) => (t.from_month < a ? t.from_month : a), last); m <= last; m = monthStart(m, 1)) {
+    const t = pensionTermsAt(terms, m);
+    const mine = pays.filter((i) => i.pension_month === m);
+    const received = mine.filter((i) => i.status === 'accepted').reduce((n, i) => n + i.amount_cents, 0);
+    const waiting = mine.filter((i) => i.status === 'pending').reduce((n, i) => n + i.amount_cents, 0);
+    const due = t ? t.amount_cents : 0;
+    if (!due && !mine.length) continue;
+    const dueOn = `${m.slice(0, 8)}${String(t?.due_day ?? 1).padStart(2, '0')}`;
+    const missing = Math.max(0, due - received - waiting);
+    const status = !due ? 'none' : received >= due ? 'paid' : !missing ? 'waiting' : today > dueOn ? 'late' : 'due';
+    if (status === 'late') late += missing;
+    months.push({ month: m, payer: t?.payer ?? mine[0]?.author ?? null, due, dueOn, received, waiting, missing, status });
+  }
+  return { months: months.reverse(), late };
+}

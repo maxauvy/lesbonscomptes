@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 009 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 010 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -487,6 +487,7 @@ test('migrations 003 à 009 : une base existante migrée est identique à schema
   const mig7 = readFileSync(new URL('../supabase/migrations/007_rappels_aux_couleurs.sql', import.meta.url), 'utf8');
   const mig8 = readFileSync(new URL('../supabase/migrations/008_categories_questions.sql', import.meta.url), 'utf8');
   const mig9 = readFileSync(new URL('../supabase/migrations/009_revenus_recurrents.sql', import.meta.url), 'utf8');
+  const mig10 = readFileSync(new URL('../supabase/migrations/010_pension.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -503,6 +504,7 @@ test('migrations 003 à 009 : une base existante migrée est identique à schema
   await old.exec(mig7);
   await old.exec(mig8);
   await old.exec(mig9);
+  await old.exec(mig10);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -882,4 +884,77 @@ test('mouvements récurrents : modèle à soi, visible des deux, modifiable par 
     /bad_recurrence|entries_recurrence_ok/);
   await as(V1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, recurrence_id)
     values ($1,'expense',7500,current_date,'Cantine','Garde',50,$2)`, [HV, r]));
+});
+
+// ---------------------------------------------------------------- pension alimentaire
+const P1 = '00000000-0000-4000-8000-000000000d71';
+const P2 = '00000000-0000-4000-8000-000000000d72';
+const addPension = (h, month, over = {}) => q(
+  `insert into public.entries (household_id, kind, amount_cents, spent_on, pension_month, supersedes)
+   values ($1,'pension',$2,current_date,$3::date,$4) returning id`,
+  [h, over.amount ?? 30000, month, over.supersedes ?? null]);
+
+test('pension : modalités acceptées par l’autre, versée par le seul débiteur, hors solde et hors clôture', async () => {
+  Object.assign(EMAIL, { [P1]: 'p1@ex.fr', [P2]: 'p2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'p1@ex.fr',now()), ($2,'p2@ex.fr',now())`, [P1, P2]);
+  const h = (await as(P1, () => q(`select public.create_household('Pension','Paul','p2@ex.fr') as id`))).rows[0].id;
+  const m0 = (await q(`select date_trunc('month', current_date)::date::text as d`)).rows[0].d;
+  const prev = (await q(`select (date_trunc('month', current_date) - interval '1 month')::date::text as d`)).rows[0].d;
+  // Seul, on ne fixe rien ; puis les deux sont là.
+  await rejects(as(P1, () => q(`select public.propose_pension($1, 30000, $2::date, 5)`, [P1, prev])), /partner_missing/);
+  await as(P2, () => q(`select public.accept_invitation($1, 'Pia')`, [h]));
+  // Pas d'accord en vigueur : aucun versement possible.
+  await rejects(as(P1, () => addPension(h, prev)), /no_pension/);
+  await rejects(as(P1, () => q(`select public.propose_pension($1, 30000, $2::date, 5)`, [C, prev])), /bad_payer/);
+  await rejects(as(P1, () => q(`select public.propose_pension($1, 30000, current_date + 1, 5)`, [P1])), /bad_pension/);
+  await rejects(as(P1, () => q(`select public.propose_pension($1, -1, $2::date, 5)`, [P1, prev])), /bad_pension/);
+  await rejects(as(P1, () => q(`select public.propose_pension($1, 30000, $2::date, 29)`, [P1, prev])), /bad_pension/);
+  await rejects(as(P1, () => q(`select public.propose_pension($1, 30000, $2::date, 5)`, [P1, prev]), { aal: 'aal1' }), /mfa_required/);
+  await rejects(as(C, () => q(`select public.answer_pension(true)`)), /no_proposal|not_a_member/);
+  // Paul propose (il verse 300 € à Pia) ; il ne peut pas accepter lui-même.
+  await as(P1, () => q(`select public.propose_pension($1, 30000, $2::date, 5)`, [P1, prev]));
+  await rejects(as(P1, () => q(`select public.answer_pension(true)`)), /cannot_accept_own_proposal/);
+  await rejects(as(P1, () => addPension(h, prev)), /no_pension/);                         // pas encore acceptée
+  await as(P2, () => q(`select public.answer_pension(true)`));
+  assert.equal((await as(P1, () => q(`select * from public.pension_terms where household_id = $1`, [h]))).rows.length, 1);
+  assert.equal((await as(C, () => q(`select * from public.pension_terms where household_id = $1`, [h]))).rows.length, 0);
+  await rejects(as(P1, () => q(`insert into public.pension_terms (household_id, payer, amount_cents, from_month, due_day, proposed_by, accepted_by)
+    values ($1,$2,1,$3::date,5,$2,$2)`, [h, P1, prev])), /permission denied/);
+  await rejects(q(`delete from public.pension_terms where household_id = $1`, [h]), /append_only/);
+  // Versements : par Paul seulement, pour un mois couvert, au 1er du mois.
+  await rejects(as(P2, () => addPension(h, prev)), /not_the_payer/);
+  const before = (await q(`select ($1::date - interval '1 month')::date::text as d`, [prev])).rows[0].d;
+  const mid = (await q(`select ($1::date + 14)::text as d`, [prev])).rows[0].d;
+  await rejects(as(P1, () => addPension(h, before)), /no_pension/);
+  await rejects(as(P1, () => addPension(h, mid)), /entries_pension_month_ok/);
+  await rejects(as(P1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, pension_month, category, author_share_pct)
+    values ($1,'pension',100,current_date,$2::date,'Garde',50)`, [h, prev])), /entries_pension_ok/);
+  await rejects(as(P1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, pension_month)
+    values ($1,'expense',100,current_date,'x','Garde',50,$2::date)`, [h, prev])), /entries_pension_month_ok/);
+  const v1 = (await as(P1, () => addPension(h, prev))).rows[0].id;
+  const v2 = (await as(P1, () => addPension(h, m0, { amount: 10000 }))).rows[0].id;
+  const pend = (await q(`select kind::text, my_part from private.pending_for($1, now())`, [P2])).rows;
+  assert.deepEqual(pend, [{ kind: 'pension', my_part: 30000 }, { kind: 'pension', my_part: 10000 }]);
+  const mail = (await q(`select subject, txt from private.reminders_due(now() + interval '3 days') where user_id = $1`, [P2])).rows[0];
+  assert.match(mail.subject, /2 versements de pension à valider/);
+  assert.match(mail.txt, /Pension alimentaire : 300,00\s€ que Paul dit vous avoir versés le/);
+  await rejects(as(P1, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [v1])), /cannot_review_own_entry/);
+  await as(P2, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [v1]));
+  // Ni dans le solde des frais, ni bloquante pour la clôture (v2 est encore en attente).
+  const t = (await q(`select pending, net from private.closure_totals($1, current_date)`, [h])).rows[0];
+  assert.deepEqual([t.pending, Number(t.net)], [0, 0]);
+  await as(P1, () => q(`select public.propose_closure(current_date - 1)`));
+  await as(P2, () => q(`select public.answer_closure(true)`));
+  // Après la clôture, la pension se confirme, se corrige et s'annule toujours.
+  await as(P2, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [v2]));
+  const v1b = (await as(P1, () => addPension(h, prev, { amount: 29000, supersedes: v1 }))).rows[0].id;
+  await as(P1, () => q(`insert into public.entries (household_id, kind, supersedes) values ($1,'void',$2)`, [h, v1b]));
+  // Montant 0 à partir de ce mois : plus de pension à verser pour ce mois.
+  await as(P2, () => q(`select public.propose_pension($1, 0, $2::date, 5)`, [P1, m0]));
+  await as(P2, () => q(`select public.answer_pension(false)`));                             // retirée par Pia
+  assert.equal((await q(`select pension_proposed_by from public.households where id = $1`, [h])).rows[0].pension_proposed_by, null);
+  await as(P2, () => q(`select public.propose_pension($1, 0, $2::date, 5)`, [P1, m0]));
+  await as(P1, () => q(`select public.answer_pension(true)`));
+  await rejects(as(P1, () => addPension(h, m0)), /no_pension/);
+  await as(P1, () => addPension(h, prev));                                                   // le mois d'avant reste dû
 });

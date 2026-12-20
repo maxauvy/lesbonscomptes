@@ -2,7 +2,7 @@
 // sur une période, présentable à un tiers (médiateur, avocat, juge).
 // Construit nœud par nœud : jamais d'innerHTML, le texte saisi est NON FIABLE.
 // Le même document sert à l'impression et, autonome, dans la sauvegarde ZIP.
-import { formatEuros, describeNet } from './ledger.js';
+import { formatEuros, describeNet, monthLabel } from './ledger.js';
 
 function h(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -49,7 +49,8 @@ export function statementDocument(st, ctx) {
   };
   const what = (it) => [
     it.kind === 'income' ? h('span', { class: 'rl-muted' }, 'Revenu : ') : null,
-    it.kind === 'settlement' ? `Remboursement à ${members.find((m) => m.user_id !== it.author)?.display_name ?? '?'}${it.description ? ` (${it.description})` : ''}` : it.description,
+    it.kind === 'pension' ? `Pension de ${monthLabel(it.pension_month)}` : null,
+    it.kind === 'settlement' ? `Remboursement à ${members.find((m) => m.user_id !== it.author)?.display_name ?? '?'}${it.description ? ` (${it.description})` : ''}` : it.kind === 'pension' ? null : it.description,
     it.history?.length ? h('span', { class: 'rl-muted' }, ` · corrigée${it.history.length > 1 ? ` ${it.history.length} fois` : ''}`) : null,
     it.note ? h('div', { class: 'rl-muted' }, `Note : ${it.note}`) : null,
   ];
@@ -61,6 +62,35 @@ export function statementDocument(st, ctx) {
   const table = (rows, cols) => h('table', {},
     h('thead', {}, h('tr', {}, cols.map(([label, , cls]) => h('th', { class: cls }, label)))),
     h('tbody', {}, rows.map((it) => h('tr', {}, cols.map(([, cell, cls]) => h('td', { class: cls }, cell(it)))))));
+  // Pension alimentaire : à part du solde. Mois de la période (dû, reçu, en
+  // attente, retard), puis les versements eux-mêmes.
+  const pensionSection = () => {
+    const first = st.from ? `${st.from.slice(0, 8)}01` : '';
+    const months = (ctx.pensionMonths || []).filter((m) => m.month >= first && m.month <= st.to).reverse();
+    if (!months.length && !st.pension?.length) return null;
+    const STATUS = { paid: 'Reçue', waiting: 'Versée, réception à confirmer', due: 'À verser', late: 'En retard', none: '—' };
+    const late = months.filter((m) => m.status === 'late').reduce((n, m) => n + m.missing, 0);
+    return h('section', {},
+      h('h2', {}, 'Pension alimentaire'),
+      h('p', { class: 'rl-muted' }, 'Suivie à part : elle n’entre pas dans le solde des frais ci-dessus.'
+        + (late ? ` Retard sur la période : ${eur(late)}.` : '')),
+      months.length ? table(months, [
+        ['Mois', (m) => monthLabel(m.month)],
+        ['Versée par', (m) => nameOf(m.payer)],
+        ['Due', (m) => eur(m.due), 'rl-num'],
+        ['Reçue', (m) => eur(m.received), 'rl-num'],
+        ['À confirmer', (m) => (m.waiting ? eur(m.waiting) : '—'), 'rl-num'],
+        ['Manque', (m) => (m.missing ? eur(m.missing) : '—'), 'rl-num'],
+        ['État', (m) => STATUS[m.status]],
+      ]) : null,
+      st.pension?.length ? [h('h3', {}, 'Versements'), table(st.pension, [
+        ['Date', (it) => day(it.spent_on), 'rl-nowrap'],
+        ['Par', (it) => nameOf(it.author)],
+        ['Mois', (it) => monthLabel(it.pension_month)],
+        ['Montant', (it) => eur(it.amount_cents), 'rl-num'],
+        ['Réception', (it) => (it.status === 'pending' ? 'À confirmer' : validation(it))],
+      ])] : null);
+  };
   const base = [
     ['Date', (it) => day(it.spent_on), 'rl-nowrap'],
     ['Par', (it) => nameOf(it.author)],
@@ -109,6 +139,7 @@ export function statementDocument(st, ctx) {
       [...base, ['Réponse', (it) => [`${nameOf(it.lastReview?.reviewer)}, le ${it.lastReview ? stamp(it.lastReview.created_at) : '—'}`,
         it.lastReview?.comment ? h('div', {}, `« ${it.lastReview.comment} »`) : null]], ['Justificatif', receipt, 'rl-small']],
       'Aucun.', 'Exclus du solde.'),
+    pensionSection(),
     st.voided.length ? section('Annulés par leur auteur', st.voided,
       [['Date', (it) => day(it.spent_on), 'rl-nowrap'], ['Par', (it) => nameOf(it.author)], ['Objet', what],
         ['Montant', (it) => eur(it.amount_cents), 'rl-num'],
