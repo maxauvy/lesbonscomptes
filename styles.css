@@ -226,3 +226,17 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
 .msg-meta { color: var(--muted); font-size: .75rem; margin-top: .15rem; }
 .event { align-self: center; text-align: center; color: var(--muted); font-size: .82rem; display: flex; flex-direction: column; max-width: 90%; }
 .event.resolved { color: var(--ok); } .event-body { font-style: italic; overflow-wrap: anywhere; }
+
+/* Prise en main simplifiée */
+a.btn { display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; box-sizing: border-box; }
+.hint.block { display: block; }
+.big-steps li { margin-bottom: .7rem; }
+.invite-msg { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; font-family: inherit; font-size: .9rem; margin: 0; }
+.item.todo .quick { display: flex; gap: .5rem; padding: 0 1rem .8rem; }
+.item.todo .quick .btn { min-height: 2.6rem; padding: .4rem .8rem; }
+.item.todo .quick .btn.primary { flex: 3 1 0; } .item.todo .quick .btn.danger { flex: 2 1 0; }
+.all-ok { margin-top: .7rem; }
+.recap li { display: flex; justify-content: space-between; gap: .8rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+details.more { border: 1px solid var(--line); border-radius: var(--r-md); padding: .6rem .9rem; }
+details.more > summary { cursor: pointer; font-weight: 600; }
+details.more > .field { margin-top: .8rem; }

@@ -36,10 +36,12 @@ with sync_playwright() as p:
     # --- Parent A : connexion, MFA, création
     login('a@ex.fr')
     page.wait_for_selector('text=Sécuriser votre compte'); page.wait_for_selector('.qr img'); shot('02-mfa-enroll')
+    assert page.locator('a[href^="otpauth://"]').count() == 0  # ordinateur : QR code, pas de lien
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
     page.wait_for_selector('text=Créer votre foyer'); shot('03-create')
     page.fill('input[name=me]', 'Alice'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer le foyer")')
     page.wait_for_selector('text=En attente de l’autre parent'); assert 'b@ex.fr' in txt(); shot('04-waiting')
+    assert 'Ouvre ce lien sur ton téléphone' in page.inner_text('.invite-msg') and BASE in page.inner_text('.invite-msg')
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- Un inconnu : ne voit aucune invitation
@@ -61,7 +63,9 @@ with sync_playwright() as p:
     assert page.locator('nav button.on').inner_text() == 'Dépenses'
     page.click('button:has-text("Retour")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
     page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('input[name=amount]')
-    page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie'); page.select_option('select[name=cat]', 'Santé')
+    page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie')
+    assert not page.is_visible('select[name=cat]')  # options repliées par défaut
+    page.click('summary:has-text("Plus d’options")'); page.select_option('select[name=cat]', 'Santé')
     assert 'Alice devra 17,25' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.seg button:has-text("Les miennes")'); page.wait_for_selector('.item')
@@ -81,13 +85,16 @@ with sync_playwright() as p:
     page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); shot('12-home-alice'); assert 'À valider par vous (1)' in txt(); assert 'Pharmacie' in txt()
     page.click('.item-btn'); page.wait_for_selector('.sheet'); s = page.inner_text('.sheet')
     assert 'Valider' in s and 'Contester' in s and 'Corriger' not in s; shot('13-detail-other')
-    page.click('.sheet button:has-text("Valider")'); page.wait_for_selector('.sheet textarea'); page.click('.sheet form button:has-text("Valider")')
-    page.wait_for_selector('.banner.ok'); page.wait_for_selector('.balance')
+    page.click('.sheet button:has-text("Fermer")')
+    assert page.locator('button:has-text("Tout valider")').count() == 0  # une seule : pas de « Tout valider »
+    page.click('.item.todo .quick button:has-text("OK")')  # validation en un geste
+    page.wait_for_selector('.banner.ok'); page.wait_for_selector('.balance'); assert 'À valider par vous' not in txt()
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
     assert 'Vous devez 17,25 € à Bob' in t, t; shot('14-balance-confirmed')
 
     # --- A ajoute, corrige, regarde le journal
-    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine'); page.select_option('select[name=cat]', 'École')
+    page.click('nav button:has-text("Accueil")'); page.click('button:has-text("Ajouter une dépense")'); page.fill('input[name=amount]', '100'); page.fill('input[name=desc]', 'Cantine')
+    page.click('summary:has-text("Plus d’options")'); page.select_option('select[name=cat]', 'École')
     page.click('.chip-btn:has-text("30 %")'); page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
     assert 'Avec les écritures en attente' in t, t
@@ -174,9 +181,33 @@ with sync_playwright() as p:
     page.click('nav button:has-text("Réglages")'); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
     print('Questions OK')
 
+    # --- Alice : « Tout valider » les deux dépenses de Bob
+    relogin('a@ex.fr'); assert 'À valider par vous (2)' in txt(), txt()
+    page.click('button:has-text("Tout valider (2)")'); page.wait_for_selector('.sheet .recap'); shot('28-review-all')
+    assert page.locator('.sheet .recap li').count() == 2
+    page.click('.sheet button:has-text("Valider les 2")'); page.wait_for_selector('.banner.ok')
+    assert 'À valider par vous' not in txt(), txt()
+    print('Validation rapide OK')
+
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Ajouter une dépense")'); page.wait_for_selector('.banner.warn'); shot('20-offline')
+    # --- Téléphone : lien vers l'application d'authentification, même facteur après rechargement
+    m = b.new_context(**p.devices['iPhone 13'], locale='fr-FR')
+    m.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
+    m.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
+    mp = m.new_page(); mp.on('pageerror', lambda e: errors.append(('pageerror', str(e))))
+    mp.goto(BASE); mp.fill('input[name=email]', 'c@ex.fr'); mp.click('button:has-text("Recevoir un code")')
+    mp.fill('input[name=code]', '123456'); mp.click('button:has-text("Se connecter")')
+    mp.wait_for_selector('a[href^="otpauth://"]'); assert mp.locator('.qr img').count() == 0
+    assert mp.locator('a[href^="https://apps.apple.com/"]').count() == 1
+    mp.screenshot(path=f'{OUT}/29-mfa-mobile.png')
+    factors = lambda: mp.evaluate("Object.values(JSON.parse(localStorage.fake_db).factors).flat().map(f => f.id)")
+    before = factors(); mp.reload(); mp.wait_for_selector('a[href^="otpauth://"]'); mp.wait_for_timeout(300)
+    assert factors() == before and len(before) == 1, (before, factors())
+    mp.fill('input[name=code]', '654321'); mp.click('button:has-text("Activer")'); mp.wait_for_selector('text=Créer votre foyer')
+    assert mp.evaluate("sessionStorage.getItem('lbc.pendingFactor')") is None
+    print('MFA mobile OK')
     b.close()
 
 print('ERRORS:', errors if errors else 'none')
