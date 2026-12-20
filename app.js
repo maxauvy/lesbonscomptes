@@ -60,15 +60,15 @@ const ERR = {
   cannot_review_own_entry: 'Vous ne pouvez pas valider votre propre écriture : c’est à l’autre parent de le faire.',
   only_author_can_amend: 'Seul l’auteur d’une écriture peut la corriger ou l’annuler.',
   entry_superseded: 'Cette écriture vient d’être corrigée. Actualisez pour voir la dernière version.',
-  not_a_member: 'Accès refusé à ce foyer.',
-  household_incomplete: 'L’autre parent n’a pas encore rejoint le foyer.',
+  not_a_member: 'Accès refusé à cet espace.',
+  household_incomplete: 'L’autre parent n’a pas encore rejoint l’espace.',
   no_invitation: 'Aucune invitation valide pour votre adresse e-mail.',
-  household_full: 'Ce foyer est déjà complet.',
+  household_full: 'Cet espace a déjà ses deux parents.',
   same_email: 'Indiquez l’adresse e-mail de l’AUTRE parent.',
   invalid_email: 'Adresse e-mail invalide.',
   mfa_required: 'La double authentification est requise.',
   email_not_confirmed: 'Adresse e-mail non vérifiée.',
-  already_member: 'Vous faites déjà partie d’un foyer.',
+  already_member: 'Vous avez déjà un espace partagé.',
   bad_receipt_path: 'Justificatif invalide.',
   date_in_future: 'Date trop éloignée dans le futur.',
   ledger_is_append_only: 'Le journal ne peut pas être modifié : ajoutez une correction.',
@@ -79,7 +79,7 @@ const ERR = {
   thread_already_closed: 'Cette question est déjà close : actualisez.',
   thread_not_closed: 'Cette question est déjà ouverte : actualisez.',
   unknown_thread: 'Question introuvable : actualisez.',
-  bad_entry_link: 'Écriture introuvable dans ce foyer.',
+  bad_entry_link: 'Écriture introuvable dans cet espace.',
   thread_posts_reply_needs_body: 'Écrivez un message.',
   threads_title_check: 'Titre obligatoire (120 caractères maximum).',
   threads_due_only_tasks: 'Seules les tâches ont une échéance.',
@@ -387,8 +387,8 @@ function viewMfaChallenge() {
 }
 
 function viewCreate() {
-  return card(brand(), h('h1', {}, 'Créer votre foyer'),
-    h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’AUTRE parent : lui seul (après vérification de cette adresse par code) pourra rejoindre le foyer. Le foyer est limité à deux personnes, définitivement.'),
+  return card(brand(), h('h1', {}, 'Créer votre espace partagé'),
+    h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’AUTRE parent : lui seul (après vérification de cette adresse par code) pourra rejoindre l’espace. L’espace est limité à vous deux, définitivement.'),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -404,15 +404,15 @@ function viewCreate() {
       },
     },
     field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name' })),
-    field('Nom du foyer', h('input', { name: 'hname', required: true, maxlength: 80, value: 'Frais des enfants' })),
+    field('Nom de l’espace', h('input', { name: 'hname', required: true, maxlength: 80, value: 'Frais des enfants' })),
     field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : elle ne peut être corrigée que tant que l’autre parent n’a pas rejoint.'),
-    h('button', { class: 'btn primary', disabled: S.busy }, 'Créer le foyer'),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Créer l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
 
 function viewJoin() {
   const inv = S.invites[0];
-  return card(brand(), h('h1', {}, 'Rejoindre le foyer'),
+  return card(brand(), h('h1', {}, 'Rejoindre l’espace'),
     h('div', { class: 'callout' },
       h('p', {}, h('strong', {}, inv.inviter_name), ' (', h('strong', {}, inv.inviter_email), ') vous invite à rejoindre « ', inv.household_name, ' ».'),
       h('p', { class: 'muted' }, 'Vérifiez que cette adresse est bien celle de l’autre parent avant de continuer. En cas de doute, ne rejoignez pas et contactez-le/la par un autre moyen.')),
@@ -429,7 +429,7 @@ function viewJoin() {
       },
     },
     field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name' })),
-    h('button', { class: 'btn primary', disabled: S.busy }, 'Rejoindre le foyer'),
+    h('button', { class: 'btn primary', disabled: S.busy }, 'Rejoindre l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
 
@@ -437,7 +437,7 @@ function viewWaiting() {
   const inv = S.ctx.invitation;
   return card(brand(), h('h1', {}, 'En attente de l’autre parent'),
     h('p', {}, 'Invitation envoyée à ', h('strong', {}, inv?.email || '…'), inv ? ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')})` : '', '.'),
-    h('p', {}, 'Il/elle doit ouvrir ce lien, se connecter avec cette adresse, activer son second facteur puis rejoindre le foyer :'),
+    h('p', {}, 'Il/elle doit ouvrir ce lien, se connecter avec cette adresse, activer son second facteur puis rejoindre l’espace :'),
     h('code', { class: 'secret' }, location.href.split('#')[0]),
     h('form', {
       class: 'stack',
@@ -878,9 +878,9 @@ function viewSettings() {
     S.sheet = { type: 'import', result, fileName: file.name }; render();
   };
   return h('div', { class: 'stack' },
-    h('section', { class: 'panel' }, h('h2', {}, 'Foyer'),
+    h('section', { class: 'panel' }, h('h2', {}, 'Les deux parents'),
       h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email))),
-      h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser le foyer et parlez-en.')),
+      h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
         const on = (document.documentElement.dataset.theme || 'auto') === k;

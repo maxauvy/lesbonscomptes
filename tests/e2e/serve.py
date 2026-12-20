@@ -6,14 +6,14 @@ Par défaut, il remplace Supabase par le faux client de tests/e2e/fake-supabase.
   - second facteur (TOTP) : 654321.
 
 Usage (depuis la racine du dépôt) :
-  python3 tests/e2e/serve.py            # foyer vide : on crée tout soi-même
-  python3 tests/e2e/serve.py --demo     # foyer de démo Camille / Thomas déjà rempli
+  python3 tests/e2e/serve.py            # espace vide : on crée tout soi-même
+  python3 tests/e2e/serve.py --demo     # espace de démo Camille / Thomas déjà rempli
   python3 tests/e2e/serve.py --real     # sert les fichiers tels quels (vraie base Supabase !)
   options : --port 8765
 
 Avec --demo, se connecter avec camille@exemple.fr ou thomas@exemple.fr.
 Les données vivent dans le localStorage du navigateur : pour repartir de zéro (ou passer
-d'un foyer vide au foyer de démo), ouvrir /reset.
+d'un espace vide à l'espace de démo), ouvrir /reset.
 """
 import argparse, functools, http.server, json, os, sys
 
@@ -78,7 +78,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--port', type=int, default=int(os.environ.get('PORT', 8765)))
     g = ap.add_mutually_exclusive_group()
-    g.add_argument('--demo', action='store_true', help='faux Supabase pré-rempli avec le foyer de démo')
+    g.add_argument('--demo', action='store_true', help='faux Supabase pré-rempli avec l’espace de démo')
     g.add_argument('--real', action='store_true', help='vraie base Supabase (config.js du dépôt)')
     a = ap.parse_args()
     mode = 'real' if a.real else 'demo' if a.demo else 'fake'
@@ -86,8 +86,8 @@ if __name__ == '__main__':
         sys.exit(f'{SEED} introuvable : lancer d’abord tests/e2e/demo_shots.py')
     srv = make_server(a.port, mode)
     url = f'http://localhost:{a.port}/'
-    print({'fake': f'Faux Supabase, foyer vide : {url}',
-           'demo': f'Faux Supabase, foyer de démo (camille@exemple.fr / thomas@exemple.fr) : {url}',
+    print({'fake': f'Faux Supabase, espace vide : {url}',
+           'demo': f'Faux Supabase, espace de démo (camille@exemple.fr / thomas@exemple.fr) : {url}',
            'real': f'ATTENTION : vraie base Supabase : {url}'}[mode])
     if mode != 'real':
         print('Code e-mail : 123456 · second facteur : 654321 · tout effacer : ' + url + 'reset')

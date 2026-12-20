@@ -37,22 +37,22 @@ with sync_playwright() as p:
     login('a@ex.fr')
     page.wait_for_selector('text=Sécuriser votre compte'); page.wait_for_selector('.qr img'); shot('02-mfa-enroll')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
-    page.wait_for_selector('text=Créer votre foyer'); shot('03-create')
-    page.fill('input[name=me]', 'Alice'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer le foyer")')
+    page.wait_for_selector('text=Créer votre espace partagé'); shot('03-create')
+    page.fill('input[name=me]', 'Alice'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
     page.wait_for_selector('text=En attente de l’autre parent'); assert 'b@ex.fr' in txt(); shot('04-waiting')
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- Un inconnu : ne voit aucune invitation
     login('eve@ex.fr'); page.wait_for_selector('text=Sécuriser votre compte')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
-    page.wait_for_selector('text=Créer votre foyer'); assert 'vous invite' not in txt()
+    page.wait_for_selector('text=Créer votre espace partagé'); assert 'vous invite' not in txt()
     page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     # --- Parent B : rejoint
     login('b@ex.fr'); page.wait_for_selector('text=Sécuriser votre compte')
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
-    page.wait_for_selector('text=Rejoindre le foyer'); assert 'a@ex.fr' in txt(); shot('05-join')
-    page.fill('input[name=me]', 'Bob'); page.click('button:has-text("Rejoindre le foyer")')
+    page.wait_for_selector('text=Rejoindre l’espace'); assert 'a@ex.fr' in txt(); shot('05-join')
+    page.fill('input[name=me]', 'Bob'); page.click('button:has-text("Rejoindre l’espace")')
     page.wait_for_selector('nav.tabbar'); shot('06-main-empty')
     assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', '', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
 
