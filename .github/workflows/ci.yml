@@ -33,7 +33,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Syntaxe des scripts du navigateur
-        run: for f in app.js ledger.js sw.js config.js theme.js; do node --check "$f"; done
+        run: for f in app.js ledger.js releve.js zip.js sw.js config.js theme.js; do node --check "$f"; done
       - name: npm test (calculs, import CSV, 34 scénarios d'attaque sur Postgres)
         run: npm test
 

@@ -476,3 +476,54 @@ test('clôture : l’import refuse les dates d’une période close', () => {
   assert.deepEqual(r.errors.map((e) => [e.line, e.reason]), [[2, 'Comptes arrêtés au 31/10/2026 : plus d’ajout jusqu’à cette date.']]);
   assert.deepEqual(r.entries.map((x) => x.entry?.description ?? x.description), ['Après']);
 });
+
+// ------------------------------------------------------------ relevé et sauvegarde
+import { statement, receiptNames } from '../ledger.js';
+
+test('relevé : période, soldes d’ouverture et de fin, répartition, listes à part', () => {
+  const entries = [
+    exp('avant', A, 2000, 50, { spent_on: '2026-10-15' }),                             // validée, avant la période
+    exp('cantine', A, 10000, 30, { spent_on: '2026-11-05' }),                           // validée : Bob doit 70
+    exp('pharma', B, 3000, 50, { spent_on: '2026-11-10' }),                             // validée : Alice doit 15
+    { id: 'vir', author: B, kind: 'settlement', supersedes: null, amount_cents: 2000, spent_on: '2026-11-20', description: null, created_at: ts() },
+    exp('attente', B, 999, 50, { spent_on: '2026-11-21' }),
+    exp('refus', A, 5000, 50, { spent_on: '2026-11-22' }),
+    exp('apres', A, 4000, 50, { spent_on: '2026-12-02' }),                              // validée, après la période
+    exp('annulee', A, 700, 50, { spent_on: '2026-11-03' }),
+    { id: 'void1', author: A, kind: 'void', supersedes: 'annulee', created_at: ts(), note: 'doublon' },
+  ];
+  const reviews = [rev('r0', 'avant', B, 'accepted'), rev('r1', 'cantine', B, 'accepted'), rev('r2', 'pharma', A, 'accepted'),
+    rev('r3', 'vir', A, 'accepted'), rev('r4', 'refus', B, 'contested', { comment: 'pas prévu' }), rev('r5', 'apres', B, 'accepted')];
+  const s = buildState(entries, reviews, members);
+  const st = statement(s.items, s.voided, { from: '2026-11-01', to: '2026-11-30' });
+  assert.deepEqual(st.accepted.map((i) => i.id), ['cantine', 'pharma', 'vir']);            // ordre chronologique
+  assert.deepEqual([st.pending.map((i) => i.id), st.contested.map((i) => i.id), st.voided.map((i) => i.id)], [['attente'], ['refus'], ['annulee']]);
+  assert.deepEqual([st.paid, st.borne, st.settled], [{ 1: 10000, 2: 3000 }, { 1: 3000 + 1500, 2: 7000 + 1500 }, { 1: 0, 2: 2000 }]);
+  assert.equal(st.openingNet, 1000);                                                   // « avant » : Bob doit 10
+  assert.equal(st.closingNet, 1000 + 7000 - 1500 - 2000);                              // « apres » exclue
+  // Sans début : depuis l'origine ; le solde de fin = celui de closurePreview à la même date.
+  const all = statement(s.items, s.voided, { to: '2026-11-30' });
+  assert.equal(all.openingNet, 0);
+  assert.equal(all.closingNet, closurePreview(s.items, '2026-11-30').net);
+  assert.equal(all.accepted.length, 4);
+});
+
+test('sauvegarde : noms des justificatifs lisibles, uniques, toutes versions ; colonne Justificatif du CSV', () => {
+  const v1 = exp('v1', A, 1000, 50, { description: 'Lunettes : verres/monture', receipt_path: 'h/0123abcd-1111.jpg', spent_on: '2026-11-02' });
+  const v2 = exp('v2', A, 1200, 50, { description: 'Lunettes : verres/monture', receipt_path: 'h/89ef4567-2222.pdf', spent_on: '2026-11-02', supersedes: 'v1' });
+  const v3 = exp('v3', B, 500, 50, { description: '..', receipt_path: 'h/deadbeef-3333.JPG' });
+  const names = receiptNames([v3, v2, v1]);
+  assert.deepEqual([...names.values()], [
+    'justificatifs/2026-11-02 Lunettes verres monture (0123abcd).jpg',
+    'justificatifs/2026-11-02 Lunettes verres monture (89ef4567).pdf',
+    'justificatifs/2026-12-01 Justificatif (deadbeef).jpg',
+  ]);
+  const items = buildState([v1, v2, v3], [], members).items;
+  const at = (rows, i, c) => rows[i][CSV_COLUMNS.indexOf(c)];
+  const withNames = parseCsv(exportCsv({ items, nameOf: nameOfTest, receiptNames: names }));
+  assert.equal(at(withNames, 1, 'Justificatif'), 'justificatifs/2026-11-02 Lunettes verres monture (89ef4567).pdf');
+  assert.equal(at(parseCsv(exportCsv({ items, nameOf: nameOfTest })), 1, 'Justificatif'), 'oui');
+  // Réimport : colonne reconnue et ignorée, sans avertissement.
+  const r = importCsv(exportCsv({ items, nameOf: nameOfTest, receiptNames: names }), { ...OPTS, threads: [] });
+  assert.deepEqual(r.warnings, []);
+});

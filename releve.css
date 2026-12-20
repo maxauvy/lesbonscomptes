@@ -1,0 +1,37 @@
+/* Relevé imprimable : mêmes règles à l'impression depuis l'application et
+   dans le fichier releve.html de la sauvegarde ZIP (où ce fichier est recopié). */
+.releve { color: #1f2a30; background: #fff; font: 10pt/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.releve h1 { font-size: 18pt; margin: .1rem 0 .2rem; }
+.releve h1, .releve h2 { font-family: inherit; letter-spacing: 0; }
+.releve h2 { font-size: 12pt; margin: 1.4rem 0 .4rem; padding-bottom: .2rem; border-bottom: 1.5px solid #13777a; color: #13777a; }
+.releve h2 .rl-count { color: #5b6870; font-weight: 400; }
+.releve .rl-kicker { margin: 0; text-transform: uppercase; letter-spacing: .06em; font-size: 8pt; color: #13777a; font-weight: 700; }
+.releve .rl-period { margin: 0 0 .3rem; font-size: 11pt; font-weight: 600; }
+.releve p { margin: .3rem 0; }
+.releve .rl-muted { color: #5b6870; }
+.releve .rl-mono, .releve .rl-code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.releve .rl-mono { font-size: 7.5pt; word-break: break-all; }
+.releve table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+.releve th, .releve td { text-align: left; vertical-align: top; padding: .3rem .35rem; border-bottom: 1px solid #dde3e6; }
+.releve thead th { background: #eef4f4; font-weight: 700; font-size: 8pt; }
+.releve tr { break-inside: avoid; }
+.releve .rl-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.releve .rl-nowrap { white-space: nowrap; }
+.releve .rl-small { font-size: 7.5pt; white-space: nowrap; }
+.releve .rl-kv th { width: 38%; font-weight: 600; }
+.releve .rl-kv .rl-total th, .releve .rl-kv .rl-total td { font-weight: 800; font-size: 10pt; background: #eef4f4; }
+.releve a { color: #13777a; }
+.releve footer { margin-top: 1.2rem; }
+
+@media screen {
+  #print-root { display: none; }
+  body > .releve { max-width: 1000px; margin: 2rem auto; padding: 0 1rem; }
+}
+@media print {
+  @page { size: A4; margin: 14mm 12mm; }
+  body > :not(#print-root) { display: none !important; }
+  body { background: #fff !important; }
+  #print-root { display: block; }
+  .releve thead { display: table-header-group; }
+  .releve a { color: inherit; text-decoration: none; }
+}

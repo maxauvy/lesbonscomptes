@@ -1,0 +1,122 @@
+// Relevé imprimable (ou enregistrable en PDF) des dépenses et remboursements
+// sur une période, présentable à un tiers (médiateur, avocat, juge).
+// Construit nœud par nœud : jamais d'innerHTML, le texte saisi est NON FIABLE.
+// Le même document sert à l'impression et, autonome, dans la sauvegarde ZIP.
+import { formatEuros, describeNet } from './ledger.js';
+
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) n.setAttribute(k, String(v));
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return n;
+}
+const day = (ymd) => {
+  const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+const stamp = (iso) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dayBefore = (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d - 1).toLocaleDateString('sv');
+};
+
+/**
+ * @param st   ledger.statement(...)
+ * @param ctx  { householdName, members, nameOf, me, digest, receiptNames, links, closedThrough, now }
+ *   links : vrai dans la sauvegarde ZIP (liens vers les justificatifs à côté).
+ * @returns {HTMLElement} <article class="releve">
+ */
+export function statementDocument(st, ctx) {
+  const { members, nameOf } = ctx;
+  const p = { 1: members.find((m) => m.slot === 1), 2: members.find((m) => m.slot === 2) };
+  const eur = (c) => formatEuros(c);
+  const netText = (net) => {
+    const d = describeNet(net, members);
+    return d.settled ? 'personne ne doit rien à personne' : `${d.debtor.display_name} doit ${eur(d.cents)} à ${d.creditor.display_name}`;
+  };
+  const period = st.from ? `du ${day(st.from)} au ${day(st.to)}` : `jusqu’au ${day(st.to)} (depuis le début)`;
+
+  const receipt = (it) => {
+    if (!it.receipt_path) return '—';
+    const name = ctx.receiptNames?.get(it.receipt_path);
+    if (!name) return 'oui';
+    // Code court = fin du nom du fichier dans la sauvegarde ZIP (« … (4ffdfc4f).jpg »).
+    const label = `oui · ${/\(([^)]+)\)\.[a-z0-9]+$/i.exec(name)?.[1] ?? ''}`;
+    return ctx.links ? h('a', { href: name, title: name }, label) : label;
+  };
+  const what = (it) => [
+    it.kind === 'settlement' ? `Remboursement à ${members.find((m) => m.user_id !== it.author)?.display_name ?? '?'}${it.description ? ` (${it.description})` : ''}` : it.description,
+    it.history?.length ? h('span', { class: 'rl-muted' }, ` · corrigée${it.history.length > 1 ? ` ${it.history.length} fois` : ''}`) : null,
+    it.note ? h('div', { class: 'rl-muted' }, `Note : ${it.note}`) : null,
+  ];
+  const validation = (it) => {
+    if (it.status === 'accepted' && it.tacit) return `D’office${it.autoAcceptAt ? `, le ${day(it.autoAcceptAt.slice(0, 10))}` : ''} (sans réponse dans le délai convenu)`;
+    if (it.lastReview) return `${nameOf(it.lastReview.reviewer)}, le ${stamp(it.lastReview.created_at)}`;
+    return '—';
+  };
+  const table = (rows, cols) => h('table', {},
+    h('thead', {}, h('tr', {}, cols.map(([label, , cls]) => h('th', { class: cls }, label)))),
+    h('tbody', {}, rows.map((it) => h('tr', {}, cols.map(([, cell, cls]) => h('td', { class: cls }, cell(it)))))));
+  const base = [
+    ['Date', (it) => day(it.spent_on), 'rl-nowrap'],
+    ['Payé par', (it) => nameOf(it.author)],
+    ['Objet', what],
+    ['Catégorie', (it) => (it.kind === 'settlement' ? '—' : it.category)],
+    ['Montant', (it) => eur(it.amount_cents), 'rl-num'],
+    ['Part du payeur', (it) => (it.kind === 'settlement' ? '—' : `${it.author_share_pct} %`), 'rl-num'],
+    ['Dû par l’autre', (it) => eur(it.valueCents), 'rl-num'],
+  ];
+  const section = (title, rows, cols, empty, intro) => h('section', {},
+    h('h2', {}, title, rows.length ? h('span', { class: 'rl-count' }, ` (${rows.length})`) : null),
+    intro ? h('p', { class: 'rl-muted' }, intro) : null,
+    rows.length ? table(rows, cols) : h('p', { class: 'rl-muted' }, empty));
+  const sum = (rows) => rows.reduce((s, i) => s + i.amount_cents, 0);
+
+  return h('article', { class: 'releve' },
+    h('header', {},
+      h('p', { class: 'rl-kicker' }, 'Les Bons Comptes · relevé des frais'),
+      h('h1', {}, ctx.householdName || 'Frais des enfants'),
+      h('p', { class: 'rl-period' }, `Période ${period}`),
+      h('p', { class: 'rl-muted' }, `Parents : ${p[1]?.display_name} (${p[1]?.email}) et ${p[2]?.display_name} (${p[2]?.email}). `
+        + `Établi le ${stamp(ctx.now || new Date().toISOString())} par ${ctx.me.display_name}.`)),
+
+    h('section', { class: 'rl-summary' },
+      h('h2', {}, 'Synthèse'),
+      h('table', { class: 'rl-kv' }, h('tbody', {},
+        st.from ? h('tr', {}, h('th', {}, `Solde au ${day(dayBefore(st.from))}`), h('td', {}, netText(st.openingNet))) : null,
+        h('tr', {}, h('th', {}, 'Dépenses validées, payées par'), h('td', {}, `${p[1].display_name} : ${eur(st.paid[1])} · ${p[2].display_name} : ${eur(st.paid[2])}`)),
+        h('tr', {}, h('th', {}, 'À la charge de chacun, après partage'), h('td', {}, `${p[1].display_name} : ${eur(st.borne[1])} · ${p[2].display_name} : ${eur(st.borne[2])}`)),
+        h('tr', {}, h('th', {}, 'Remboursements validés, versés par'), h('td', {}, `${p[1].display_name} : ${eur(st.settled[1])} · ${p[2].display_name} : ${eur(st.settled[2])}`)),
+        h('tr', { class: 'rl-total' }, h('th', {}, `Solde au ${day(st.to)}`), h('td', {}, netText(st.closingNet))),
+        h('tr', {}, h('th', {}, 'Non comptés dans le solde'), h('td', {},
+          `${st.pending.length} en attente de validation (${eur(sum(st.pending))}) · ${st.contested.length} avec « Pas d’accord » (${eur(sum(st.contested))})`)))),
+      h('p', { class: 'rl-muted' }, 'Seul ce que l’autre parent a validé (ou ce qui a été validé d’office, selon la règle acceptée par les deux) compte dans le solde. '
+        + 'Le solde tient compte de tout ce qui précède la fin de la période.'
+        + (ctx.closedThrough ? ` Comptes arrêtés d’un commun accord au ${day(ctx.closedThrough)} : rien ne peut plus changer jusqu’à cette date.` : ''))),
+
+    section('Dépenses et remboursements validés', st.accepted,
+      [...base, ['Validé par', validation], ['Justificatif', receipt, 'rl-small']], 'Aucun sur la période.'),
+    section('En attente de validation', st.pending,
+      [...base, ['Saisi le', (it) => stamp(it.created_at), 'rl-nowrap'], ['Justificatif', receipt, 'rl-small']], 'Aucun.'),
+    section('« Pas d’accord »', st.contested,
+      [...base, ['Réponse', (it) => [`${nameOf(it.lastReview?.reviewer)}, le ${it.lastReview ? stamp(it.lastReview.created_at) : '—'}`,
+        it.lastReview?.comment ? h('div', {}, `« ${it.lastReview.comment} »`) : null]], ['Justificatif', receipt, 'rl-small']],
+      'Aucun.', 'Exclus du solde.'),
+    st.voided.length ? section('Annulés par leur auteur', st.voided,
+      [['Date', (it) => day(it.spent_on), 'rl-nowrap'], ['Payé par', (it) => nameOf(it.author)], ['Objet', what],
+        ['Montant', (it) => eur(it.amount_cents), 'rl-num'],
+        ['Annulé le', (it) => [stamp(it.voided_at), it.voided_note ? h('div', { class: 'rl-muted' }, `Motif : ${it.voided_note}`) : null]]],
+      '', 'Restent visibles mais ne comptent pas.') : null,
+
+    h('footer', {},
+      h('h2', {}, 'Vérification'),
+      h('p', {}, 'Code de vérification des dépenses : ', h('strong', { class: 'rl-code' }, ctx.digest?.short || '—'),
+        ` (${ctx.digest?.count ?? 0} événements, tout l’historique).`),
+      ctx.digest?.hex ? h('p', { class: 'rl-muted rl-mono' }, `Empreinte complète (SHA-256 chaînée) : ${ctx.digest.hex}`) : null,
+      h('p', { class: 'rl-muted' }, 'Ce code est calculé à partir de tout l’historique (saisies, corrections, validations). Les deux parents voient le même tant que rien n’a été modifié ; '
+        + 'le comparer avec celui affiché dans l’application de l’autre parent (Réglages → Vérifier que rien n’a été modifié) permet de confirmer que ce relevé n’a pas été retouché.'),
+      h('p', { class: 'rl-muted' }, 'Document établi automatiquement à partir des saisies et des validations des deux parents. Il ne remplace ni un accord, ni une décision de justice.')));
+}
