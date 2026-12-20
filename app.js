@@ -1348,7 +1348,7 @@ function sheetView() {
           });
         },
       }, field(accept ? 'Commentaire (facultatif)' : 'Qu’est-ce qui ne va pas ?', h('textarea', { name: 'comment', rows: 3, maxlength: 500, required: !accept, autofocus: !accept })),
-      h('button', { class: `btn ${accept ? 'primary' : 'danger'}`, disabled: S.busy }, accept ? 'Valider' : 'Envoyer')));
+      h('button', { class: 'btn primary', disabled: S.busy }, accept ? 'Valider' : 'Envoyer')));
   }
   if (S.sheet.type === 'void') {
     return wrap(h('h2', {}, it.kind === 'settlement' ? 'Annuler ce remboursement' : 'Annuler cette dépense'),
@@ -1426,7 +1426,7 @@ function sheetView() {
         btn('Annuler', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
       : h('div', { class: 'row actions detail-actions' },
         it.tacit ? null : btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
-        btn('Pas d’accord', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn danger'));
+        btn('Pas d’accord', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn'));
   return wrap(
     h('section', { class: 'detail-hero' },
       h('span', { class: 'author-chip' }, avatar(memberOf(it.author), 'xs'), chipText),

@@ -5,8 +5,8 @@
   --paper: #faf7f1; --surface: #ffffff; --ink: #1f2a30; --muted: #5d6870; --line: #e8e2d6;
   --p1: #13777a; --p1-ink: #ffffff; --p1-soft: #dcefee; --p1-text: #0f6466;
   --p2: #e2a21f; --p2-ink: #2b1f00; --p2-soft: #fbefd3; --p2-text: #855a00;
-  --ok: #1f6b3a; --ok-bg: #e0f2e6; --bad: #b3261e; --bad-bg: #fbe5e2; --wait: #6b5200; --wait-bg: #f8edc9;
-  --c1: #00949c; --c2: #d38f0c; /* teintes des graphiques (validées daltonisme, clair) */
+  --ok: #1b6f55; --ok-bg: #dcefe7; --bad: #b3261e; --bad-bg: #fbe5e2; --wait: #6b5200; --wait-bg: #f8edc9;
+  --c1: var(--p1); --c2: var(--p2); /* graphiques : la couleur de chaque parent, comme ses pastilles */
   --me: var(--p1); --me-ink: var(--p1-ink); --me-soft: var(--p1-soft); --me-text: var(--p1-text);
   --r-lg: 22px; --r-md: 14px; --r-sm: 10px;
   --lift: 0 1px 0 rgba(31, 42, 48, .04), 0 8px 24px -12px rgba(31, 42, 48, .18);
@@ -23,18 +23,16 @@ html[data-me="2"] { --me: var(--p2); --me-ink: var(--p2-ink); --me-soft: var(--p
   --paper: #111719; --surface: #1a2225; --ink: #e9efed; --muted: #9aaaa8; --line: #2a3437;
   --p1: #3bb5b0; --p1-ink: #04201f; --p1-soft: #15393a; --p1-text: #7fd6d1;
   --p2: #f0b941; --p2-ink: #261b00; --p2-soft: #3a2e10; --p2-text: #f3cd74;
-  --ok: #8fd8a6; --ok-bg: #173323; --bad: #f6a59c; --bad-bg: #3b1916; --wait: #f1d27a; --wait-bg: #352b0e;
+  --ok: #7fd3b4; --ok-bg: #14342b; --bad: #f6a59c; --bad-bg: #3b1916; --wait: #f1d27a; --wait-bg: #352b0e;
   --lift: none;
-  --c1: #27a29d; --c2: #c99020;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #111719; --surface: #1a2225; --ink: #e9efed; --muted: #9aaaa8; --line: #2a3437;
     --p1: #3bb5b0; --p1-ink: #04201f; --p1-soft: #15393a; --p1-text: #7fd6d1;
     --p2: #f0b941; --p2-ink: #261b00; --p2-soft: #3a2e10; --p2-text: #f3cd74;
-    --ok: #8fd8a6; --ok-bg: #173323; --bad: #f6a59c; --bad-bg: #3b1916; --wait: #f1d27a; --wait-bg: #352b0e;
+    --ok: #7fd3b4; --ok-bg: #14342b; --bad: #f6a59c; --bad-bg: #3b1916; --wait: #f1d27a; --wait-bg: #352b0e;
     --lift: none;
-    --c1: #27a29d; --c2: #c99020;
   }
 }
 
@@ -91,7 +89,8 @@ input[type=file] { padding: .5rem; }
   background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); width: 100%;
 }
 .btn.primary { background: var(--me); color: var(--me-ink); border-color: var(--me); }
-.btn.ok { background: var(--ok); color: var(--surface); border-color: var(--ok); }
+/* « Valider » : l’action principale, dans la couleur de la personne (pas un vert de plus). */
+.btn.ok { background: var(--me); color: var(--me-ink); border-color: var(--me); }
 .btn.danger { color: var(--bad); border-color: currentColor; background: transparent; }
 .btn.link { border: 0; background: transparent; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; min-height: 2.6rem; }
 .btn:disabled { opacity: .55; cursor: progress; }
