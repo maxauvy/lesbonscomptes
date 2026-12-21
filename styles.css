@@ -475,8 +475,17 @@ details.more[open] > * + * { margin-top: 1rem; }
 .check-row { display: flex; gap: .65rem; align-items: flex-start; cursor: pointer; }
 .check-row input { width: 1.3rem; height: 1.3rem; margin: .1rem 0 0; flex: none; accent-color: var(--me); }
 /* Installer l'application (accueil, réglages) */
-.install-card h2 { display: flex; align-items: center; gap: .5rem; margin-top: 0; }
-.install-card h2 .ic, .install-card h2 svg { color: var(--me-text); flex-shrink: 0; }
-.install-card .btn.link, .install-panel .btn.primary, .install-card .btn.primary { width: 100%; }
+/* Carte « Conseil » : dégradé du logo, sans ombre, pour la distinguer des comptes. */
+.install-card { position: relative; border-radius: var(--r-lg); padding: 1rem 1.2rem 1.1rem;
+  background: linear-gradient(135deg, var(--p1-soft), var(--p2-soft)); color: var(--ink); }
+.install-card .install-tag { margin: 0 0 .3rem; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--p1-text); }
+.install-card h2 { display: flex; align-items: center; gap: .5rem; margin: 0 2.2rem .35rem 0; font-size: 1.05rem; }
+.install-card h2 svg { color: var(--p1-text); flex-shrink: 0; }
+.install-card p { margin: .25rem 0; } .install-card .steps { margin: .4rem 0 .2rem; }
+.install-card .muted { color: var(--ink); opacity: .75; }
+.install-close { position: absolute; top: .65rem; right: .7rem; width: 2rem; height: 2rem; border-radius: 50%; border: 0; cursor: pointer;
+  display: grid; place-items: center; color: var(--ink); background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.install-close:hover { background: var(--surface); }
+.install-card .btn.primary, .install-panel .btn.primary { width: 100%; margin-top: .5rem; }
 .inline-icon { display: inline-flex; vertical-align: -3px; color: var(--me-text); }
 

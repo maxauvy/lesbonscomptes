@@ -573,7 +573,8 @@ with sync_playwright() as p:
     assert 'Sur iPhone ou iPad' in t and '« Partager »' in t and 'Sur l’écran d’accueil' in t and 'il faudra vous reconnecter' in t, t
     assert mp.locator('.install-card button:has-text("Installer")').count() == 0
     mp.locator('.install-card').screenshot(path=f'{OUT}/56-installer-iphone.png')
-    mp.click('.install-card button:has-text("Plus tard")'); mp.wait_for_selector('.banner.ok:has-text("Réglages")')
+    assert mp.locator('.stack > *').last.get_attribute('class') == 'install-card'  # en bas de l'accueil
+    mp.click('.install-card button[aria-label="Plus tard"]'); mp.wait_for_selector('.banner.ok:has-text("Réglages")')
     assert mp.locator('.install-card').count() == 0
     mp.reload(); mp.wait_for_selector('nav.tabbar'); mp.wait_for_timeout(300); assert mp.locator('.install-card').count() == 0
     mp.click('nav button:has-text("Réglages")'); t = mp.inner_text('.install-panel'); assert 'Sur l’écran d’accueil' in t, t

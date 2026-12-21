@@ -40,7 +40,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Rappels par e-mail** quand quelque chose attend votre réponse depuis plus d'un jour, puis tous les 3 jours au plus, et 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages*.
 - **Relevé imprimable** (PDF) sur une période, et **sauvegarde complète** (ZIP, avec les photos des justificatifs) : voir [plus bas](#relevé-imprimable-et-sauvegarde-complète).
 - **Export et import CSV**, et deux **codes de vérification** à comparer de temps en temps entre parents, pour s'assurer que personne n'a modifié le passé (*Réglages → Vérifier que rien n'a été modifié*).
-- **Installation sur le téléphone ou l'ordinateur** : une carte sur l'accueil explique le geste selon l'appareil. Avec Chrome, Edge ou Samsung Internet, un bouton « Installer » suffit. Sur iPhone et iPad : *Partager → Sur l'écran d'accueil*. Avec Safari sur Mac : *Fichier → Ajouter au Dock*. Sur iPhone et sur Mac, il faut se reconnecter une fois dans l'application installée.
+- **Installation sur le téléphone ou l'ordinateur** : un « Conseil », en bas de l'accueil, explique le geste selon l'appareil. Une fois fermé, il reste dans *Réglages*. Avec Chrome, Edge ou Samsung Internet, un bouton « Installer » suffit. Sur iPhone et iPad : *Partager → Sur l'écran d'accueil*. Avec Safari sur Mac : *Fichier → Ajouter au Dock*. Sur iPhone et sur Mac, il faut se reconnecter une fois dans l'application installée.
 
 ---
 
