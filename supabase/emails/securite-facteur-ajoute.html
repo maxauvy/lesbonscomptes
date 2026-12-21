@@ -1,0 +1,49 @@
+<!doctype html>
+<!--
+  Alerte de sécurité, à coller dans Supabase :
+  Authentication > Email Templates > « MFA factor enrolled » (notifications de sécurité) (onglet Source).
+  Sujet conseillé : Les Bons Comptes : un appareil de connexion a été ajouté
+  Envoyée par Supabase Auth (même SMTP que le code de connexion). Variables
+  utilisées : {{ .Email }} et {{ .SiteURL }} (avec le / final, pour le logo).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>Les Bons Comptes : un appareil de connexion a été ajouté</title>
+</head>
+<body style="margin:0;padding:0;background:#faf7f1">
+<div style="display:none;max-height:0;overflow:hidden">Un nouvel appareil peut désormais se connecter à votre compte.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#faf7f1">
+<tr><td align="center" style="padding:32px 16px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px">
+    <tr><td style="padding:0 4px 16px">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td style="padding-right:12px;vertical-align:middle"><img src="{{ .SiteURL }}icons/icon-192.png" width="52" height="52" alt="" style="display:block;border:0;border-radius:12px"></td>
+        <td style="vertical-align:middle;font-family:ui-rounded,SF Pro Rounded,Nunito,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#1f2a30">Les Bons Comptes</td>
+      </tr></table>
+    </td></tr>
+    <tr><td style="background:#ffffff;border:1px solid #e8e2d6;border-radius:22px;overflow:hidden">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td width="50%" height="6" style="background:#13777a;font-size:0;line-height:0">&nbsp;</td>
+        <td width="50%" height="6" style="background:#e2a21f;font-size:0;line-height:0">&nbsp;</td>
+      </tr></table>
+      <div style="padding:28px 28px 32px;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#1f2a30">
+        <h1 style="margin:0 0 12px;font-family:ui-rounded,SF Pro Rounded,Nunito,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:22px;line-height:1.3;color:#1f2a30">Un appareil de connexion a été ajouté</h1>
+        <p style="margin:0 0 16px">Un nouveau second facteur (application d’authentification) vient d’être ajouté au compte <strong>{{ .Email }}</strong>. Avec lui et un code reçu par e-mail, on peut se connecter à vos comptes partagés.</p>
+        <p style="margin:0 0 16px;padding:14px 16px;background:#fbe7e4;border-radius:14px;color:#8a2a1f"><strong>Ce n’était pas vous ?</strong> Quelqu’un a peut-être accès à votre boîte e-mail ou à votre téléphone. Agissez tout de suite :</p>
+        <ol style="margin:0 0 20px;padding-left:22px"><li style="margin:0 0 8px">Changez le mot de passe de votre boîte e-mail : c’est elle qui reçoit les codes de connexion.</li><li style="margin:0 0 8px">Prévenez l’autre parent, puis vérifiez dans l’application les derniers ajouts et validations.</li><li style="margin:0 0 8px">Prévenez la personne qui gère l’application pour qu’elle retire l’accès en cause.</li></ol>
+        <p style="margin:0 0 16px">Si c’était bien vous, il n’y a rien à faire.</p>
+        <p style="margin:24px 0 0"><a href="{{ .SiteURL }}" style="display:inline-block;background:#13777a;color:#ffffff;padding:13px 22px;border-radius:14px;text-decoration:none;font-weight:600">Ouvrir Les Bons Comptes</a></p>
+      </div>
+    </td></tr>
+    <tr><td style="padding:16px 4px 0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:#5d6870">
+      Cet e-mail est envoyé à chaque ajout ou suppression d’un appareil de connexion, pour votre sécurité. On ne peut pas le désactiver.
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>
