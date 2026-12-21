@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 011 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 012 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -489,6 +489,7 @@ test('migrations 003 à 011 : une base existante migrée est identique à schema
   const mig9 = readFileSync(new URL('../supabase/migrations/009_revenus_recurrents.sql', import.meta.url), 'utf8');
   const mig10 = readFileSync(new URL('../supabase/migrations/010_pension.sql', import.meta.url), 'utf8');
   const mig11 = readFileSync(new URL('../supabase/migrations/011_remboursements_tiers.sql', import.meta.url), 'utf8');
+  const mig12 = readFileSync(new URL('../supabase/migrations/012_accords.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -507,6 +508,7 @@ test('migrations 003 à 011 : une base existante migrée est identique à schema
   await old.exec(mig9);
   await old.exec(mig10);
   await old.exec(mig11);
+  await old.exec(mig12);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -982,4 +984,62 @@ test('remboursement par un tiers : revenu rattaché à une dépense du même foy
   await as(V2, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [dep]));
   assert.equal(await netNow() - before, 8000);                                            // positif : le parent 2 doit au parent 1
   assert.equal((await q(`select refund_of from public.entries where id = $1`, [r])).rows[0].refund_of, dep);
+});
+
+// ---------------------------------------------------------------- accord avant de dépenser
+test('accord avant de dépenser : seul l’autre parent répond, une fois ; les dépenses s’y rattachent ensuite', async () => {
+  const ask = (who, o = {}) => as(who, () => q(`insert into public.threads (household_id, kind, title, category, amount_cents, author_share_pct, due_on, entry_id)
+    values ($1,$2,$3,'Loisirs',$4,$5,$6,$7) returning id`,
+    [o.h ?? H, o.kind ?? 'agreement', o.title ?? 'Stage de ski', o.amount === undefined ? 25000 : o.amount, o.share === undefined ? 50 : o.share, o.due ?? null, o.entry ?? null])).then((r) => r.rows[0].id);
+  const spend = (who, agreement, o = {}) => as(who, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, agreement_id)
+    values ($1,$2,$3,current_date,'Stage de ski','Loisirs',50,$4) returning id`, [o.h ?? H, o.kind ?? 'expense', o.amount ?? 23800, agreement])).then((r) => r.rows[0].id);
+  const waiting = async (user) => (await q(`select kind::text, title from private.threads_for($1) where title like 'Stage%' or title like 'Matériel%'`, [user])).rows;
+
+  // Montant et partage : obligatoires pour un accord, interdits ailleurs.
+  await rejects(ask(A, { amount: null }), /threads_agreement_ok/);
+  await rejects(ask(A, { share: 120 }), /threads_agreement_ok/);
+  await rejects(ask(A, { kind: 'question' }), /threads_amount_only_agreements/);
+  const t = await ask(A, { due: '2027-01-15' });                                     // date de réponse souhaitée : permise
+  assert.deepEqual(await waiting(B), [{ kind: 'agreement', title: 'Stage de ski' }]);
+  assert.deepEqual(await waiting(A), []);
+
+  // Pas de dépense rattachée tant que l'accord n'est pas donné.
+  await rejects(spend(A, t), /bad_agreement/);
+  // Réponse : seul l'autre, sur un accord seulement ; un refus demande une raison.
+  await rejects(as(A, () => post(t, 'approved')), /cannot_answer_own_request/);
+  await rejects(as(B, () => post(t, 'declined')), /thread_posts_decline_needs_body/);
+  const question = await as(A, () => addThread(H, { title: 'Question simple' }));
+  await rejects(as(B, () => post(question, 'approved')), /not_an_agreement/);
+  await rejects(as(A, () => post(t, 'resolved')), /agreement_not_approved/);
+  await as(B, () => post(t, 'reply', 'C’est avec le club ?'));                      // une question avant de répondre
+  assert.deepEqual(await waiting(A), [{ kind: 'agreement', title: 'Stage de ski' }]);
+  await as(B, () => post(t, 'approved'));
+  await rejects(as(B, () => post(t, 'declined', 'non')), /agreement_already_answered/);
+  assert.deepEqual(await waiting(A), []);                                            // accord donné : personne n'attend
+  assert.deepEqual(await waiting(B), []);
+
+  // Plusieurs dépenses, par l'un ou l'autre ; uniquement des dépenses de ce foyer.
+  const d1 = await spend(A, t);
+  await spend(B, t, { amount: 4000 });
+  await rejects(spend(A, t, { kind: 'income' }), /entries_agreement_ok/);
+  await rejects(as(C, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, agreement_id)
+    values ($1,'expense',100,current_date,'x','Loisirs',50,$2)`, [H2, t])), /bad_agreement/);
+  // Une correction garde le rattachement ; l'accord terminé, elle reste possible.
+  await as(A, () => post(t, 'resolved'));
+  await as(A, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, agreement_id, supersedes)
+    values ($1,'expense',23500,current_date,'Stage de ski','Loisirs',50,$2,$3)`, [H, t, d1]));
+  await as(A, () => post(t, 'reopened'));
+
+  // Refus : il ferme la demande, qui ne se rouvre pas ; rien ne s'y rattache.
+  const t2 = await ask(B, { title: 'Matériel de ski', amount: 30000 });
+  await as(A, () => post(t2, 'declined', 'Trop cher cette année'));
+  await rejects(as(B, () => post(t2, 'reopened')), /agreement_declined/);
+  await rejects(as(A, () => post(t2, 'approved')), /cannot_answer_own_request|agreement_already_answered|thread_already_closed/);
+  await rejects(spend(B, t2), /bad_agreement/);
+  assert.deepEqual(await waiting(B), []);
+
+  // Rappel par e-mail : libellé « Demande d’accord ».
+  const lines = (await q(`select format('%s « %s »', case it.kind::text when 'task' then 'Tâche' when 'agreement' then 'Demande d’accord' else 'Question' end, it.title) as l
+    from private.threads_for($1) it`, [B])).rows.map((r) => r.l);
+  assert.ok(!lines.includes('Demande d’accord « Stage de ski »'));
 });

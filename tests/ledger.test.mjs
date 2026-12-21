@@ -642,3 +642,68 @@ test('remboursement par un tiers : seul le reste à charge se partage, quel que 
   assert.ok(!('refundOf' in r3.entries.find((x) => x.entry.description === 'Remboursement mutuelle')));
   assert.ok(r3.warnings.some((w) => /pas encore activé/.test(w.reason)));
 });
+
+// ---------------------------------------------------------------- accord avant de dépenser
+import { agreementState, agreementSpend } from '../ledger.js';
+
+test('accord : seul l’autre répond ; un accord donné n’attend personne ; refus = fermé', () => {
+  const t = thr('a1', A, { kind: 'agreement', title: 'Stage de ski', amount_cents: 25000, author_share_pct: 50 });
+  const view = (posts, who) => buildThreads([t], posts, who).list[0];
+  assert.equal(agreementState(view([], A)), 'waiting');
+  assert.equal(view([], A).myTurn, false);
+  assert.equal(view([], B).myTurn, true);                          // Bob doit répondre
+  const posts = [pst('q1', 'a1', B, 'reply', 'Avec le club ?')];
+  assert.equal(view(posts, A).myTurn, true);                       // question de Bob : à Alice
+  posts.push(pst('q2', 'a1', A, 'reply', 'Oui'));
+  assert.equal(view(posts, B).myTurn, true);
+  posts.push(pst('q3', 'a1', B, 'approved', null));
+  let v = view(posts, A);
+  assert.equal(agreementState(v), 'approved');
+  assert.equal(v.status, 'open');
+  assert.equal(v.myTurn, false);
+  assert.equal(view(posts, B).myTurn, false);                      // personne n'attend
+  posts.push(pst('q4', 'a1', A, 'resolved', null));
+  assert.equal(agreementState(view(posts, A)), 'done');
+  posts.push(pst('q5', 'a1', A, 'reopened', null));                // rouvrir pour une dépense oubliée
+  assert.equal(view(posts, B).myTurn, false);
+  assert.equal(agreementState(view(posts, B)), 'approved');
+
+  const refus = [pst('r1', 'a1', B, 'declined', 'Trop cher')];
+  v = view(refus, A);
+  assert.equal(agreementState(v), 'declined');
+  assert.equal(v.status, 'declined');
+  assert.equal(v.myTurn, false);
+  assert.equal(agreementState(view([pst('w1', 'a1', A, 'withdrawn', null)], A)), 'withdrawn');
+});
+
+test('accord : dépenses rattachées, total engagé et écart (les « Pas d’accord » ne comptent pas)', () => {
+  const t = { id: 'a1', amount_cents: 25000 };
+  const items = [
+    { id: 'e1', kind: 'expense', agreement_id: 'a1', amount_cents: 23800, status: 'accepted' },
+    { id: 'e2', kind: 'expense', agreement_id: 'a1', amount_cents: 4000, status: 'pending' },
+    { id: 'e3', kind: 'expense', agreement_id: 'a1', amount_cents: 9900, status: 'contested' },
+    { id: 'e4', kind: 'expense', agreement_id: null, amount_cents: 500, status: 'accepted' },
+  ];
+  const s = agreementSpend(t, items);
+  assert.deepEqual(s.items.map((i) => i.id), ['e1', 'e2', 'e3']);
+  assert.equal(s.spentCents, 27800);
+  assert.equal(s.overCents, 2800);
+  assert.equal(agreementSpend(t, items.slice(0, 1)).overCents, -1200);
+});
+
+test('accord : export CSV (montant, partage, statut, dépense rattachée) ; import ignoré', () => {
+  const t = buildThreads([thr('a1', A, { kind: 'agreement', title: 'Stage de ski', amount_cents: 25000, author_share_pct: 50 })],
+    [pst('p1', 'a1', B, 'approved', null)], A).list;
+  const items = [{ id: 'e1', kind: 'expense', author: A, agreement_id: 'a1', amount_cents: 23800, author_share_pct: 50, spent_on: '2027-02-02',
+    description: 'Stage', category: 'Loisirs', status: 'pending', created_at: ts() }];
+  const csv = exportCsv({ items, threads: t, nameOf: (id) => (id === A ? 'Alice' : 'Bob') });
+  const rows = parseCsv(csv);
+  const head = rows[0];
+  const acc = rows.find((r) => r[head.indexOf('Type')] === 'Accord');
+  assert.equal(acc[head.indexOf('Montant (€)')], '250,00');
+  assert.equal(acc[head.indexOf('Statut')], 'Accord donné');
+  const dep = rows.find((r) => r[head.indexOf('Type')] === 'Dépense');
+  assert.equal(dep[head.indexOf('À propos de')], 'Accord « Stage de ski »');
+  const imp = importCsv(csv, { myName: 'Alice', otherName: 'Bob', today: '2027-12-31', threads: [] });
+  assert.ok(imp.skipped.some((x) => /Demande d’accord/.test(x.reason)));
+});

@@ -216,7 +216,7 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
 .kv-card { padding-block: .2rem; }
 .kv-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .65rem 0; }
 .kv-row + .kv-row { border-top: 1px solid var(--line); }
-.kv-k { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-weight: 600; }
+.kv-k { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-weight: 600; flex-shrink: 0; }
 .kv-v { font-weight: 700; text-align: right; overflow-wrap: anywhere; }
 .kv-btn { width: 100%; font: inherit; color: inherit; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; }
 .link-like { color: var(--me-text); }
@@ -291,6 +291,14 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
   color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; text-align: left;
 }
 .chat-entry span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Demande d'accord : total engagé et dépenses rattachées, sous l'en-tête du fil. */
+.agreement-panel { margin: .6rem .8rem 0; background: var(--surface); border-radius: var(--r-md); box-shadow: var(--lift); padding: .7rem .9rem; display: flex; flex-direction: column; gap: .5rem; }
+.agreement-sum { display: flex; justify-content: space-between; align-items: center; gap: .6rem; font-weight: 600; font-size: .92rem; }
+.agreement-items { margin: 0; font-size: .85rem; } .agreement-items li { padding: .15rem 0; }
+.agreement-items .link-like { font: inherit; border: 0; background: none; padding: .2rem 0; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; min-height: 2rem; }
+.agreement-panel .btn { min-height: 2.8rem; }
+.kv-v .block { display: block; font-weight: 500; }
+.kv-v .over { color: var(--wait); font-weight: 700; } .kv-v .within { color: var(--ok); }
 .chat { flex: 1; list-style: none; margin: 0; padding: .8rem .8rem 1rem; display: flex; flex-direction: column; gap: 2px; }
 .day { align-self: center; margin: .9rem 0 .5rem; }
 .day span { font-size: .75rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); padding: .15rem .7rem; border-radius: 99px; }

@@ -102,6 +102,9 @@
             if (db.entries.some((e) => e.supersedes && e.supersedes === row.supersedes)) return err('entries_one_successor', '23505');
             if (row.supersedes && db.entries.find((e) => e.id === row.supersedes)?.author !== db.session.uid) return err('only_author_can_amend', '42501');
             if (row.refund_of && !db.entries.some((e) => e.id === row.refund_of && e.household_id === hh && e.kind === 'expense')) return err('bad_refund', '22023');
+            if (row.agreement_id && row.kind !== 'expense') return err('entries_agreement_ok', '23514');
+            if (row.agreement_id && !db.threads.some((t) => t.id === row.agreement_id && t.household_id === hh && t.kind === 'agreement'
+              && db.thread_posts.some((x) => x.thread_id === t.id && x.kind === 'approved'))) return err('bad_agreement', '22023');
             if (row.kind === 'pension') {
               const t = db.pension_terms.filter((x) => x.household_id === hh && x.from_month <= row.pension_month).sort((a, b) => (a.from_month < b.from_month ? 1 : -1))[0];
               if (!t || !t.amount_cents) return err('no_pension', '22023');
@@ -115,6 +118,7 @@
             if (!hh || row.household_id !== hh) return err('new row violates row-level security policy', '42501');
             if (db.threads.some((t) => t.id === row.id)) return err('duplicate', '23505');
             if (!String(row.title || '').trim()) return err('threads_title_check', '23514');
+            if (row.kind === 'agreement' && !(row.amount_cents >= 1 && row.author_share_pct >= 0 && row.author_share_pct <= 100)) return err('threads_agreement_ok', '23514');
             Object.assign(row, { author: db.session.uid, created_at: nowIso(db) });
             db.threads.push(row);
           } else if (name === 'thread_posts') {
@@ -122,10 +126,18 @@
             if (!t || t.household_id !== hh) return err('not_a_member', '42501');
             if (db.thread_posts.some((x) => x.id === row.id)) return err('duplicate', '23505');
             if (row.kind === 'reply' && !String(row.body || '').trim()) return err('thread_posts_reply_needs_body', '23514');
-            if (row.kind !== 'reply') {
+            if (row.kind === 'declined' && !String(row.body || '').trim()) return err('thread_posts_decline_needs_body', '23514');
+            const last = db.thread_posts.filter((x) => x.thread_id === t.id && x.kind !== 'reply' && x.kind !== 'approved').at(-1);
+            const open = !last || last.kind === 'reopened';
+            if (row.kind === 'approved' || row.kind === 'declined') {
+              if (t.kind !== 'agreement') return err('not_an_agreement', '22023');
+              if (t.author === db.session.uid) return err('cannot_answer_own_request', '42501');
+              if (db.thread_posts.some((x) => x.thread_id === t.id && (x.kind === 'approved' || x.kind === 'declined'))) return err('agreement_already_answered', '22023');
+              if (!open) return err('thread_already_closed', '22023');
+            } else if (row.kind !== 'reply') {
               if (t.author !== db.session.uid) return err('only_asker_can_change_status', '42501');
-              const last = db.thread_posts.filter((x) => x.thread_id === t.id && x.kind !== 'reply').at(-1);
-              const open = !last || last.kind === 'reopened';
+              if (t.kind === 'agreement' && row.kind === 'resolved' && !db.thread_posts.some((x) => x.thread_id === t.id && x.kind === 'approved')) return err('agreement_not_approved', '22023');
+              if (t.kind === 'agreement' && row.kind === 'reopened' && last?.kind === 'declined') return err('agreement_declined', '22023');
               if (row.kind === 'reopened' && open) return err('thread_not_closed', '22023');
               if (row.kind !== 'reopened' && !open) return err('thread_already_closed', '22023');
             }
