@@ -50,9 +50,12 @@ with sync_playwright() as p:
         open(os.path.join(OUT, f'{name}.webp'), 'wb').write(base64.b64decode(url.split(',', 1)[1]))
         print('capture', name)
 
+    MINI = {'1-noter', '2-valider', '4-solde'}   # vignettes de la carte « Voir à quoi ça ressemble » (page d'accueil)
+
     def shot(name):
         page.evaluate("document.querySelectorAll('.banner').forEach((e) => e.remove())")   # confirmations passagères
-        page.wait_for_timeout(450); save(name, page.screenshot())
+        page.wait_for_timeout(450); png = page.screenshot(); save(name, png)
+        if name in MINI: save(f'mini-{name}', png, width=160)
 
     def login(email, first):
         page.fill('input[name=email]', email); page.click('button:has-text("Recevoir un code")')

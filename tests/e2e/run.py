@@ -35,7 +35,8 @@ with sync_playwright() as p:
     t = txt(); assert 'Comment ça marche' in t and 'Google Authenticator' in t and 'Questions fréquentes' in t, t
     page.screenshot(path=f'{OUT}/01b-landing-full.png', full_page=True)
     # --- Page publique « À quoi ça ressemble » : depuis l'accueil, sans compte ; toutes les captures se chargent
-    page.click('.lp-hero a:has-text("Voir à quoi ça ressemble")'); page.wait_for_selector('h1:has-text("À quoi ça ressemble")')
+    page.wait_for_function("[...document.querySelectorAll('.lp-preview img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=5000)   # vignettes chargées
+    page.locator('.lp-preview').screenshot(path=f'{OUT}/01d-carte-apercu.png'); page.click('.lp-preview'); page.wait_for_selector('h1:has-text("À quoi ça ressemble")')
     assert page.locator('.ap-step').count() == 7 and page.locator('.ap-step img').count() == 8
     for img in page.locator('.ap-step img').all(): img.scroll_into_view_if_needed()          # images chargées à l'approche
     page.wait_for_function("[...document.querySelectorAll('.ap-step img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=10000)
