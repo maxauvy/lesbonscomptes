@@ -413,6 +413,8 @@ with sync_playwright() as p:
     page.locator('.item-btn:has(.item-title:text-is("Lunettes : verres/monture"))').click()
     page.wait_for_selector('.sheet .detail-hero'); page.wait_for_timeout(300); t = ' '.join(norm(page.inner_text('.sheet')).split())
     assert 'Remboursé par un tiers 50,00 €' in t and 'Reste à charge, à partager 30,00 €' in t and 'Votre part, après remboursement 15,00 €' in t and 'Remboursement reçu par vous' in t, t
+    acts = page.locator('.sheet .detail-actions')                                   # déjà validée par Alice : plus de « Valider »
+    assert acts.locator('button:has-text("Valider")').count() == 0 and acts.locator('button:has-text("Pas d’accord")').count() == 1
     page.wait_for_timeout(300); page.locator('.sheet').screenshot(path=f'{OUT}/45-depense-remboursee.png'); page.click('.sheet button:has-text("Fermer")')
     relogin('b@ex.fr'); card = page.locator('.todo-card', has_text='Remboursement : Lunettes')
     assert 'votre part 25,00' in norm(card.inner_text()), card.inner_text()

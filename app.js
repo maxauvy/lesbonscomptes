@@ -2084,7 +2084,7 @@ function sheetView() {
         }, 'btn'),
         btn('Annuler', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
       : h('div', { class: 'row actions detail-actions' },
-        it.tacit ? null : btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
+        it.status === 'accepted' ? null : btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
         btn('Pas d’accord', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn'));
   return wrap(
     h('section', { class: 'detail-hero' },
