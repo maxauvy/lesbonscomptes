@@ -474,3 +474,9 @@ details.more[open] > * + * { margin-top: 1rem; }
 /* Case à cocher sur une ligne (« Me le reproposer chaque mois ») */
 .check-row { display: flex; gap: .65rem; align-items: flex-start; cursor: pointer; }
 .check-row input { width: 1.3rem; height: 1.3rem; margin: .1rem 0 0; flex: none; accent-color: var(--me); }
+/* Installer l'application (accueil, réglages) */
+.install-card h2 { display: flex; align-items: center; gap: .5rem; margin-top: 0; }
+.install-card h2 .ic, .install-card h2 svg { color: var(--me-text); flex-shrink: 0; }
+.install-card .btn.link, .install-panel .btn.primary, .install-card .btn.primary { width: 100%; }
+.inline-icon { display: inline-flex; vertical-align: -3px; color: var(--me-text); }
+

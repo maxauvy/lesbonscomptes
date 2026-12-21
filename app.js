@@ -1062,6 +1062,8 @@ const ICONS = {
   back: ['m15 6-6 6 6 6'],
   undo: ['M9 14 4 9l5-5', 'M4 9h11a5 5 0 0 1 0 10h-3'],
   camera: ['M4 8h3l2-3h6l2 3h3v11H4z', 'M12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z'],
+  share: ['M12 3v12', 'm8 7 4-4 4 4', 'M7 10H5v11h14V10h-2'],                // « Partager » d'iPhone
+  install: ['M12 4v11', 'm7 10 5 5 5-5', 'M5 20h14'],
 };
 function icon(name, size = 20) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -1254,6 +1256,7 @@ function viewHome() {
       todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
     recurrenceCard(),
     pensionCard(),
+    installCard(),
     asks.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'Accords demandés', h('span', { class: 'count' }, String(asks.length))),
       h('ul', { class: 'cards' }, asks.map(agreementCard))) : null,
@@ -1874,6 +1877,7 @@ function viewSettings() {
     pensionPanel(),
     remindersPanel(),
     recurrencesPanel(),
+    installPanel(),
     h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
       h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
         const on = (document.documentElement.dataset.theme || 'auto') === k;
@@ -2522,6 +2526,75 @@ function tourSteps() {
       : 'Pour exporter une sauvegarde chaque mois, et revoir ce petit tour.' },
   ];
 }
+// ---------------------------------------------------------------- installation sur l'écran d'accueil
+// Chrome, Edge, Samsung Internet (Android et ordinateur) : le navigateur propose l'installation ;
+// on garde son invitation pour notre bouton « Installer ». iPhone / iPad, Safari sur Mac et
+// Firefox sur Android n'en ont pas : on explique le geste. Rien une fois l'application ouverte
+// depuis son icône (display-mode standalone).
+let installPrompt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (S.screen === 'main') render(); });
+addEventListener('appinstalled', () => { installPrompt = null; if (S.screen === 'main') render(); });
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function installPlatform() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';   // iPad : se dit « Macintosh »
+  if (installPrompt) return 'prompt';
+  if (/Android/.test(ua)) return /Firefox/.test(ua) ? 'firefox-android' : 'android';
+  if (/Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua)) return 'mac-safari';
+  return null;      // ordinateur sans invitation : déjà installée, ou navigateur qui ne sait pas (Firefox)
+}
+async function promptInstall() {
+  const e = installPrompt;
+  if (!e) return;
+  installPrompt = null;                       // une invitation ne sert qu'une fois
+  try { await e.prompt(); const { outcome } = await e.userChoice; if (outcome === 'accepted') flash('ok', 'Application installée : ouvrez-la depuis son icône.'); }
+  catch { /* refusée par le navigateur */ }
+  render();
+}
+// Le geste à faire, selon l'appareil (null : rien à proposer ici).
+function installHow(platform) {
+  const relogin = 'À la première ouverture depuis l’icône, reconnectez-vous une fois (code reçu par e-mail, puis code de sécurité).';
+  switch (platform) {
+    case 'prompt': return { lead: 'Votre navigateur peut l’installer directement.', button: true };
+    case 'ios': return { lead: 'Sur iPhone ou iPad :', steps: [
+      h('span', {}, 'Touchez ', h('span', { class: 'inline-icon' }, icon('share', 16)), ' « Partager » (en bas de Safari, ou dans le menu « … »).'),
+      'Choisissez « Sur l’écran d’accueil », puis « Ajouter ».'], note: relogin };
+    case 'mac-safari': return { lead: 'Sur Mac, avec Safari :', steps: ['Menu « Fichier », puis « Ajouter au Dock ».'], note: relogin };
+    case 'firefox-android': return { lead: 'Avec Firefox :', steps: ['Ouvrez le menu ⋮ (en haut ou en bas à droite).', 'Choisissez « Installer » ou « Ajouter à l’écran d’accueil ».'] };
+    case 'android': return { lead: 'Sur Android :', steps: ['Ouvrez le menu ⋮ du navigateur.', 'Choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».'] };
+    default: return null;
+  }
+}
+function installBody(how) {
+  return [
+    h('p', {}, how.lead),
+    how.button ? btn('Installer', promptInstall, 'primary') : null,
+    how.steps ? h('ol', { class: 'steps' }, how.steps.map((x) => h('li', {}, x))) : null,
+    how.note ? h('p', { class: 'muted small' }, how.note) : null,
+  ];
+}
+const INSTALL_WHY = 'Une icône pour l’ouvrir d’un geste, en plein écran comme une application, et la consultation même sans réseau.';
+// Accueil : une carte, tant qu'elle n'a pas été masquée sur cet appareil.
+function installCard() {
+  if (isStandalone() || LS.get('installHidden', false)) return null;
+  const how = installHow(installPlatform());
+  if (!how) return null;
+  return h('section', { class: 'panel install-card' },
+    h('h2', {}, icon('install', 20), 'Installer l’application'),
+    h('p', { class: 'muted small' }, INSTALL_WHY),
+    installBody(how),
+    h('button', { type: 'button', class: 'btn link', onclick: () => { LS.set('installHidden', true); flash('ok', 'C’est noté. Vous retrouverez la marche à suivre dans Réglages.'); render(); } }, 'Plus tard'));
+}
+// Réglages : toujours là (sauf dans l'application installée).
+function installPanel() {
+  if (isStandalone()) return null;
+  const how = installHow(installPlatform());
+  return h('section', { class: 'panel install-panel' }, h('h2', {}, 'Installer l’application'),
+    h('p', { class: 'muted small' }, INSTALL_WHY),
+    how ? installBody(how)
+      : h('p', {}, 'Sur ordinateur, Chrome et Edge proposent l’installation par une icône dans la barre d’adresse (si elle n’y est pas, l’application est peut-être déjà installée). Firefox ne sait pas installer d’application : utilisez un favori. Sur téléphone, ouvrez cette page dans le navigateur principal (Safari sur iPhone, Chrome sur Android).'));
+}
+
 function startTour() { S.tourPending = false; S.sheet = null; S.tab = 'home'; S.tour = { i: 0 }; scrollTo(0, 0); render(); }
 addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.tour) endTour(); });
 function endTour() { S.tour = null; LS.set(`toured:${S.user.id}`, true); render(); }

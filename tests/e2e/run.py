@@ -467,6 +467,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(300); page.locator('.chat-sheet').screenshot(path=f'{OUT}/54-accord-refus.png'); page.click('.chat-head .back')
     print('Accord avant de dépenser OK')
 
+    # --- Installer l'application (ordinateur, Chrome) : rien sans invitation du navigateur ; avec, un bouton « Installer »
+    page.click('nav button:has-text("Accueil")'); page.wait_for_selector('.balance')
+    assert page.locator('.install-card').count() == 0
+    page.evaluate("""() => { const e = new Event('beforeinstallprompt'); e.prompt = async () => { window.__prompted = true; };
+      e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); }""")
+    page.wait_for_selector('.install-card button:has-text("Installer")'); page.locator('.install-card').screenshot(path=f'{OUT}/55-installer-chrome.png')
+    page.click('.install-card button:has-text("Installer")'); page.wait_for_selector('.banner.ok:has-text("Application installée")')
+    assert page.evaluate('window.__prompted') is True and page.locator('.install-card').count() == 0
+    print('Installer (ordinateur) OK')
+
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')
@@ -556,6 +566,18 @@ with sync_playwright() as p:
     mp.fill('input[name=code]', '654321'); mp.click('button:has-text("Activer")'); mp.wait_for_selector('text=Créer votre espace partagé')
     assert mp.evaluate("sessionStorage.getItem('lbc.pendingFactor')") is None
     print('MFA mobile OK')
+    # Installer sur iPhone : le geste expliqué sur l'accueil ; « Plus tard » le range dans Réglages.
+    mp.fill('input[name=me]', 'Chloé'); mp.fill('input[name=pname]', 'Paul'); mp.fill('input[name=partner]', 'p@ex.fr'); mp.click('button:has-text("Créer l’espace")')
+    mp.wait_for_selector('.tour'); mp.keyboard.press('Escape'); mp.wait_for_selector('.install-card')
+    t = mp.inner_text('.install-card').replace('\u202f', ' ').replace('\xa0', ' ')
+    assert 'Sur iPhone ou iPad' in t and '« Partager »' in t and 'Sur l’écran d’accueil' in t and 'reconnectez-vous une fois' in t, t
+    assert mp.locator('.install-card button:has-text("Installer")').count() == 0
+    mp.locator('.install-card').screenshot(path=f'{OUT}/56-installer-iphone.png')
+    mp.click('.install-card button:has-text("Plus tard")'); mp.wait_for_selector('.banner.ok:has-text("Réglages")')
+    assert mp.locator('.install-card').count() == 0
+    mp.reload(); mp.wait_for_selector('nav.tabbar'); mp.wait_for_timeout(300); assert mp.locator('.install-card').count() == 0
+    mp.click('nav button:has-text("Réglages")'); t = mp.inner_text('.install-panel'); assert 'Sur l’écran d’accueil' in t, t
+    print('Installer (iPhone) OK')
     b.close()
 
 print('ERRORS:', errors if errors else 'none')
