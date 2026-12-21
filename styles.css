@@ -461,6 +461,8 @@ details.more[open] > * + * { margin-top: 1rem; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
 .tour-bubble .row > * { flex: 0 0 auto; }
 .lp-foot a { color: var(--me-text); font-weight: 600; }
+.lp-tour { margin: .8rem 0 0; } .lp-tour a { color: var(--me-text); font-weight: 600; }
+.lp-tour a::after { content: " ›"; }
 
 /* Clôture (arrêter les comptes) */
 .closure-callout .warn, .closure-panel .warn { color: var(--bad); font-weight: 600; }

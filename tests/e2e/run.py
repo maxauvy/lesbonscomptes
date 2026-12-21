@@ -34,6 +34,15 @@ with sync_playwright() as p:
     page.goto(BASE); page.wait_for_selector('input[name=email]'); shot('01-login')
     t = txt(); assert 'Comment ça marche' in t and 'Google Authenticator' in t and 'Questions fréquentes' in t, t
     page.screenshot(path=f'{OUT}/01b-landing-full.png', full_page=True)
+    # --- Page publique « À quoi ça ressemble » : depuis l'accueil, sans compte ; toutes les captures se chargent
+    page.click('.lp-hero a:has-text("Voir à quoi ça ressemble")'); page.wait_for_selector('h1:has-text("À quoi ça ressemble")')
+    assert page.locator('.ap-step').count() == 7 and page.locator('.ap-step img').count() == 8
+    for img in page.locator('.ap-step img').all(): img.scroll_into_view_if_needed()          # images chargées à l'approche
+    page.wait_for_function("[...document.querySelectorAll('.ap-step img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=10000)
+    assert all(page.locator('.ap-step img').evaluate_all("(l) => l.map((i) => !!i.alt)")), 'texte alternatif manquant'
+    page.screenshot(path=f'{OUT}/01c-apercu-full.png', full_page=True)
+    page.click('.ap-end a:has-text("Commencer")'); page.wait_for_selector('input[name=email]')
+    print('Page « À quoi ça ressemble » OK')
 
     # --- Parent A : connexion, MFA, création
     login('a@ex.fr')
