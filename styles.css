@@ -461,6 +461,20 @@ details.more[open] > * + * { margin-top: 1rem; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
 .tour-bubble .row > * { flex: 0 0 auto; }
 .lp-foot a { color: var(--me-text); font-weight: 600; }
+/* Carte « Voir à quoi ça ressemble » : trois mini-écrans en éventail, toute la carte est le lien. */
+.lp-preview { display: flex; align-items: center; gap: 1rem; margin-top: .9rem; padding: 1rem 1.1rem; border-radius: var(--r-lg);
+  background: var(--surface); box-shadow: var(--lift); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.lp-preview:hover { border-color: var(--p1); }
+.lp-preview:focus-visible { outline: 3px solid var(--p1); outline-offset: 3px; }
+.lp-thumbs { position: relative; flex: none; width: 104px; height: 86px; }
+.lp-thumbs img { position: absolute; width: 46px; height: auto; border-radius: 8px; border: 3px solid #1f2a30; box-shadow: 0 6px 14px -6px rgba(0, 0, 0, .4); }
+.lp-thumbs img:nth-child(1) { left: 0; top: 10px; transform: rotate(-8deg); }
+.lp-thumbs img:nth-child(2) { left: 29px; top: 0; z-index: 1; }
+.lp-thumbs img:nth-child(3) { left: 58px; top: 10px; transform: rotate(8deg); border-color: #3a2e10; }
+.lp-preview-text { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.lp-preview-text strong { font-family: var(--round); font-size: 1.1rem; }
+.lp-preview-text span { color: var(--muted); font-size: .9rem; }
+.lp-preview-go { margin-left: auto; color: var(--p1-text); font-size: 1.6rem; line-height: 1; }
 .lp-tour { margin: .8rem 0 0; } .lp-tour a { color: var(--me-text); font-weight: 600; }
 .lp-tour a::after { content: " ›"; }
 
