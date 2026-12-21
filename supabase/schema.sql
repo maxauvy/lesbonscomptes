@@ -358,6 +358,18 @@ begin
     raise exception 'bad_refund' using errcode = '22023';
   end if;
 
+  -- 3 quinquies) Accord avant de dépenser : une dépense rattachée à une
+  --             demande d'accord de CE foyer, que l'autre parent a acceptée
+  --             (section 17). Plusieurs dépenses par accord.
+  if new.agreement_id is not null and not exists (
+       select 1 from public.threads t
+        where t.id = new.agreement_id and t.household_id = new.household_id
+          and t.kind = 'agreement'
+          and exists (select 1 from public.thread_posts p
+                       where p.thread_id = t.id and p.kind = 'approved')) then
+    raise exception 'bad_agreement' using errcode = '22023';
+  end if;
+
   -- 3 ter) Pension : seul le parent qui la verse, selon les modalités
   --        acceptées par les deux pour ce mois-là.
   if new.kind = 'pension' then
@@ -562,8 +574,8 @@ end $$;
 --  horodatage serveur, foyer dérivé côté serveur.
 -- ---------------------------------------------------------------------
 
-create type public.thread_kind as enum ('question', 'task');
-create type public.thread_post_kind as enum ('reply', 'resolved', 'withdrawn', 'reopened');
+create type public.thread_kind as enum ('question', 'task', 'agreement');
+create type public.thread_post_kind as enum ('reply', 'resolved', 'withdrawn', 'reopened', 'approved', 'declined');
 
 create table public.threads (
   id            uuid primary key default gen_random_uuid(),
@@ -575,7 +587,7 @@ create table public.threads (
   due_on        date,
   entry_id      uuid references public.entries (id),
   created_at    timestamptz not null default now(),
-  constraint threads_due_only_tasks check (kind = 'task' or due_on is null)
+  constraint threads_due_only_tasks check (kind in ('task', 'agreement') or due_on is null)
 );
 create index threads_household_created on public.threads (household_id, created_at);
 
@@ -641,21 +653,50 @@ begin
   new.household_id := t.household_id;            -- dérivé, jamais pris du client
   new.created_at := now();
 
-  if new.kind <> 'reply' then
-    -- Règle centrale : seul le parent qui a posé la question en change le statut.
-    if t.author <> v_uid then
-      raise exception 'only_asker_can_change_status' using errcode = '42501';
+  if new.kind = 'reply' then return new; end if;
+  -- Statut : dernier changement, hors accord donné (qui laisse le fil ouvert).
+  select p.kind into v_last from public.thread_posts p
+   where p.thread_id = t.id and p.kind not in ('reply', 'approved')
+   order by p.created_at desc, p.id desc limit 1;
+  v_open := v_last is null or v_last = 'reopened';
+  -- Demande d'accord (section 17) : seul L'AUTRE parent répond, une fois,
+  -- tant qu'elle est ouverte. « Pas d'accord » la ferme.
+  if new.kind in ('approved', 'declined') then
+    if t.kind <> 'agreement' then
+      raise exception 'not_an_agreement' using errcode = '22023';
     end if;
-    select p.kind into v_last from public.thread_posts p
-     where p.thread_id = t.id and p.kind <> 'reply'
-     order by p.created_at desc, p.id desc limit 1;
-    v_open := v_last is null or v_last = 'reopened';
-    if new.kind = 'reopened' and v_open then
-      raise exception 'thread_not_closed' using errcode = '22023';
+    if t.author = v_uid then
+      raise exception 'cannot_answer_own_request' using errcode = '42501';
     end if;
-    if new.kind <> 'reopened' and not v_open then
+    if exists (select 1 from public.thread_posts p
+                where p.thread_id = t.id and p.kind in ('approved', 'declined')) then
+      raise exception 'agreement_already_answered' using errcode = '22023';
+    end if;
+    if not v_open then
       raise exception 'thread_already_closed' using errcode = '22023';
     end if;
+    return new;
+  end if;
+  -- Règle centrale : seul le parent qui a posé la question en change le statut.
+  if t.author <> v_uid then
+    raise exception 'only_asker_can_change_status' using errcode = '42501';
+  end if;
+  if t.kind = 'agreement' then
+    -- « Terminé » : seulement un accord donné. Un refus ne se rouvre pas :
+    -- on refait une demande.
+    if new.kind = 'resolved' and not exists (
+         select 1 from public.thread_posts p where p.thread_id = t.id and p.kind = 'approved') then
+      raise exception 'agreement_not_approved' using errcode = '22023';
+    end if;
+    if new.kind = 'reopened' and v_last = 'declined' then
+      raise exception 'agreement_declined' using errcode = '22023';
+    end if;
+  end if;
+  if new.kind = 'reopened' and v_open then
+    raise exception 'thread_not_closed' using errcode = '22023';
+  end if;
+  if new.kind <> 'reopened' and not v_open then
+    raise exception 'thread_already_closed' using errcode = '22023';
   end if;
   return new;
 end $$;
@@ -897,8 +938,11 @@ as $$
    order by e.spent_on, e.created_at;
 $$;
 
--- Questions et tâches ouvertes dont le dernier geste (question, réponse,
--- réouverture) vient de l'autre parent : c'est à p_user de répondre.
+-- Questions, tâches et demandes d'accord ouvertes dont le dernier geste
+-- (question, réponse, réouverture) vient de l'autre parent : c'est à p_user
+-- de répondre. Un accord donné ne demande rien à personne (fil ouvert pour
+-- y rattacher les dépenses) : seule une réponse écrite ensuite compte.
+-- (Comparaisons en texte : fonction SQL créée avant les valeurs de la section 17.)
 create or replace function private.threads_for(p_user uuid)
 returns table (kind public.thread_kind, title text, waiting_since timestamptz)
 language sql stable set search_path = ''
@@ -907,16 +951,20 @@ as $$
     from public.members me
     join public.threads t on t.household_id = me.household_id
     cross join lateral (
-      select x.author, x.created_at from (
-        select p.author, p.created_at, p.id from public.thread_posts p
-         where p.thread_id = t.id and p.kind in ('reply', 'reopened')
+      select x.author, x.created_at, x.kind from (
+        select p.author, p.created_at, p.id, p.kind::text as kind from public.thread_posts p
+         where p.thread_id = t.id
+           and (p.kind::text in ('reply', 'approved')
+                or (p.kind::text = 'reopened' and not exists (     -- rouvrir un accord donné ne demande rien
+                      select 1 from public.thread_posts a where a.thread_id = t.id and a.kind::text = 'approved')))
         union all
-        select t.author, t.created_at, t.id) x
+        select t.author, t.created_at, t.id, null) x
        order by x.created_at desc, x.id desc limit 1) g
    where me.user_id = p_user
      and g.author <> p_user
-     and coalesce((select p.kind from public.thread_posts p
-                    where p.thread_id = t.id and p.kind <> 'reply'
+     and g.kind is distinct from 'approved'
+     and coalesce((select p.kind::text from public.thread_posts p
+                    where p.thread_id = t.id and p.kind::text not in ('reply', 'approved')
                     order by p.created_at desc, p.id desc limit 1), 'reopened') = 'reopened'
    order by g.created_at;
 $$;
@@ -1002,7 +1050,8 @@ begin
     for it in select * from private.threads_for(m.user_id) loop
       n_thr := n_thr + 1;
       continue when n_thr > 10;
-      v_line := format('%s « %s »', case when it.kind = 'task' then 'Tâche' else 'Question' end, btrim(it.title));
+      v_line := format('%s « %s »', case it.kind::text when 'task' then 'Tâche'
+                                     when 'agreement' then 'Demande d’accord' else 'Question' end, btrim(it.title));
       v_th := v_th || v_li || private.html(v_line) || '</li>';
       v_tt := v_tt || '- ' || v_line || E'\n';
     end loop;
@@ -1571,5 +1620,37 @@ alter table public.entries
   add column refund_of uuid references public.entries (id),
   add constraint entries_refund_ok check (refund_of is null or kind = 'income');
 -- <<< remboursements tiers
+
+-- >>> accords (section autonome, livrée par supabase/migrations/012_accords.sql)
+-- ---------------------------------------------------------------------
+-- 17. Accord avant de dépenser
+--  Une demande d'accord est un fil (threads.kind = 'agreement') avec un
+--  montant prévu et la part de son auteur. SEUL l'autre parent répond :
+--  « D'accord » (post 'approved', le fil reste ouvert) ou « Pas d'accord »
+--  (post 'declined', avec une raison, qui ferme le fil). Contrôles dans
+--  thread_posts_guard. Les dépenses réelles s'y rattachent ensuite
+--  (entries.agreement_id, contrôle dans entries_guard), une ou plusieurs,
+--  et se valident comme toute dépense : l'accord ne compte dans aucun solde.
+--  L'auteur le marque « terminé » (resolved) ou l'annule (withdrawn).
+-- ---------------------------------------------------------------------
+
+alter table public.threads
+  add column amount_cents integer,
+  add column author_share_pct smallint,
+  add constraint threads_agreement_ok check (kind <> 'agreement' or (
+        coalesce(amount_cents, 0) between 1 and 100000000
+    and coalesce(author_share_pct, -1) between 0 and 100
+    and entry_id is null)),
+  add constraint threads_amount_only_agreements check (
+    kind = 'agreement' or (amount_cents is null and author_share_pct is null));
+
+alter table public.thread_posts
+  add constraint thread_posts_decline_needs_body check (
+    kind <> 'declined' or char_length(btrim(coalesce(body, ''))) > 0);
+
+alter table public.entries
+  add column agreement_id uuid references public.threads (id),
+  add constraint entries_agreement_ok check (agreement_id is null or kind = 'expense');
+-- <<< accords
 
 commit;

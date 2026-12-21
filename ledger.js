@@ -364,7 +364,7 @@ export const IMPORT_MAX_ROWS = 2000;
 export const CSV_COLUMNS = ['Date', 'Type', 'Par', 'Description', 'Catégorie', 'Montant (€)',
   'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut', 'Note', 'Échéance', 'À propos de', 'Justificatif'];
 
-const TYPE_LABEL = { expense: 'Dépense', income: 'Revenu', settlement: 'Remboursement', pension: 'Pension', question: 'Question', task: 'Tâche', reply: 'Réponse' };
+const TYPE_LABEL = { expense: 'Dépense', income: 'Revenu', settlement: 'Remboursement', pension: 'Pension', question: 'Question', task: 'Tâche', agreement: 'Accord', reply: 'Réponse' };
 
 /** Découpe un texte CSV en lignes de cellules (guillemets, "" et sauts de ligne gérés). */
 export function parseCsv(text) {
@@ -420,6 +420,7 @@ export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) 
   const day = (iso) => String(iso ?? '').slice(0, 10);
   const byTime = (a, b) => (a.spent_on === b.spent_on ? (a.created_at < b.created_at ? -1 : 1) : a.spent_on < b.spent_on ? -1 : 1);
   const descOf = new Map(items.map((it) => [it.id, it.description || '']));
+  const agreementOf = new Map(threads.filter((t) => t.kind === 'agreement').map((t) => [t.id, t.title]));
   for (const it of [...items].sort(byTime)) {
     const settle = it.kind === 'settlement';
     const pension = it.kind === 'pension';
@@ -431,15 +432,18 @@ export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) 
       'Part du payeur (%)': settle || pension ? '' : it.author_share_pct, 'Dû par l’autre (€)': pension ? '' : euros(otherOwesCents(it)),
       Statut: { accepted: it.tacit ? `Validé${e} d’office` : settle || pension ? 'Reçu' : `Validé${e}`, pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
       Note: it.note || '',
-      'À propos de': it.refundHead ? (descOf.get(it.refundHead) ?? descOf.get(it.refund_of) ?? '') : '',
+      'À propos de': it.refundHead ? (descOf.get(it.refundHead) ?? descOf.get(it.refund_of) ?? '')
+        : it.agreement_id && agreementOf.has(it.agreement_id) ? `Accord « ${agreementOf.get(it.agreement_id)} »` : '',
       Justificatif: it.receipt_path ? (receiptNames?.get(it.receipt_path) ?? 'oui') : '' });
   }
-  const tStatus = (t) => (t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');
+  const tStatus = (t) => (t.kind === 'agreement' ? AGREEMENT_STATUS[agreementState(t)]
+    : t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');
   for (const t of [...threads].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))) {
     push({ ...blank(), Date: day(t.created_at), Type: TYPE_LABEL[t.kind], Par: nameOf(t.author), Description: t.title,
       Catégorie: t.category || '', Statut: tStatus(t), Note: t.body || '', Échéance: t.due_on || '',
+      'Montant (€)': t.kind === 'agreement' ? euros(t.amount_cents) : '', 'Part du payeur (%)': t.kind === 'agreement' ? t.author_share_pct : '',
       'À propos de': t.entry_id ? (descOf.get(t.entryHead ?? t.entry_id) ?? descOf.get(t.entry_id) ?? '') : '' });
-    for (const p of (t.posts || []).filter((x) => x.kind === 'reply')) {
+    for (const p of (t.posts || []).filter((x) => x.kind === 'reply' || x.kind === 'declined')) {
       push({ ...blank(), Date: day(p.created_at), Type: 'Réponse', Par: nameOf(p.author), Description: t.title, Note: p.body || '' });
     }
   }
@@ -486,6 +490,7 @@ function kindOf(v) {
   if (t.startsWith('pension')) return 'pension';
   if (t === 'question') return 'question';
   if (t.startsWith('tache')) return 'task';
+  if (t.startsWith('accord')) return 'agreement';
   if (t.startsWith('reponse')) return 'reply';
   return null;
 }
@@ -562,6 +567,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense, Revenu, Remboursement, Question, Tâche ou Réponse).`);
     const isTalk = kind === 'question' || kind === 'task' || kind === 'reply';
     if (kind === 'pension') return skip('Pension : se saisit dans l’appli, mois par mois (accueil, carte « Pension »).');
+    if (kind === 'agreement') return skip('Demande d’accord : se fait dans l’appli (Questions), pour que l’autre parent y réponde.');
 
     const payer = norm(get('payer'));
     if (payer && payer !== 'moi' && payer !== me) {
@@ -674,7 +680,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
 // ---------------------------------------------------------------------
 
 const ENTRY_FIELDS = ['id', 'household_id', 'author', 'kind', 'supersedes', 'amount_cents', 'spent_on',
-  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'recurrence_id', 'pension_month', 'refund_of', 'created_at'];
+  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'recurrence_id', 'pension_month', 'refund_of', 'agreement_id', 'created_at'];
 const REVIEW_FIELDS = ['id', 'entry_id', 'reviewer', 'decision', 'comment', 'created_at'];
 
 function canonical(type, row, fields) {
@@ -705,7 +711,7 @@ export function journalDigest(entries, reviews, subtle = globalThis.crypto.subtl
 
 // Empreinte séparée pour les discussions : l'empreinte du journal (déjà
 // notée par les parents) ne change pas quand on discute.
-const THREAD_FIELDS = ['id', 'household_id', 'author', 'kind', 'title', 'body', 'due_on', 'entry_id', 'category', 'created_at'];
+const THREAD_FIELDS = ['id', 'household_id', 'author', 'kind', 'title', 'body', 'due_on', 'entry_id', 'category', 'amount_cents', 'author_share_pct', 'created_at'];
 const POST_FIELDS = ['id', 'thread_id', 'author', 'kind', 'body', 'created_at'];
 
 export function discussionDigest(threads, posts, subtle = globalThis.crypto.subtle) {
@@ -720,7 +726,31 @@ export function discussionDigest(threads, posts, subtle = globalThis.crypto.subt
 // dernier "geste" (création, réponse, réouverture) :
 //   geste de l'auteur  -> l'autre parent doit répondre ;
 //   geste de l'autre   -> l'auteur doit dire si la réponse lui convient.
+// Demande d'accord : SEUL l'autre parent répond (approved / declined, une
+// fois). « Pas d'accord » ferme le fil ; un accord donné le laisse ouvert
+// pour y rattacher les dépenses, sans rien demander à personne (comme
+// private.threads_for côté base) : seule une réponse écrite ensuite compte.
 // ---------------------------------------------------------------------
+
+/** État d'une demande d'accord : waiting | approved | declined | done | withdrawn. */
+export function agreementState(t) {
+  if (t.status === 'withdrawn') return 'withdrawn';
+  if (t.decision?.kind === 'declined') return 'declined';
+  if (t.decision?.kind === 'approved') return t.status === 'resolved' ? 'done' : 'approved';
+  return 'waiting';
+}
+const AGREEMENT_STATUS = { waiting: 'En attente de réponse', approved: 'Accord donné', declined: 'Pas d’accord', done: 'Terminé', withdrawn: 'Retirée' };
+
+/**
+ * Dépenses rattachées à un accord (versions courantes, S.view.items) et
+ * total engagé : les « Pas d'accord » ne comptent pas. overCents > 0 :
+ * au-dessus du montant prévu ; < 0 : en dessous.
+ */
+export function agreementSpend(t, items) {
+  const list = items.filter((i) => i.kind === 'expense' && i.agreement_id === t.id);
+  const spentCents = list.filter((i) => i.status !== 'contested').reduce((s, i) => s + i.amount_cents, 0);
+  return { items: list, spentCents, overCents: spentCents - t.amount_cents };
+}
 
 const byTime = (a, b) => (a.created_at === b.created_at ? (a.id < b.id ? -1 : 1) : (a.created_at < b.created_at ? -1 : 1));
 
@@ -747,22 +777,27 @@ export function buildThreads(threads, posts, userId, entries = []) {
   }
   const list = threads.map((t) => {
     const ps = (postsBy.get(t.id) ?? []).slice().sort(byTime);
-    const lastStatus = ps.filter((p) => p.kind !== 'reply').at(-1);
+    const lastStatus = ps.filter((p) => p.kind !== 'reply' && p.kind !== 'approved').at(-1);
     const status = !lastStatus || lastStatus.kind === 'reopened' ? 'open' : lastStatus.kind;
-    const gestures = ps.filter((p) => p.kind === 'reply' || p.kind === 'reopened');
+    const decision = ps.find((p) => p.kind === 'approved' || p.kind === 'declined') ?? null;
+    const approved = decision?.kind === 'approved';
+    const gestures = ps.filter((p) => p.kind === 'reply' || p.kind === 'approved' || (p.kind === 'reopened' && !approved));
     const lastGesture = gestures.at(-1) ?? t;
-    const askerTurn = lastGesture.author !== t.author;  // l'autre a répondu en dernier
+    // L'autre a répondu en dernier (un accord donné ne demande rien à personne).
+    const askerTurn = lastGesture.kind !== 'approved' && lastGesture.author !== t.author;
+    const otherTurn = lastGesture.kind !== 'approved' && lastGesture.author === t.author;
     const mine = t.author === userId;
     const lastActivity = (ps.at(-1) ?? t).created_at;
     const entryHead = t.entry_id ? currentEntryId(t.entry_id, entries, successor) : null;
     return {
       ...t,
       posts: ps,
-      status,                                  // open | resolved | withdrawn
+      status,                                  // open | resolved | withdrawn | declined
+      decision,                                // demande d'accord : post approved / declined, ou null
       closedBy: lastStatus && status !== 'open' ? lastStatus : null,
       mine,
       askerTurn,
-      myTurn: status === 'open' && (mine ? askerTurn : !askerTurn),
+      myTurn: status === 'open' && (mine ? askerTurn : otherTurn),
       replyCount: ps.filter((p) => p.kind === 'reply').length,
       lastActivity,
       entryHead,

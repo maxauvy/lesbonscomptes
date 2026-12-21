@@ -421,6 +421,52 @@ with sync_playwright() as p:
     card.locator('button:has-text("Valider")').click(); page.wait_for_selector('.banner.ok')
     print('Remboursement par un tiers OK')
 
+    # --- Accord avant de dépenser : Bob demande l'accord d'Alice pour un stage (250 €, 50/50), puis rattache la dépense réelle
+    page.click('nav button:has-text("Questions")'); page.click('button:has-text("Poser une question")')
+    page.click('.sheet .seg button:has-text("Accord")'); page.wait_for_selector('.sheet input[name=t_amount]')
+    page.fill('.sheet input[name=t_title]', 'Stage de ski de février'); page.fill('.sheet input[name=t_amount]', '250')
+    page.click('.sheet .cats-pick label:has-text("Loisirs")')
+    assert 'Votre part : ≈ 125,00 €, celle d’Alice : ≈ 125,00 €' in norm(page.inner_text('.sheet')), page.inner_text('.sheet')
+    page.locator('.sheet').screenshot(path=f'{OUT}/50-accord-demande.png')
+    page.click('.sheet button:has-text("Demander l’accord d’Alice")'); page.wait_for_selector('.chat-sheet')
+    t = norm(page.inner_text('.chat-sheet')); assert 'En attente d’Alice' in t and '≈ 250,00 € prévus · moitié-moitié' in t and 'Retirer la demande' in t, t
+    page.click('.chat-head .back')
+    relogin('a@ex.fr'); page.wait_for_selector('.agreement-card'); t = norm(page.inner_text('.agreement-card'))
+    assert 'Bob demande votre accord' in t and 'Stage de ski de février' in t and 'votre part ≈ 125,00 €' in t, t
+    page.locator('.agreement-card').screenshot(path=f'{OUT}/51-accord-accueil.png')
+    page.click('.agreement-card button:has-text("D’accord")'); page.wait_for_selector('.banner.ok:has-text("rattacher")')
+    assert page.locator('.agreement-card').count() == 0
+    relogin('b@ex.fr'); page.click('nav button:has-text("Questions")')
+    page.locator('.item-btn', has_text='Stage de ski de février').click(); page.wait_for_selector('.agreement-panel')
+    t = norm(page.inner_text('.agreement-panel')); assert 'Dépensé : 0,00 € sur ≈ 250,00 €' in t and 'Rien encore' in t, t
+    page.click('.agreement-panel button:has-text("Saisir une dépense de cet accord")')
+    assert page.input_value('input[name=amount]') == '250' and page.input_value('input[name=desc]') == 'Stage de ski de février'
+    t = norm(page.inner_text('#app')); assert 'Rattachée à l’accord « Stage de ski de février », donné par Alice le ' in t and 'Invalid' not in t, t
+    page.fill('input[name=amount]', '238'); shot('52-accord-depense')
+    page.click('button:has-text("Enregistrer et envoyer")'); page.wait_for_selector('.banner.ok')
+    relogin('a@ex.fr'); page.click('nav button:has-text("Dépenses")'); page.click('.seg button:text-is("Tout")')
+    page.locator('.item-btn:has(.item-title:text-is("Stage de ski de février"))').click(); page.wait_for_selector('.sheet .detail-hero')
+    page.wait_for_timeout(300); t = ' '.join(norm(page.inner_text('.sheet')).split())
+    assert 'Accord « Stage de ski de février » : ≈ 250,00 €' in t and 'donné par vous' in t and 'Dans l’accord (12,00 € de moins que prévu)' in t, t
+    page.evaluate("() => { const s = document.querySelector('.sheet'); s.scrollTop = s.scrollHeight; }"); page.wait_for_timeout(200)
+    page.locator('.sheet').screenshot(path=f'{OUT}/53-accord-validation.png')
+    page.click('.sheet .kv-btn:has-text("Accord")'); page.wait_for_selector('.agreement-panel')
+    t = norm(page.inner_text('.agreement-panel')); assert 'Dépensé : 238,00 € sur ≈ 250,00 €' in t and 'Dans l’accord' in t and 'à valider' in t, t
+    assert page.locator('.agreement-panel button:has-text("Saisir une dépense")').count() == 1      # l'un ou l'autre peut en rattacher
+    page.click('.chat-head .back')
+    # Refus : Alice demande ; Bob doit dire pourquoi ; la demande est close.
+    page.click('nav button:has-text("Questions")'); page.click('button:has-text("Poser une question")')
+    page.click('.sheet .seg button:has-text("Accord")'); page.fill('.sheet input[name=t_title]', 'Matériel de ski'); page.fill('.sheet input[name=t_amount]', '300')
+    page.click('.sheet button:has-text("Demander l’accord de Bob")'); page.wait_for_selector('.chat-sheet'); page.click('.chat-head .back')
+    relogin('b@ex.fr'); page.locator('.agreement-card', has_text='Matériel de ski').locator('button:has-text("Pas d’accord ou question")').click()
+    page.wait_for_selector('.chat-sheet'); page.click('.chat-actions button:has-text("Pas d’accord")')
+    page.wait_for_selector('.banner.bad:has-text("pourquoi")')
+    page.fill('textarea[name=reply]', 'On loue sur place, c’est moins cher'); page.click('.chat-actions button:has-text("Pas d’accord")')
+    page.wait_for_selector('.banner.ok:has-text("Réponse envoyée")')
+    t = norm(page.inner_text('.chat-sheet')); assert 'répondu « Pas d’accord »' in t and 'On loue sur place' in t and 'D’accord' not in t.replace('Pas d’accord', ''), t
+    page.wait_for_timeout(300); page.locator('.chat-sheet').screenshot(path=f'{OUT}/54-accord-refus.png'); page.click('.chat-head .back')
+    print('Accord avant de dépenser OK')
+
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')

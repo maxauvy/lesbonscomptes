@@ -7,6 +7,7 @@ import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
   closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
+  agreementState, agreementSpend,
 } from './ledger.js';
 import { makeZip } from './zip.js';
 import { statementDocument } from './releve.js';
@@ -75,6 +76,16 @@ const ERR = {
   bad_receipt_path: 'Fichier joint invalide.',
   bad_recurrence: 'Mouvement de chaque mois introuvable : actualisez.',
   bad_refund: 'Ce remboursement doit être rattaché à une dépense de votre espace.',
+  bad_agreement: 'Cet accord n’a pas (encore) été donné, ou n’est pas de votre espace : actualisez.',
+  entries_agreement_ok: 'Seule une dépense se rattache à un accord.',
+  not_an_agreement: 'Ce n’est pas une demande d’accord.',
+  cannot_answer_own_request: 'C’est à l’autre parent de répondre à votre demande.',
+  agreement_already_answered: 'Cette demande a déjà reçu une réponse : actualisez.',
+  agreement_not_approved: 'Pas encore d’accord : vous pouvez seulement retirer la demande.',
+  agreement_declined: 'Demande refusée : faites-en une nouvelle si besoin.',
+  thread_posts_decline_needs_body: 'Écrivez d’abord pourquoi dans le message, puis « Pas d’accord ».',
+  threads_agreement_ok: 'Montant prévu et partage obligatoires.',
+  threads_amount_only_agreements: 'Seules les demandes d’accord ont un montant.',
   entries_refund_ok: 'Seul un revenu peut être rattaché à une dépense.',
   no_pension: 'Aucune pension convenue pour ce mois : fixez-la d’abord ensemble (Réglages → Pension alimentaire).',
   not_the_payer: 'Seul le parent qui verse la pension enregistre les versements.',
@@ -97,7 +108,7 @@ const ERR = {
   bad_entry_link: 'Dépense introuvable dans cet espace.',
   thread_posts_reply_needs_body: 'Écrivez un message.',
   threads_title_check: 'Titre obligatoire (120 caractères maximum).',
-  threads_due_only_tasks: 'Seules les tâches ont une échéance.',
+  threads_due_only_tasks: 'Seules les tâches et les demandes d’accord ont une date.',
   threads_category_check: 'Catégorie invalide.',
   no_change: 'C’est déjà la règle en vigueur.',
   bad_days: 'Durée invalide (de 1 à 90 jours).',
@@ -139,6 +150,8 @@ const S = {
   pensionTerms: [], pensionAvailable: false,
   // Remboursements par un tiers (migration 011) : colonne entries.refund_of.
   refundsAvailable: false,
+  // Accord avant de dépenser (migration 012) : colonne entries.agreement_id.
+  agreementsAvailable: false,
 };
 let channel = null;
 let pollTimer = null;
@@ -179,6 +192,7 @@ async function route() {
     Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews,
       threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length,
       refundsAvailable: (cache.entries || []).some((e) => 'refund_of' in e),
+      agreementsAvailable: (cache.entries || []).some((e) => 'agreement_id' in e),
       pensionTerms: cache.pensionTerms || [], pensionAvailable: !!cache.household && 'pension_proposed_by' in cache.household, household: cache.household || null });
     S.me = S.members.find((m) => m.user_id === cache.uid);
     recompute();
@@ -271,6 +285,12 @@ async function probeRefunds() {
   if (error && !missingTable(error)) throw error;
   S.refundsAvailable = !error;
 }
+// Accord avant de dépenser : la colonne existe-t-elle (migration 012) ?
+async function probeAgreements() {
+  const { error } = await S.sb.from('entries').select('agreement_id').limit(1);
+  if (error && !missingTable(error)) throw error;
+  S.agreementsAvailable = !error;
+}
 async function fetchRecurrences() {
   try {
     const rows = await fetchAll('recurrences');
@@ -310,7 +330,7 @@ async function refreshData() {
         if (!isInviteePending()) { flash('ok', `${other().display_name} a rejoint l’espace.`); subscribe(); }
       }
     }
-    const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule(), probeRefunds()]);
+    const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule(), probeRefunds(), probeAgreements()]);
     Object.assign(S, { entries, reviews, threads, posts, recurrences, lastSync: new Date() });
     LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, household: S.household });
     recompute();
@@ -1217,6 +1237,10 @@ function viewHome() {
   // Les 5 plus récentes, plus toute contestation encore ouverte (pour ne pas l'oublier).
   const recent = rest.slice(0, 5);
   recent.push(...rest.slice(5).filter((i) => i.status === 'contested'));
+  // Demandes d'accord qui attendent MA réponse : une carte chacune, avec « D'accord » en un clic.
+  const mineToAnswer = (t) => t.kind === 'agreement' && !t.mine && t.myTurn && agreementState(t) === 'waiting' && !t.posts.length;
+  const asks = (S.tview?.list || []).filter(mineToAnswer);
+  const turns = (S.tview?.list || []).filter((t) => t.myTurn && !mineToAnswer(t));
   return h('div', { class: 'stack' },
     isInviteePending() ? inviteCallout() : null,
     ruleProposal() && ruleProposal().by !== S.user.id && !isInviteePending() ? ruleProposalCard() : null,
@@ -1230,8 +1254,11 @@ function viewHome() {
       todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
     recurrenceCard(),
     pensionCard(),
-    S.tview?.myTurnCount ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${S.tview.myTurnCount})`),
-      h('ul', { class: 'list' }, S.tview.list.filter((t) => t.myTurn).map(threadRow))) : null,
+    asks.length ? h('section', { class: 'todo' },
+      h('h2', { class: 'sec-head' }, 'Accords demandés', h('span', { class: 'count' }, String(asks.length))),
+      h('ul', { class: 'cards' }, asks.map(agreementCard))) : null,
+    turns.length ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${turns.length})`),
+      h('ul', { class: 'list' }, turns.map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
         : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour enregistrer ce que vous avez payé ; l’autre parent validera.')));
@@ -1529,6 +1556,10 @@ function viewAdd() {
   const fromRec = !amend && d.recurrence_id ? (S.recurrences || []).find((r) => r.id === d.recurrence_id) : null;
   // Remboursement par un tiers (mutuelle…) : un revenu rattaché à une dépense.
   const refundFor = income && d.refund_of ? S.view.items.find((x) => x.id === (d.refundHead || d.refund_of)) : null;
+  // Accord avant de dépenser : les accords donnés et encore ouverts (plus celui de la dépense corrigée).
+  const agreements = kind === 'expense' && S.agreementsAvailable && S.tview
+    ? S.tview.list.filter((t) => t.kind === 'agreement' && (agreementState(t) === 'approved' || t.id === d.agreement_id)) : [];
+  const agreementFor = d.agreement_id ? agreements.find((t) => t.id === d.agreement_id) : null;
   const share0 = Number(v('share', d.author_share_pct ?? 50));
   const PRESETS = ['0', '30', '50', '70'];
   const preset0 = v('sharep', PRESETS.includes(String(share0)) ? String(share0) : 'autre');
@@ -1583,6 +1614,10 @@ function viewAdd() {
       };
       if (shared && d.recurrence_id) row.recurrence_id = d.recurrence_id;   // correction, ou échéance d'un modèle
       if (income && d.refund_of) row.refund_of = d.refund_of;
+      if (kind === 'expense') {
+        const a = fd.has('agreement') ? String(fd.get('agreement')) : d.agreement_id;
+        if (a) row.agreement_id = a;
+      }
       if (shared) {
         Object.assign(row, {
           description: String(fd.get('desc')).trim(), category: String(fd.get('cat')),
@@ -1614,13 +1649,16 @@ function viewAdd() {
   h('header', { class: 'add-head' },
     h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon('back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
     h('h1', {}, amend ? { expense: 'Corriger la dépense', income: 'Corriger le revenu', settlement: 'Corriger le remboursement' }[kind]
-      : fromRec ? 'Enregistrer ce mois-ci' : d.refund_of ? 'Remboursement reçu' : 'Ajouter')),
+      : fromRec ? 'Enregistrer ce mois-ci' : d.refund_of ? 'Remboursement reçu' : agreementFor ? 'Dépense de l’accord' : 'Ajouter')),
   amend ? h('div', { class: 'callout' }, `L’ancienne version reste visible, et ${o.display_name} devra valider la nouvelle.`) : null,
   fromRec ? h('div', { class: 'callout' }, `Mouvement de chaque mois « ${fromRec.description} » : modifiez ce qui change ce mois-ci.`) : null,
   refundFor && !amend ? h('div', { class: 'callout refund-callout' },
     h('p', {}, `Pour « ${refundFor.description} » : ${formatEuros(refundFor.amount_cents)}, payé${isMine(refundFor) ? 's par vous' : `s par ${nameOf(refundFor.author)}`}`
       + `${refundFor.refundedCents ? `, déjà ${formatEuros(refundFor.refundedCents)} remboursés` : ''}.`),
     h('p', { class: 'muted small' }, `Indiquez ce que VOUS avez reçu (mutuelle, CAF, comité d’entreprise…). Il se partage comme la dépense : au final, seul le reste à charge est partagé.`)) : null,
+  agreementFor && !amend ? h('div', { class: 'callout' },
+    h('p', {}, `Rattachée à l’accord « ${agreementFor.title} », donné par ${agreementFor.mine ? nameOf(agreementFor.decision.author) : 'vous'} le ${fmtDay(dayKey(agreementFor.decision.created_at))} pour ≈\u00a0${formatEuros(agreementFor.amount_cents)}.`),
+    (() => { const sp = agreementSpend(agreementFor, S.view.items); return sp.items.length ? h('p', { class: 'muted small' }, `Déjà rattaché : ${formatEuros(sp.spentCents)}.`) : null; })()) : null,
   h('div', { class: 'seg' }, [['expense', 'Dépense'], S.recurrencesAvailable || income ? ['income', 'Revenu'] : null, ['settlement', 'Remboursement']].filter(Boolean).map(([k, l]) =>
     h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend || !!fromRec || !!d.refund_of, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
   h('section', { class: 'panel add-amount' },
@@ -1638,6 +1676,10 @@ function viewAdd() {
   shared || amend ? h('section', { class: 'panel add-fields' },
     shared ? field(income ? 'Quoi ?' : 'Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''),
       placeholder: income ? 'ex. Allocation de rentrée scolaire' : 'ex. Cantine novembre' })) : null,
+    agreements.length ? field('Accord (facultatif)', h('select', { name: 'agreement' },
+      h('option', { value: '', selected: !v('agreement', d.agreement_id || '') }, 'Aucun'),
+      agreements.map((t) => h('option', { value: t.id, selected: v('agreement', d.agreement_id || '') === t.id }, `${t.title} (≈\u00a0${formatEuros(t.amount_cents)})`))),
+    'Une dépense que vous aviez décidée ensemble : elle s’y rattache, et l’écart avec le montant prévu se voit.') : null,
     amend ? field('Motif de la correction (visible par l’autre parent)', h('input', { name: 'note', maxlength: 500, value: v('note', '') })) : null) : null,
   result,
   // Le reste a des valeurs par défaut raisonnables (aujourd'hui, « Autre », moitié-moitié) :
@@ -2060,6 +2102,15 @@ function sheetView() {
     if (error) return flash('err', errText(error));
     window.open(data.signedUrl, '_blank', 'noopener');
   } }, h('span', { class: 'kv-k' }, icon('file', 18), it.kind === 'income' ? 'Justificatif' : 'Ticket ou facture'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
+  // Accord avant de dépenser : rappel de l'accord, et écart entre ses dépenses et le montant prévu.
+  const agreement = it.agreement_id && S.tview ? S.tview.list.find((t) => t.id === it.agreement_id) : null;
+  const agreementSp = agreement ? agreementSpend(agreement, S.view.items) : null;
+  const agreementRow = agreement ? h('button', { type: 'button', class: 'kv-row kv-btn', onclick: () => { S.sheet = { type: 'thread', id: agreement.id }; render(); } },
+    h('span', { class: 'kv-k' }, 'Accord'),
+    h('span', { class: 'kv-v' }, h('span', { class: 'link-like' }, `« ${agreement.title} » : ≈\u00a0${formatEuros(agreement.amount_cents)}`),
+      agreement.decision?.kind === 'approved' ? h('span', { class: 'block small muted' }, `donné par ${agreement.decision.author === S.user.id ? 'vous' : nameOf(agreement.decision.author)} le ${fmtDay(dayKey(agreement.decision.created_at))}`) : null,
+      h('span', { class: `block small ${agreementSp.overCents > 0 ? 'over' : 'within'}` },
+        agreementSp.items.length > 1 ? `${agreementGap(agreementSp)}, pour ${agreementSp.items.length} dépenses (${formatEuros(agreementSp.spentCents)})` : agreementGap(agreementSp)))) : null;
   // Remboursement par un tiers : lien entre la dépense et ses remboursements.
   const refundOf = it.refund_of ? S.view.items.find((x) => x.id === it.refundHead) : null;
   const refundLinks = h('div', {},
@@ -2093,7 +2144,7 @@ function sheetView() {
       h('p', { class: 'big-amount' }, formatEuros(it.amount_cents)),
       live ? statusChip(it) : h('span', { class: 'chip' }, 'Annulée')),
     timeline,
-    h('section', { class: 'panel kv-card' }, lines.map(([k, v]) => h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v))), receipt, refundLinks),
+    h('section', { class: 'panel kv-card' }, lines.map(([k, v]) => h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v))), agreementRow, receipt, refundLinks),
     refundBtn,
     it.history?.length ? h('details', { class: 'panel history' }, h('summary', {}, `Modifications précédentes (${it.history.length})`),
       h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
@@ -2109,11 +2160,24 @@ function sheetView() {
 // ---------------------------------------------------------------- questions / tâches
 // Règle (imposée par la base) : chacun répond, mais SEUL le parent qui a posé
 // la question peut la marquer comme répondue / faite, la retirer ou la rouvrir.
-const KIND = { question: { one: 'Question', done: 'Répondue', doneVerb: 'Marquer comme répondue' }, task: { one: 'Tâche', done: 'Faite', doneVerb: 'Marquer comme faite' } };
+const KIND = { question: { one: 'Question', done: 'Répondue', doneVerb: 'Marquer comme répondue' }, task: { one: 'Tâche', done: 'Faite', doneVerb: 'Marquer comme faite' },
+  agreement: { one: 'Demande d’accord', done: 'Terminée', doneVerb: 'Marquer comme terminée' } };
+const NOUN = { question: 'question', task: 'tâche', agreement: 'demande' };
+// « de Bob », « d’Alice » (élision devant une voyelle ou un h).
+const deName = (n) => (/^[aeiouyhàâäéèêëîïôöûüÿ]/i.test(n) ? `d’${n}` : `de ${n}`);
 const draftOf = (key) => S.compose[key] ?? '';
 const keep = (key) => ({ 'data-keep': key, oninput: (e) => { S.compose[key] = e.target.value; } });
 
 function threadChip(t) {
+  if (t.kind === 'agreement') {
+    const st = agreementState(t);
+    if (st === 'approved') return h('span', { class: 'chip ok' }, 'Accord donné');
+    if (st === 'done') return h('span', { class: 'chip ok' }, 'Terminée');
+    if (st === 'declined') return h('span', { class: 'chip bad' }, 'Pas d’accord');
+    if (st === 'withdrawn') return h('span', { class: 'chip' }, 'Retirée');
+    if (t.myTurn) return h('span', { class: 'chip wait' }, t.mine ? 'Question à voir' : 'Votre accord ?');
+    return h('span', { class: 'chip' }, `En attente ${deName(t.mine ? other().display_name : nameOf(t.author))}`);
+  }
   if (t.status === 'resolved') return h('span', { class: 'chip ok' }, KIND[t.kind].done);
   if (t.status === 'withdrawn') return h('span', { class: 'chip' }, 'Retirée');
   if (t.mine) return t.askerTurn ? h('span', { class: 'chip wait' }, 'Réponse à valider') : h('span', { class: 'chip' }, `En attente de ${other().display_name}`);
@@ -2128,12 +2192,16 @@ function threadPreview(t) {
   if (!last) return t.body ? `${t.mine ? 'Vous' : nameOf(t.author)} : ${t.body}` : (t.mine ? 'Pas encore de réponse' : `${KIND[t.kind].one} de ${nameOf(t.author)}`);
   const who = last.author === S.user.id ? 'Vous' : nameOf(last.author);
   if (last.kind === 'reply') return `${who} : ${last.body}`;
+  if (last.kind === 'approved') return who === 'Vous' ? 'Vous avez donné votre accord' : `${who} a donné son accord`;
+  if (last.kind === 'declined') return `${who === 'Vous' ? 'Vous n’êtes' : `${who} n’est`} pas d’accord : ${last.body}`;
+  if (t.kind === 'agreement') return `${who} ${{ resolved: 'a marqué la demande comme terminée', withdrawn: 'a retiré la demande', reopened: 'a rouvert la demande' }[last.kind]}`;
   return `${who} ${{ resolved: t.kind === 'task' ? 'a marqué la tâche comme faite' : 'a marqué la question comme répondue', withdrawn: 'a retiré la demande', reopened: 'a rouvert la demande' }[last.kind]}`;
 }
 function threadRow(t, { hideCategory = false } = {}) {
   const e = linkedEntry(t);
-  const tags = [t.kind === 'task' ? 'Tâche' : null, hideCategory ? null : t.category,
-    t.due_on && t.status === 'open' ? `pour le ${fmtDay(t.due_on)}` : null,
+  const waiting = t.kind === 'agreement' && agreementState(t) === 'waiting';
+  const tags = [t.kind === 'task' ? 'Tâche' : t.kind === 'agreement' ? `Accord · ≈\u00a0${formatEuros(t.amount_cents)}` : null, hideCategory ? null : t.category,
+    t.due_on && t.status === 'open' && (t.kind === 'task' || waiting) ? `${waiting ? 'réponse avant le' : 'pour le'} ${fmtDay(t.due_on)}` : null,
     e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.kind === 'pension' ? itemTitle(e) : e.description} »` : null].filter(Boolean).join(' · ');
   return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}` },
     h('button', { class: 'item-btn', type: 'button', 'aria-label': `${t.title}${t.myTurn ? ' (à vous)' : ''}`, onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
@@ -2144,7 +2212,7 @@ function threadRow(t, { hideCategory = false } = {}) {
         tags ? h('span', { class: 'item-sub' }, tags) : null),
       h('div', { class: 'item-side' },
         h('span', { class: 'when' }, fmtWhen(t.lastActivity)),
-        t.myTurn ? h('span', { class: 'turn-dot', title: 'À vous' }) : t.status !== 'open' ? threadChip(t) : null)));
+        t.myTurn ? h('span', { class: 'turn-dot', title: 'À vous' }) : t.status !== 'open' || t.kind === 'agreement' ? threadChip(t) : null)));
 }
 
 const GROUPED = '*groupes';   // valeur du menu Catégorie : toutes, regroupées
@@ -2191,12 +2259,27 @@ function newThreadSheet() {
   const kind = draftOf('new:kind') || 'question';
   const cat = draftOf('new:cat') || entry?.category || 'Autre';
   const o = other();
-  return sheetWrap(h('h2', {}, entry ? `Question sur ${{ expense: 'une dépense', income: 'un revenu', settlement: 'un remboursement', pension: 'un versement de pension' }[entry.kind]}` : 'Nouvelle question ou tâche'),
+  const agree = kind === 'agreement';
+  // Demande d'accord : parts estimées en direct, d'après le montant prévu et le partage.
+  const parts = h('span', { class: 'hint' }, '');
+  const upd = () => {     // les champs gardent leur saisie dans S.compose (keep) avant que l'événement remonte au formulaire
+    if (!agree) return;
+    const cents = parseEuros(draftOf('new:amount'));
+    const share = Math.min(100, Math.max(0, Number(draftOf('new:share') || 50)));
+    parts.textContent = cents ? `Votre part : ≈\u00a0${formatEuros(Math.round(cents * share / 100))}, celle ${deName(o.display_name)} : ≈\u00a0${formatEuros(cents - Math.round(cents * share / 100))}.`
+      : '50 % = moitié-moitié.';
+  };
+  upd();
+  const kinds = [['question', 'Question'], ['task', 'Tâche'], S.agreementsAvailable && !entry ? ['agreement', 'Accord'] : null].filter(Boolean);
+  return sheetWrap(h('h2', {}, entry ? `Question sur ${{ expense: 'une dépense', income: 'un revenu', settlement: 'un remboursement', pension: 'un versement de pension' }[entry.kind]}`
+    : agree ? 'Demande d’accord' : 'Nouvelle question ou tâche'),
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
-    h('div', { class: 'seg' }, [['question', 'Question'], ['task', 'Tâche']].map(([k, l]) =>
+    h('div', { class: 'seg' }, kinds.map(([k, l]) =>
       h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': String(kind === k), onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
+    agree ? h('p', { class: 'muted small' }, `Avant une dépense exceptionnelle. Rien ne compte dans le solde tant que les dépenses réelles ne sont pas saisies.`) : null,
     h('form', {
       class: 'stack',
+      oninput: upd,
       onsubmit: (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.target);
@@ -2204,28 +2287,42 @@ function newThreadSheet() {
           id: uuid(), household_id: S.members[0].household_id, kind,
           title: String(fd.get('t_title')).trim(),
           body: String(fd.get('t_body') || '').trim() || null,
-          due_on: kind === 'task' ? (String(fd.get('t_due') || '') || null) : null,
+          due_on: kind === 'task' || agree ? (String(fd.get('t_due') || '') || null) : null,
           entry_id: entry ? entry.id : null,
           category: String(fd.get('t_cat') || cat),
         };
         if (!row.title) return flash('err', ERR.threads_title_check);
+        if (agree) {
+          row.amount_cents = parseEuros(fd.get('t_amount'));
+          if (!row.amount_cents) return flash('err', 'Montant prévu invalide (ex. 250 ou 249,90).');
+          row.author_share_pct = Math.min(100, Math.max(0, Math.round(Number(fd.get('t_share')))));
+        }
         busy(async () => {
           const sent = await submitRow('thread', row);
-          for (const k of ['new:kind', 'new:title', 'new:body', 'new:due', 'new:cat']) delete S.compose[k];
+          for (const k of ['new:kind', 'new:title', 'new:body', 'new:due', 'new:cat', 'new:amount', 'new:share']) delete S.compose[k];
           S.sheet = sent ? { type: 'thread', id: row.id } : null;
           if (sent) flash('ok', `${KIND[kind].one} envoyée à ${o.display_name}.`);
         });
       },
     },
-    field(kind === 'task' ? 'Que faut-il faire ?' : 'Votre question',
+    field(kind === 'task' ? 'Que faut-il faire ?' : agree ? 'Pour quoi ?' : 'Votre question',
       h('input', { name: 't_title', required: true, maxlength: 120, autocomplete: 'off', value: draftOf('new:title'), ...keep('new:title'),
-        placeholder: kind === 'task' ? 'ex. Prendre rendez-vous chez le dentiste' : (entry ? 'ex. C’est pour quel enfant ?' : 'ex. As-tu pris rendez-vous chez le médecin ?') })),
-    field('Détails (facultatif)', h('textarea', { name: 't_body', rows: 3, maxlength: 2000, value: draftOf('new:body'), ...keep('new:body') })),
-    kind === 'task' ? field('Pour le (facultatif)', h('input', { name: 't_due', type: 'date', min: todayLocal(), value: draftOf('new:due'), ...keep('new:due') })) : null,
+        placeholder: kind === 'task' ? 'ex. Prendre rendez-vous chez le dentiste' : agree ? 'ex. Stage de ski de février'
+          : (entry ? 'ex. C’est pour quel enfant ?' : 'ex. As-tu pris rendez-vous chez le médecin ?') })),
+    agree ? h('div', { class: 'row' },
+      field('Montant prévu (€)', h('input', { name: 't_amount', required: true, inputmode: 'decimal', autocomplete: 'off', placeholder: 'ex. 250', value: draftOf('new:amount'), ...keep('new:amount') })),
+      field('Votre part, en %', h('input', { name: 't_share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: draftOf('new:share') || '50', ...keep('new:share') }))) : null,
+    agree ? parts : null,
+    field(agree ? 'Précisions (facultatif)' : 'Détails (facultatif)', h('textarea', { name: 't_body', rows: 3, maxlength: 2000, value: draftOf('new:body'), ...keep('new:body'),
+      placeholder: agree ? 'ex. Avec le club, du 10 au 14 février.' : null })),
+    kind === 'task' || agree ? field(agree ? 'Réponse souhaitée avant le (facultatif)' : 'Pour le (facultatif)',
+      h('input', { name: 't_due', type: 'date', min: todayLocal(), value: draftOf('new:due'), ...keep('new:due') })) : null,
     h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
       CATEGORIES.map((c) => pick('t_cat', c, c, cat === c, { onchange: () => { S.compose['new:cat'] = c; } }))),
-    h('p', { class: 'hint' }, `${o.display_name} pourra répondre. Vous seul(e) pourrez ensuite la marquer comme ${kind === 'task' ? 'faite' : 'répondue'}, si la réponse vous convient.`),
-    h('button', { class: 'btn primary', disabled: S.busy }, 'Envoyer')));
+    h('p', { class: 'hint' }, agree
+      ? `${o.display_name} répondra « D’accord » ou « Pas d’accord » (en disant pourquoi). Ensuite, les dépenses réelles s’y rattachent, une ou plusieurs, et se valident comme les autres.`
+      : `${o.display_name} pourra répondre. Vous seul(e) pourrez ensuite la marquer comme ${kind === 'task' ? 'faite' : 'répondue'}, si la réponse vous convient.`),
+    h('button', { class: 'btn primary', disabled: S.busy }, agree ? `Demander l’accord ${deName(o.display_name)}` : 'Envoyer')));
 }
 
 function threadSheet() {
@@ -2234,16 +2331,20 @@ function threadSheet() {
   const K = KIND[t.kind];
   const key = `reply:${t.id}`;
   const e = linkedEntry(t);
-  const noun = t.kind === 'task' ? 'tâche' : 'question';
+  const noun = NOUN[t.kind];
+  const agree = t.kind === 'agreement';
+  const st = agree ? agreementState(t) : null;
   const close = () => { S.sheet = null; render(); };
   const send = (kind) => {
     const body = draftOf(key).trim() || null;
     if (kind === 'reply' && !body) return flash('err', ERR.thread_posts_reply_needs_body);
+    if (kind === 'declined' && !body) { flash('err', ERR.thread_posts_decline_needs_body); return document.querySelector('textarea[name=reply]')?.focus(); }
     busy(async () => {
       const ok = await submitRow('post', { id: uuid(), thread_id: t.id, household_id: t.household_id, kind, body });
       delete S.compose[key];
       S.sheet = { type: 'thread', id: t.id, toBottom: true };   // revient en bas du fil
-      if (ok && kind !== 'reply') flash('ok', { resolved: `${K.one} marquée comme ${K.done.toLowerCase()}.`, withdrawn: `${K.one} retirée.`, reopened: `${K.one} rouverte.` }[kind]);
+      if (ok && kind !== 'reply') flash('ok', { resolved: `${K.one} marquée comme ${K.done.toLowerCase()}.`, withdrawn: `${K.one} retirée.`, reopened: `${K.one} rouverte.`,
+        approved: `C’est noté : ${nameOf(t.author)} peut maintenant rattacher les dépenses.`, declined: `Réponse envoyée à ${nameOf(t.author)}.` }[kind]);
     });
   };
 
@@ -2256,7 +2357,8 @@ function threadSheet() {
     if (day !== prevDay) { nodes.push(h('li', { class: 'day' }, h('span', {}, fmtDayLabel(p.created_at)))); prevDay = day; }
     if (p.kind !== 'reply' && p.kind !== 'opening') {
       const who = p.author === S.user.id ? 'Vous avez' : `${nameOf(p.author)} a`;
-      const what = { resolved: `marqué la ${noun} comme ${K.done.toLowerCase()}`, withdrawn: `retiré la ${noun}`, reopened: `rouvert la ${noun}` }[p.kind];
+      const what = { resolved: `marqué la ${noun} comme ${K.done.toLowerCase()}`, withdrawn: `retiré la ${noun}`, reopened: `rouvert la ${noun}`,
+        approved: `donné ${p.author === S.user.id ? 'votre' : 'son'} accord`, declined: 'répondu « Pas d’accord »' }[p.kind];
       nodes.push(h('li', { class: `event ${p.kind}` },
         h('span', { class: 'event-pill' }, `${who} ${what} · ${fmtTime(p.created_at)}`),
         p.body ? h('span', { class: 'event-body' }, `« ${p.body} »`) : null));
@@ -2275,14 +2377,15 @@ function threadSheet() {
       h('div', { class: 'msg-col' },
         h('div', { class: `bubble${p.kind === 'opening' ? ' opening' : ''}` },
           p.kind === 'opening' ? [
-            h('span', { class: 'opening-tag' }, [K.one, t.category, t.due_on ? `pour le ${fmtDay(t.due_on)}` : null].filter(Boolean).join(' · ')),
+            h('span', { class: 'opening-tag' }, [K.one, t.category, t.due_on ? `${agree ? 'réponse avant le' : 'pour le'} ${fmtDay(t.due_on)}` : null].filter(Boolean).join(' · ')),
             h('strong', { class: 'opening-title' }, t.title),
+            agree ? h('span', { class: 'opening-body' }, agreementTerms(t)) : null,
             p.body ? h('span', { class: 'opening-body' }, p.body) : null,
           ] : p.body),
         last ? h('span', { class: 'msg-meta' }, mine ? fmtTime(p.created_at) : `${nameOf(p.author)} · ${fmtTime(p.created_at)}`) : null)));
   });
 
-  const statusBar = t.mine
+  const statusBar = agree ? agreementBar(t, st, send) : t.mine
     ? h('div', { class: 'chat-actions' },
       t.status === 'open'
         ? [h('button', { type: 'button', class: `pill${t.askerTurn ? ' on' : ''}`, disabled: S.busy, onclick: () => send('resolved') }, `✓ ${K.doneVerb}`),
@@ -2306,16 +2409,84 @@ function threadSheet() {
       h('button', { type: 'button', class: 'back', 'aria-label': 'Retour', onclick: close }, '‹'),
       h('div', { class: 'chat-head-main' },
         h('span', { class: 'chat-title' }, t.title),
-        h('span', { class: 'chat-sub' }, threadChip(t), ` ${K.one} de ${t.mine ? 'vous' : nameOf(t.author)}`)),
+        h('span', { class: 'chat-sub' }, threadChip(t), ` ${K.one} ${t.mine ? 'de vous' : deName(nameOf(t.author))}`)),
       avatar(other())),
     e ? h('button', { type: 'button', class: 'chat-entry', onclick: () => { S.sheet = { type: 'detail', id: e.id }; render(); } },
       h('span', {}, `À propos de : ${itemTitle(e)}`), h('span', { class: 'amount' }, formatEuros(e.amount_cents))) : null,
+    agree && (st === 'approved' || st === 'done') ? agreementSpendPanel(t, st) : null,
     h('ul', { class: 'chat', 'aria-live': 'polite' }, nodes),
     h('div', { class: 'chat-foot' },
       statusBar,
       h('form', { class: 'composer', onsubmit: (ev) => { ev.preventDefault(); send('reply'); } },
         ta,
         h('button', { class: 'send', disabled: S.busy, 'aria-label': 'Envoyer' }, '↑')))));
+}
+
+// ---------------------------------------------------------------- accord avant de dépenser
+// « ≈ 250,00 € · moitié-moitié » (parts du point de vue de l'utilisateur).
+function agreementTerms(t) {
+  const mineShare = t.mine ? t.author_share_pct : 100 - t.author_share_pct;
+  const myPart = Math.round(t.amount_cents * mineShare / 100);
+  return `≈\u00a0${formatEuros(t.amount_cents)} prévus · ${mineShare === 50 ? 'moitié-moitié' : `${mineShare} % pour vous`} · votre part ≈\u00a0${formatEuros(myPart)}`;
+}
+// Écart entre les dépenses rattachées et le montant prévu, en mots.
+function agreementGap(sp) {
+  if (!sp.items.length) return 'Aucune dépense rattachée pour l’instant';
+  if (sp.overCents > 0) return `${formatEuros(sp.overCents)} au-dessus de l’accord`;
+  if (sp.overCents < 0) return `Dans l’accord (${formatEuros(-sp.overCents)} de moins que prévu)`;
+  return 'Pile le montant prévu';
+}
+function agreementSpendPanel(t, st) {
+  const sp = agreementSpend(t, S.view.items);
+  return h('section', { class: 'agreement-panel' },
+    h('div', { class: 'agreement-sum' },
+      h('span', {}, `Dépensé : ${formatEuros(sp.spentCents)} sur ≈\u00a0${formatEuros(t.amount_cents)}`),
+      h('span', { class: `chip ${sp.overCents > 0 ? 'wait' : sp.items.length ? 'ok' : ''}` }, sp.overCents > 0 ? `${formatEuros(sp.overCents)} au-dessus` : sp.items.length ? 'Dans l’accord' : 'Rien encore')),
+    sp.items.length ? h('ul', { class: 'plain agreement-items' }, sp.items.map((it) => h('li', {},
+      h('button', { type: 'button', class: 'link-like', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
+        `${fmtDay(it.spent_on)} · ${it.description} · ${formatEuros(it.amount_cents)} (${isMine(it) ? 'vous' : nameOf(it.author)}${it.status === 'pending' ? ', à valider' : it.status === 'contested' ? ', pas d’accord' : ''})`)))) : null,
+    st === 'approved' ? btn('Saisir une dépense de cet accord', () => startAgreementExpense(t), 'btn primary') : null);
+}
+// Une dépense pré-remplie et rattachée à l'accord (montant : ce qui reste du prévu).
+function startAgreementExpense(t) {
+  const left = t.amount_cents - agreementSpend(t, S.view.items).spentCents;
+  S.addFrom = S.tab === 'add' ? S.addFrom : S.tab;
+  S.draft = { kind: 'expense', description: t.title.slice(0, 200), category: t.category,
+    author_share_pct: t.mine ? t.author_share_pct : 100 - t.author_share_pct, agreement_id: t.id,
+    amount_cents: left > 0 ? left : null, _more: false };
+  S.ctx.kind = 'expense'; S.tab = 'add'; S.sheet = null; render();
+}
+// Boutons du fil d'une demande d'accord : l'autre répond ; l'auteur termine, retire ou rouvre.
+function agreementBar(t, st, send) {
+  const pill = (label, kind, on = false) => h('button', { type: 'button', class: `pill${on ? ' on' : ''}`, disabled: S.busy, onclick: () => send(kind) }, label);
+  if (!t.mine) {
+    if (st === 'waiting' && t.status === 'open') {
+      return h('div', {}, h('div', { class: 'chat-actions' }, pill('✓ D’accord', 'approved', true), pill('Pas d’accord', 'declined')),
+        h('p', { class: 'chat-note' }, 'Pas d’accord : écrivez d’abord pourquoi dans le message. Une question ? Répondez simplement.'));
+    }
+    return st === 'approved' ? h('p', { class: 'chat-note' }, `Vous avez donné votre accord : ${nameOf(t.author)} ou vous pouvez y rattacher les dépenses.`) : null;
+  }
+  if (st === 'waiting') return h('div', { class: 'chat-actions' }, pill('Retirer la demande', 'withdrawn'));
+  if (st === 'approved') return h('div', { class: 'chat-actions' }, pill(`✓ ${KIND.agreement.doneVerb}`, 'resolved'), pill('Annuler', 'withdrawn'));
+  if (st === 'declined') return h('p', { class: 'chat-note' }, 'Pas d’accord : refaites une demande si les choses changent.');
+  return h('div', { class: 'chat-actions' }, pill('Rouvrir la demande', 'reopened'));
+}
+// Accueil : une demande d'accord qui attend MA réponse, avec le montant et ma part.
+function agreementCard(t) {
+  return h('li', { class: 'item todo-card agreement-card' },
+    h('button', { type: 'button', class: 'item-btn', onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
+      avatar(memberOf(t.author)),
+      h('div', { class: 'item-main' },
+        h('span', { class: 'item-sub' }, `${nameOf(t.author)} demande votre accord`),
+        h('span', { class: 'item-title' }, t.title),
+        h('span', { class: 'item-sub' }, [t.category, t.due_on ? `réponse avant le ${fmtDay(t.due_on)}` : null].filter(Boolean).join(' · ')),
+        h('span', { class: 'item-sub' }, agreementTerms(t)))),
+    h('div', { class: 'todo-actions' },
+      btn('D’accord', () => busy(async () => {
+        const ok = await submitRow('post', { id: uuid(), thread_id: t.id, household_id: t.household_id, kind: 'approved', body: null });
+        if (ok) flash('ok', `C’est noté : ${nameOf(t.author)} peut maintenant rattacher les dépenses.`);
+      }), 'ok'),
+      btn('Pas d’accord ou question', () => { S.sheet = { type: 'thread', id: t.id }; render(); }, 'btn')));
 }
 
 function viewMain() {
