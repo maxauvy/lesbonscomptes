@@ -73,7 +73,7 @@ export function statementDocument(st, ctx) {
     const late = months.filter((m) => m.status === 'late').reduce((n, m) => n + m.missing, 0);
     return h('section', {},
       h('h2', {}, 'Pension alimentaire'),
-      h('p', { class: 'rl-muted' }, 'Suivie à part : elle n’entre pas dans le solde des frais ci-dessus.'
+      h('p', { class: 'rl-muted' }, 'Elle est suivie à part et n’entre pas dans le solde des frais ci-dessus.'
         + (late ? ` Retard sur la période : ${eur(late)}.` : '')),
       months.length ? table(months, [
         ['Mois', (m) => monthLabel(m.month)],
@@ -128,9 +128,9 @@ export function statementDocument(st, ctx) {
           `${st.pending.length} en attente de validation (${eur(sum(st.pending))}) · ${st.contested.length} avec « Pas d’accord » (${eur(sum(st.contested))})`)))),
       h('p', { class: 'rl-muted' }, 'Seul ce que l’autre parent a validé (ou ce qui a été validé d’office, selon la règle acceptée par les deux) compte dans le solde. '
         + 'Le solde tient compte de tout ce qui précède la fin de la période. '
-        + '« Part de l’auteur » : la part que garde à sa charge le parent qui a payé (ou, pour un revenu, qu’il garde) ; '
-        + '« Dû par l’autre » est négatif pour un revenu : c’est alors celui qui l’a reçu qui doit cette part à l’autre.'
-        + (ctx.closedThrough ? ` Comptes arrêtés d’un commun accord au ${day(ctx.closedThrough)} : rien ne peut plus changer jusqu’à cette date.` : ''))),
+        + '« Part de l’auteur » est la part que le parent qui a payé garde à sa charge (pour un revenu, celle qu’il garde). '
+        + '« Dû par l’autre » est négatif pour un revenu, car c’est alors celui qui l’a reçu qui doit cette part à l’autre.'
+        + (ctx.closedThrough ? ` Les comptes ont été arrêtés d’un commun accord au ${day(ctx.closedThrough)}. Rien ne peut plus changer avant cette date.` : ''))),
 
     section('Dépenses et remboursements validés', st.accepted,
       [...base, ['Validé par', validation], ['Justificatif', receipt, 'rl-small']], 'Aucun sur la période.'),
@@ -152,7 +152,7 @@ export function statementDocument(st, ctx) {
       h('p', {}, 'Code de vérification des dépenses : ', h('strong', { class: 'rl-code' }, ctx.digest?.short || '—'),
         ` (${ctx.digest?.count ?? 0} événements, tout l’historique).`),
       ctx.digest?.hex ? h('p', { class: 'rl-muted rl-mono' }, `Empreinte complète (SHA-256 chaînée) : ${ctx.digest.hex}`) : null,
-      h('p', { class: 'rl-muted' }, 'Ce code est calculé à partir de tout l’historique (saisies, corrections, validations). Les deux parents voient le même tant que rien n’a été modifié ; '
-        + 'le comparer avec celui affiché dans l’application de l’autre parent (Réglages → Vérifier que rien n’a été modifié) permet de confirmer que ce relevé n’a pas été retouché.'),
+      h('p', { class: 'rl-muted' }, 'Ce code est calculé à partir de tout l’historique (saisies, corrections, validations). Les deux parents voient le même tant que rien n’a été modifié. '
+        + 'En le comparant avec celui qu’affiche l’application de l’autre parent (Réglages → Vérifier que rien n’a été modifié), on peut confirmer que ce relevé n’a pas été retouché.'),
       h('p', { class: 'rl-muted' }, 'Document établi automatiquement à partir des saisies et des validations des deux parents. Il ne remplace ni un accord, ni une décision de justice.')));
 }

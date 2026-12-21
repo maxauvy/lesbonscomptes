@@ -570,7 +570,7 @@ with sync_playwright() as p:
     mp.fill('input[name=me]', 'Chloé'); mp.fill('input[name=pname]', 'Paul'); mp.fill('input[name=partner]', 'p@ex.fr'); mp.click('button:has-text("Créer l’espace")')
     mp.wait_for_selector('.tour'); mp.keyboard.press('Escape'); mp.wait_for_selector('.install-card')
     t = mp.inner_text('.install-card').replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'Sur iPhone ou iPad' in t and '« Partager »' in t and 'Sur l’écran d’accueil' in t and 'reconnectez-vous une fois' in t, t
+    assert 'Sur iPhone ou iPad' in t and '« Partager »' in t and 'Sur l’écran d’accueil' in t and 'il faudra vous reconnecter' in t, t
     assert mp.locator('.install-card button:has-text("Installer")').count() == 0
     mp.locator('.install-card').screenshot(path=f'{OUT}/56-installer-iphone.png')
     mp.click('.install-card button:has-text("Plus tard")'); mp.wait_for_selector('.banner.ok:has-text("Réglages")')

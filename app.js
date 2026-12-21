@@ -68,7 +68,7 @@ const ERR = {
   household_incomplete: 'L’autre parent n’a pas encore rejoint l’espace (base à mettre à jour : migration 003).',
   no_invitation: 'Aucune invitation valide pour votre adresse e-mail.',
   household_full: 'Cet espace a déjà ses deux parents.',
-  same_email: 'Indiquez l’adresse e-mail de l’AUTRE parent.',
+  same_email: 'Indiquez l’adresse e-mail de l’autre parent, pas la vôtre.',
   invalid_email: 'Adresse e-mail invalide.',
   mfa_required: 'Le code de sécurité est requis.',
   email_not_confirmed: 'Adresse e-mail non vérifiée.',
@@ -433,7 +433,7 @@ async function submitRow(t, row) {
   await flushQueue();
   await refreshData();
   const stuck = S.queue.some((i) => i.row.id === row.id);
-  if (stuck) flash('ok', 'Enregistré sur cet appareil : sera envoyé dès que la connexion revient.');
+  if (stuck) flash('ok', 'Enregistré sur cet appareil. Ce sera envoyé dès le retour de la connexion.');
   return !stuck;
 }
 
@@ -517,32 +517,32 @@ function landing(form) {
     h('section', { class: 'card lp-hero' },
       h('div', { class: 'lp-brand' }, logoMark(96), h('strong', {}, 'Les Bons Comptes')),
       h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
-      h('p', { class: 'lp-lead' }, 'Pour les parents séparés : chacun note ce qu’il a payé pour les enfants, l’autre valide. Les comptes restent clairs et à jour pour tous les deux.'),
+      h('p', { class: 'lp-lead' }, 'Pensé pour les parents séparés. Chacun note ce qu’il a payé pour les enfants, l’autre valide, et les comptes restent clairs et à jour pour tous les deux.'),
       form,
-      h('p', { class: 'muted small' }, 'Pas de mot de passe : un code vous est envoyé par e-mail. Déjà inscrit ? Même chemin.')),
+      h('p', { class: 'muted small' }, 'Pas de mot de passe à retenir. Vous recevez un code par e-mail, que ce soit votre première visite ou non.')),
     h('section', { class: 'lp-block' }, h('h2', {}, 'Comment ça marche'),
       h('ol', { class: 'lp-steps' },
-        step(1, 'plus', 'Chacun note ce qu’il a payé', 'Cantine, pharmacie, judo… Le montant et « pour quoi », c’est tout. Ou un remboursement versé à l’autre.'),
-        step(2, 'check', 'L’autre valide, ou répond « Pas d’accord »', 'En un geste. S’il n’est pas d’accord, il dit pourquoi ; la dépense peut être corrigée.'),
-        step(1, 'home', 'Le compte est toujours à jour', 'Seul ce qui est validé par les deux compte. Une question à poser ? Il y a un fil de discussion pour ça, sans contester.'))),
+        step(1, 'plus', 'Chacun note ce qu’il a payé', 'Cantine, pharmacie, judo… Il suffit du montant et de ce que c’était. Un remboursement à l’autre parent se note de la même façon.'),
+        step(2, 'check', 'L’autre valide, ou répond « Pas d’accord »', 'Il valide d’un clic. S’il n’est pas d’accord, il explique pourquoi et la dépense peut être corrigée.'),
+        step(1, 'home', 'Les comptes restent à jour', 'Seules les dépenses validées entrent dans le solde. Pour une simple question, il y a un fil de discussion, sans avoir à contester.'))),
     h('section', { class: 'lp-block' }, h('h2', {}, 'Ce que l’application garantit'),
       h('ul', { class: 'lp-promises' },
-        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Personne ne valide à votre place. '), 'Chacun valide uniquement ce que l’autre a noté, jamais ses propres dépenses.')),
-        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Rien ne s’efface. '), 'Une correction crée une nouvelle version, une annulation reste visible. L’historique est le même pour les deux.')),
-        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Vos données restent entre vous deux. '), 'Gratuit, sans publicité, sans revente de données ; exportables à tout moment.')))),
+        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Chacun valide ce que l’autre a noté. '), 'Personne ne peut valider ses propres dépenses.')),
+        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'L’historique est conservé. '), 'Une correction ajoute une nouvelle version, une annulation reste visible, et vous voyez tous les deux exactement le même historique.')),
+        h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Vos données restent entre vous deux. '), 'L’application est gratuite et sans publicité, aucune donnée n’est revendue, et vous pouvez tout exporter quand vous voulez.')))),
     h('section', { class: 'lp-block' }, h('h2', {}, 'L’inscription, étape par étape'),
       h('ol', { class: 'lp-signup' },
-        h('li', {}, h('strong', {}, 'Votre adresse e-mail'), ' : vous recevez un code à 6 chiffres.'),
-        h('li', {}, h('strong', {}, 'Un code de sécurité'), ' avec l’application gratuite Google Authenticator (2 minutes, une seule fois). C’est ce qui garantit que personne ne valide à votre place, même avec l’accès à votre boîte mail.'),
-        h('li', {}, h('strong', {}, 'Votre espace'), ' : votre prénom, celui de l’autre parent et son adresse. Vous pouvez commencer tout de suite, sans l’attendre.')),
+        h('li', {}, h('strong', {}, 'Votre adresse e-mail'), ', pour recevoir un code à 6 chiffres.'),
+        h('li', {}, h('strong', {}, 'Un code de sécurité'), ' avec l’application gratuite Google Authenticator. Comptez deux minutes, une seule fois. Ainsi, même quelqu’un qui aurait accès à votre boîte mail ne pourrait pas valider à votre place.'),
+        h('li', {}, h('strong', {}, 'Votre espace'), ', avec votre prénom, celui de l’autre parent et son adresse e-mail. Vous pouvez commencer sans attendre son arrivée.')),
       h('p', { class: 'muted small' }, 'Ensuite, vous restez connecté sur cet appareil.')),
     h('section', { class: 'lp-block' }, h('h2', {}, 'Questions fréquentes'),
-      faq('Et si l’autre parent ne répond pas ?', 'Ce qu’il n’a pas validé reste « en attente », visible des deux côtés avec sa date, et il reçoit un rappel par e-mail tous les 3 jours. Vous pouvez aussi convenir ensemble qu’une dépense sans réponse soit validée d’office au bout de 7, 15 ou 30 jours. Rien ne se perd.'),
-      faq('Et s’il n’est pas d’accord ?', 'Il répond « Pas d’accord » en expliquant pourquoi. La dépense est mise de côté, vous pouvez la corriger ou l’annuler, et en discuter dans un fil de questions.'),
-      faq('Et si je change de téléphone ?', 'Enregistrez dès maintenant l’application de codes sur un second appareil (Réglages). Sinon, la personne qui a installé l’espace peut réinitialiser votre code de sécurité ; il faudra toujours le code reçu sur votre e-mail.'),
-      faq('Qui voit mes données ?', 'Vous et l’autre parent uniquement. La personne qui a installé l’application peut techniquement accéder à la base ; c’est pourquoi l’historique ne peut pas être réécrit sans que cela se voie.'),
-      faq('Est-ce que ça remplace un accord ou un jugement ?', 'Non. L’application trace et fait valider ; les parts (50 % par défaut) sont à convenir entre vous.')),
-    h('p', { class: 'lp-foot muted small' }, h('a', { href: '#top', onclick: (ev) => { ev.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); document.querySelector('input[name=email]')?.focus({ preventScroll: true }); } }, 'Commencer : recevoir un code')));
+      faq('Et si l’autre parent ne répond pas ?', 'Ce qu’il n’a pas encore validé reste « en attente », avec sa date, et vous le voyez tous les deux. Il reçoit un rappel par e-mail tous les 3 jours. Vous pouvez aussi décider ensemble qu’une dépense restée sans réponse soit validée d’office au bout de 7, 15 ou 30 jours.'),
+      faq('Et s’il n’est pas d’accord ?', 'Il répond « Pas d’accord » et explique pourquoi. La dépense est mise de côté le temps que vous la corrigiez ou l’annuliez, et vous pouvez en parler dans un fil de questions.'),
+      faq('Et si je change de téléphone ?', 'Le plus simple est d’ajouter dès maintenant un second appareil, dans Réglages. Sinon, la personne qui a installé l’application peut réinitialiser votre code de sécurité. Il vous faudra quand même le code reçu par e-mail pour vous reconnecter.'),
+      faq('Qui voit mes données ?', 'Vous et l’autre parent, personne d’autre. Techniquement, la personne qui a installé l’application a accès à la base. C’est pour cela que l’historique ne peut pas être modifié sans que ça se voie.'),
+      faq('Est-ce que ça remplace un accord ou un jugement ?', 'Non. L’application garde une trace et fait valider, mais c’est à vous de convenir des parts (50 % par défaut).')),
+    h('p', { class: 'lp-foot muted small' }, h('a', { href: '#top', onclick: (ev) => { ev.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); document.querySelector('input[name=email]')?.focus({ preventScroll: true }); } }, 'Commencer, en recevant un code')));
 }
 
 // Sur téléphone, on ne peut pas scanner un QR code affiché sur son propre écran :
@@ -587,14 +587,14 @@ function viewMfaEnroll() {
   const uri = f && /^otpauth:\/\//.test(f.totp.uri || '') ? f.totp.uri : null;
   const store = AUTH_APP[platform()];
   return card(brand(), h('h1', {}, 'Sécuriser votre compte'),
-    h('p', {}, 'Une seule fois, environ 2 minutes. Ensuite, vous restez connecté sur ce téléphone.'),
-    h('p', { class: 'muted' }, 'Pourquoi : même quelqu’un qui aurait accès à votre boîte mail ne pourra pas se connecter à votre place. Il faut aussi un code qui n’apparaît que sur votre téléphone.'),
+    h('p', {}, 'C’est à faire une seule fois et ça prend environ 2 minutes. Ensuite, vous restez connecté sur ce téléphone.'),
+    h('p', { class: 'muted' }, 'Pourquoi ? Pour que personne ne puisse se connecter à votre place, même avec l’accès à votre boîte mail : il faut aussi un code qui ne s’affiche que sur votre téléphone.'),
     h('ol', { class: 'steps big-steps' },
       h('li', {}, h('strong', {}, 'Installez Google Authenticator'), ' (gratuit). ',
         store ? h('a', { href: store, target: '_blank', rel: 'noopener' }, 'L’installer') : null,
         h('span', { class: 'hint block' }, 'Vous avez déjà une application de ce type (Microsoft Authenticator, 2FAS…) ? Elle convient aussi.')),
       h('li', {}, h('strong', {}, MOBILE ? 'Appuyez sur le bouton ci-dessous' : 'Scannez ce QR code avec l’application'),
-        MOBILE ? ' : l’application s’ouvre et enregistre le compte.' : ' (bouton « + », puis « Scanner un QR code »).'),
+        MOBILE ? '. L’application s’ouvre et enregistre le compte.' : ' (bouton « + », puis « Scanner un QR code »).'),
       h('li', {}, h('strong', {}, 'Revenez ici'), ' et tapez le code à 6 chiffres que l’application affiche.')),
     !f ? h('p', { class: 'muted' }, 'Préparation…')
       : MOBILE
@@ -648,8 +648,8 @@ function viewMfaChallenge() {
 
 function viewCreate() {
   return card(brand(), h('h1', {}, 'Créer votre espace partagé'),
-    h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’AUTRE parent : lui seul (après vérification de cette adresse par code) pourra rejoindre l’espace. L’espace est limité à vous deux, définitivement.'),
-    h('p', { class: 'muted' }, 'Vous pourrez commencer tout de suite, sans attendre l’autre parent : il validera en arrivant.'),
+    h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’autre parent : ce sera la seule personne à pouvoir rejoindre l’espace, après avoir confirmé cette adresse par un code. L’espace restera limité à vous deux.'),
+    h('p', { class: 'muted' }, 'Vous pouvez commencer tout de suite. L’autre parent validera vos dépenses en arrivant.'),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -676,7 +676,7 @@ function viewCreate() {
     field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : elle ne peut être corrigée que tant que l’autre parent n’a pas rejoint.'),
     field('Si l’autre parent ne répond pas', h('select', { name: 'auto' },
       h('option', { value: 0 }, 'Tout se valide à la main'), [7, 15, 30].map((d) => h('option', { value: d }, `Validée d’office après ${d} jours`))),
-      'Simple proposition : l’autre parent devra l’accepter. Modifiable ensuite d’un commun accord, dans Réglages.'),
+      'C’est une proposition, que l’autre parent devra accepter. Vous pourrez la changer plus tard, ensemble, dans Réglages.'),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Créer l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
@@ -686,7 +686,7 @@ function viewJoin() {
   return card(brand(), h('h1', {}, 'Rejoindre l’espace'),
     h('div', { class: 'callout' },
       h('p', {}, h('strong', {}, inv.inviter_name), ' (', h('strong', {}, inv.inviter_email), ') vous invite à rejoindre « ', inv.household_name, ' ».'),
-      h('p', { class: 'muted' }, 'Vérifiez que cette adresse est bien celle de l’autre parent avant de continuer. En cas de doute, ne rejoignez pas et contactez-le/la par un autre moyen.')),
+      h('p', { class: 'muted' }, 'Vérifiez que cette adresse est bien celle de l’autre parent avant de continuer. En cas de doute, ne rejoignez pas l’espace et contactez cette personne autrement.')),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -707,15 +707,15 @@ function viewJoin() {
 
 function inviteMessage(email, started) {
   const url = location.href.split('#')[0];
-  return `Bonjour, je t’invite sur Les Bons Comptes pour qu’on note les frais des enfants au même endroit. Chacun note ce qu’il a payé, l’autre valide d’un clic.${started ? ' J’ai déjà commencé : tu n’auras qu’à vérifier et valider.' : ''}
+  return `Bonjour, je t’invite sur Les Bons Comptes pour qu’on note les frais des enfants au même endroit. Chacun note ce qu’il a payé, l’autre valide d’un clic.${started ? ' J’ai déjà commencé, tu n’auras qu’à vérifier et valider.' : ''}
 
-Il faut environ 3 minutes, une seule fois :
+Ça prend environ 3 minutes, une seule fois :
 1. Ouvre ce lien sur ton téléphone : ${url}
 2. Tape ton adresse${email ? ` (${email})` : ''} et le code reçu par e-mail.
 3. Installe Google Authenticator si on te le demande, puis appuie sur « Ouvrir mon application de codes ».
-4. Reviens sur la page, tape le code à 6 chiffres, ton prénom, et c’est fini.
+4. Reviens sur la page, tape le code à 6 chiffres puis ton prénom.
 
-Ensuite tu restes connecté : plus de code à taper.`;
+Ensuite, tu restes connecté et tu n’as plus de code à taper.`;
 }
 const invitationExpired = () => !!S.invitation && new Date(S.invitation.expires_at) <= new Date();
 
@@ -765,7 +765,7 @@ function rulePanel() {
     h('p', {}, h('strong', {}, hh?.auto_accept_days
       ? `En vigueur : validée d’office après ${hh.auto_accept_days} jours sans réponse.`
       : 'Désactivée : tout se valide à la main.')),
-    h('p', { class: 'muted small' }, 'Pour qu’une dépense ne reste pas bloquée faute de réponse. La règle ne s’applique que si vous l’avez acceptée tous les deux, et ne change que d’un commun accord.'),
+    h('p', { class: 'muted small' }, 'Pour qu’une dépense ne reste pas bloquée quand l’autre ne répond pas. La règle ne s’applique que si vous l’acceptez tous les deux, et elle ne change que d’un commun accord.'),
     p ? h('div', { class: 'callout' },
       p.by === S.user.id
         ? [h('p', {}, `Vous avez proposé : ${daysLabel(p.days)}. ${isInviteePending() ? `${o.display_name} pourra accepter ou refuser en arrivant.` : `En attente de la réponse de ${o.display_name}.`}`),
@@ -810,8 +810,8 @@ function recurrencesPanel() {
     mine.length ? h('ul', { class: 'list' }, mine.map((r) => row(r, true)))
       : h('p', { class: 'muted' }, 'Aucun pour l’instant.'),
     theirs.length ? [h('h3', {}, `Ceux de ${o.display_name}`), h('ul', { class: 'list' }, theirs.map((r) => row(r, false)))] : null,
-    h('p', { class: 'muted small' }, 'Pour en ajouter un : enregistrez une dépense ou un revenu (cantine, assurance, allocation CAF…) et cochez « Me le reproposer chaque mois ». '
-      + 'Chaque mois, il vous est proposé sur l’accueil ; une fois enregistré, l’autre parent le valide comme d’habitude.'));
+    h('p', { class: 'muted small' }, 'Pour en ajouter un, enregistrez une dépense ou un revenu (cantine, assurance, allocation CAF…) en cochant « Me le reproposer chaque mois ». '
+      + 'Il vous sera proposé chaque mois sur l’accueil, et l’autre parent le validera comme d’habitude.'));
 }
 function recurrenceSheet() {
   const r = S.recurrences.find((x) => x.id === S.sheet.id);
@@ -839,7 +839,7 @@ function recurrenceSheet() {
     },
     field('Description', h('input', { name: 'desc', required: true, maxlength: 200, value: r.description })),
     field('Montant habituel', h('input', { name: 'amount', inputmode: 'decimal', required: true, value: String(r.amount_cents / 100).replace('.', ',') }),
-      'Proposé chaque mois ; vous pourrez toujours le corriger au moment d’enregistrer.'),
+      'Proposé chaque mois. Vous pourrez toujours le corriger au moment de l’enregistrer.'),
     field('Catégorie', h('select', { name: 'cat' }, CATEGORIES.map((c) => h('option', { value: c, selected: c === r.category }, c)))),
     field(r.kind === 'income' ? 'Part que vous gardez, en %' : 'Votre part, en %', h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, value: r.author_share_pct })),
     h('div', { class: 'two-cols' },
@@ -867,7 +867,7 @@ function remindersPanel() {
   return h('section', { class: 'panel reminders-panel' }, h('h2', { id: 'remind-h' }, 'Rappels par e-mail'),
     h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'remind-h' }, [[true, 'Activés'], [false, 'Coupés']].map(([v, label]) =>
       h('button', { type: 'button', class: on === v ? 'on' : '', 'aria-pressed': String(on === v), disabled: S.busy, onclick: () => { if (on !== v) set(v); } }, label))),
-    h('p', { class: 'muted small' }, `Un e-mail à ${S.me.email} quand quelque chose attend votre réponse depuis plus d’un jour, puis au plus tous les 3 jours tant que ça attend, et 2 jours avant une validation d’office. Il reprend les libellés et les montants concernés.`));
+    h('p', { class: 'muted small' }, `Vous recevez un e-mail à ${S.me.email} quand quelque chose attend votre réponse depuis plus d’un jour, puis tous les 3 jours au plus tant que rien ne bouge, et 2 jours avant une validation d’office. Il indique les libellés et les montants concernés.`));
 }
 
 // Clôture (migration 006) : arrêter les comptes à une date, d'un commun accord.
@@ -922,7 +922,7 @@ function closurePanel() {
   };
   return h('section', { class: 'panel closure-panel' }, h('h2', {}, 'Arrêter les comptes'),
     h('p', {}, h('strong', {}, ct ? `Comptes arrêtés au ${fmtDay(ct)} : ${closureSentence(Number(hh.closed_net), true)}.` : 'Aucun arrêt des comptes pour l’instant.')),
-    h('p', { class: 'muted small' }, 'Par exemple chaque mois : vous arrêtez ensemble les comptes à une date. Jusqu’à cette date, plus rien ne peut être ajouté, corrigé ou contesté : on ne revient plus sur le passé.'),
+    h('p', { class: 'muted small' }, 'Par exemple chaque mois, vous arrêtez ensemble les comptes à une date. Tout ce qui précède est alors figé : plus rien ne peut y être ajouté, corrigé ou contesté.'),
     isInviteePending() ? h('p', { class: 'muted small' }, `Possible quand ${o.display_name} aura rejoint l’espace.`)
     : p ? h('div', { class: 'callout' },
       p.by === S.user.id
@@ -930,7 +930,7 @@ function closurePanel() {
           btn('Retirer ma proposition', () => answerClosure(false), 'btn')]
         : [h('p', {}, `${nameOf(p.by)} propose d’arrêter les comptes au ${fmtDay(p.through)} : ${closureSentence(p.net)}.`),
           h('div', { class: 'row' }, btn('Accepter', () => answerClosure(true), 'ok'), btn('Refuser', () => answerClosure(false), 'btn'))])
-    : !choices.length ? h('p', { class: 'muted small' }, 'Rien à arrêter pour l’instant : un mois peut être arrêté une fois terminé.')
+    : !choices.length ? h('p', { class: 'muted small' }, 'Rien à arrêter pour l’instant. Un mois peut être arrêté une fois qu’il est terminé.')
     : h('form', {
       class: 'closure-form stack',
       onsubmit: (ev) => {
@@ -972,7 +972,7 @@ function inviteSheet() {
     inv ? h('p', {}, 'Invitation pour ', h('strong', {}, inv.email), invitationExpired()
       ? ' : expirée. Renouvelez-la ci-dessous.'
       : ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')}, prolongée à chaque fois que vous enregistrez quelque chose).`) : null,
-    h('p', {}, 'Envoyez-lui ce message (SMS, WhatsApp, e-mail…). Il explique tout, étape par étape :'),
+    h('p', {}, 'Envoyez-lui ce message par SMS, WhatsApp ou e-mail. Il explique chaque étape.'),
     h('pre', { class: 'secret invite-msg' }, msg),
     navigator.share
       ? btn('Envoyer le message', async () => { try { await navigator.share({ text: msg }); } catch { /* partage annulé */ } })
@@ -1032,7 +1032,7 @@ function welcomeSheet() {
       pen.length ? h('li', {}, h('span', {}, plural(pen.length, 'versement de pension', 'versements de pension')), h('span', { class: 'amount' }, formatEuros(sum(pen)))) : null,
       asked ? h('li', {}, h('span', {}, plural(asked, 'question ou tâche pour vous', 'questions ou tâches pour vous'))) : null),
     exp.length ? h('p', {}, 'Votre part de ces dépenses : ', h('strong', {}, formatEuros(part)), '.') : null,
-    h('p', { class: 'hint' }, 'Rien n’est pris en compte tant que vous n’avez pas validé. Vérifiez une par une et répondez « Pas d’accord » à ce qui ne va pas, ou validez tout d’un coup.'),
+    h('p', { class: 'hint' }, 'Rien n’est pris en compte tant que vous n’avez pas validé. Vous pouvez tout vérifier ligne par ligne et répondre « Pas d’accord » à ce qui ne va pas, ou tout valider d’un coup.'),
     btn('Voir le détail', () => { S.sheet = null; S.tab = 'journal'; S.filter = 'todo'; render(); }),
     btn(`Tout valider (${items.length})`, () => { S.sheet = { type: 'review-all', ids: items.map((i) => i.id) }; render(); }, 'btn'));
 }
@@ -1210,7 +1210,7 @@ function categoryChart() {
         h('span', {}, h('i', { class: 'sw c1' }), p1.display_name),
         h('span', {}, h('i', { class: 'sw c2' }), p2.display_name)),
       h('ul', { class: 'cats' }, rows),
-      h('p', { class: 'muted small' }, 'Dépenses validées et en attente, selon qui les a payées (sauf celles où l’un de vous n’est pas d’accord). Touchez une catégorie pour voir le détail.'),
+      h('p', { class: 'muted small' }, 'Les dépenses validées ou en attente, selon qui les a payées. Celles marquées « Pas d’accord » n’y figurent pas. Touchez une catégorie pour voir le détail.'),
       h('details', { class: 'table-view', open: S.openChart.has('#table'), ontoggle: keepOpen('#table') }, h('summary', {}, 'Voir en tableau'),
         h('table', {},
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Catégorie'), h('th', { scope: 'col' }, p1.display_name), h('th', { scope: 'col' }, p2.display_name), h('th', { scope: 'col' }, 'Total'))),
@@ -1264,7 +1264,7 @@ function viewHome() {
       h('ul', { class: 'list' }, turns.map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
-        : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour enregistrer ce que vous avez payé ; l’autre parent validera.')));
+        : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour noter ce que vous avez payé, et l’autre parent le validera.')));
 }
 
 // -- mouvements de chaque mois
@@ -1311,7 +1311,7 @@ function skipOccurrence(rec) {
   busy(async () => {
     try { await updateRecurrence(rec.id, { next_on: nextMonthDay(rec.next_on, rec.day_of_month) }); }
     catch (e) { return flash('err', e.message || errText(e)); }
-    flash('ok', `Rien pour « ${rec.description} » ce mois-ci : il vous sera reproposé le mois prochain.`);
+    flash('ok', `Pas de « ${rec.description} » ce mois-ci. Il vous sera reproposé le mois prochain.`);
   });
 }
 
@@ -1433,7 +1433,7 @@ function pensionProposalCard() {
   const p = pensionProposal();
   return h('section', { class: 'callout pension-callout' },
     h('p', {}, h('strong', {}, `${nameOf(p.by)} propose, pour la pension alimentaire, à partir de ${monthFr(p.from)} : ${pensionSentence(p.payer, p.amount, p.dueDay)}.`)),
-    h('p', { class: 'muted small' }, 'Montant fixé par le jugement ou votre convention. La pension est suivie à part : elle ne change pas le solde des frais.'),
+    h('p', { class: 'muted small' }, 'Le montant fixé par le jugement ou par votre convention. La pension est suivie à part et ne change pas le solde des frais.'),
     h('div', { class: 'row' }, btn('Accepter', () => answerPension(true), 'ok'), btn('Refuser', () => answerPension(false), 'btn')));
 }
 function pensionPanel() {
@@ -1444,7 +1444,7 @@ function pensionPanel() {
   const f = S.pensionForm ||= { payer: cur?.payer ?? S.user.id, amount: cur ? String(cur.amount_cents / 100).replace('.', ',') : '', from: todayLocal().slice(0, 7), due: cur?.due_day ?? 5 };
   return h('section', { class: 'panel pension-panel' }, h('h2', {}, 'Pension alimentaire'),
     h('p', {}, h('strong', {}, cur?.amount_cents ? `${cap(pensionSentence(cur.payer, cur.amount_cents, cur.due_day))}.` : 'Aucune pension enregistrée.')),
-    h('p', { class: 'muted small' }, 'Suivie à part du solde des frais : chaque mois, le parent qui verse l’enregistre, l’autre confirme la réception. Les retards apparaissent sur l’accueil et dans le relevé.'),
+    h('p', { class: 'muted small' }, 'Elle est suivie à part du solde des frais. Chaque mois, le parent qui la verse enregistre le versement et l’autre confirme l’avoir reçu. Les retards apparaissent sur l’accueil et dans le relevé.'),
     isInviteePending() ? h('p', { class: 'muted small' }, `Possible quand ${o.display_name} aura rejoint l’espace.`)
     : p ? h('div', { class: 'callout' },
       p.by === S.user.id
@@ -1658,7 +1658,7 @@ function viewAdd() {
   refundFor && !amend ? h('div', { class: 'callout refund-callout' },
     h('p', {}, `Pour « ${refundFor.description} » : ${formatEuros(refundFor.amount_cents)}, payé${isMine(refundFor) ? 's par vous' : `s par ${nameOf(refundFor.author)}`}`
       + `${refundFor.refundedCents ? `, déjà ${formatEuros(refundFor.refundedCents)} remboursés` : ''}.`),
-    h('p', { class: 'muted small' }, `Indiquez ce que VOUS avez reçu (mutuelle, CAF, comité d’entreprise…). Il se partage comme la dépense : au final, seul le reste à charge est partagé.`)) : null,
+    h('p', { class: 'muted small' }, `Indiquez ce que vous avez reçu vous-même (mutuelle, CAF, comité d’entreprise…). Il se partage comme la dépense, si bien qu’au final seul le reste à charge est partagé.`)) : null,
   agreementFor && !amend ? h('div', { class: 'callout' },
     h('p', {}, `Rattachée à l’accord « ${agreementFor.title} », donné par ${agreementFor.mine ? nameOf(agreementFor.decision.author) : 'vous'} le ${fmtDay(dayKey(agreementFor.decision.created_at))} pour ≈\u00a0${formatEuros(agreementFor.amount_cents)}.`),
     (() => { const sp = agreementSpend(agreementFor, S.view.items); return sp.items.length ? h('p', { class: 'muted small' }, `Déjà rattaché : ${formatEuros(sp.spentCents)}.`) : null; })()) : null,
@@ -1671,10 +1671,10 @@ function viewAdd() {
       h('input', { id: 'add-amount', name: 'amount', inputmode: 'decimal', required: true, autocomplete: 'off', placeholder: '0,00', value: v('amount', d.amount_cents ? String(d.amount_cents / 100).replace('.', ',') : '') }),
       h('span', { 'aria-hidden': 'true' }, '€')),
     h('span', { class: 'hint' }, {
-      expense: 'Uniquement ce que VOUS avez payé : l’autre parent enregistre ses propres dépenses.',
-      income: d.refund_of ? `Le montant que VOUS avez reçu : ${o.display_name} en recevra sa part, selon le partage de la dépense.`
-        : `Une somme que VOUS avez reçue pour les enfants (allocation CAF…) : ${o.display_name} en recevra sa part.`,
-      settlement: `Un remboursement que VOUS avez fait à ${o.display_name} (virement, espèces…).`,
+      expense: 'Seulement ce que vous avez payé vous-même. L’autre parent note ses propres dépenses.',
+      income: d.refund_of ? `Le montant que vous avez reçu vous-même. ${o.display_name} en recevra sa part, selon le partage de la dépense.`
+        : `Une somme que vous avez reçue pour les enfants, comme une allocation CAF. ${o.display_name} en recevra sa part.`,
+      settlement: `Un remboursement que vous avez fait à ${o.display_name}, par virement, en espèces…`,
     }[kind])),
   shared || amend ? h('section', { class: 'panel add-fields' },
     shared ? field(income ? 'Quoi ?' : 'Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''),
@@ -1682,7 +1682,7 @@ function viewAdd() {
     agreements.length ? field('Accord (facultatif)', h('select', { name: 'agreement' },
       h('option', { value: '', selected: !v('agreement', d.agreement_id || '') }, 'Aucun'),
       agreements.map((t) => h('option', { value: t.id, selected: v('agreement', d.agreement_id || '') === t.id }, `${t.title} (≈\u00a0${formatEuros(t.amount_cents)})`))),
-    'Une dépense que vous aviez décidée ensemble : elle s’y rattache, et l’écart avec le montant prévu se voit.') : null,
+    'Pour une dépense décidée ensemble. L’écart avec le montant prévu sera visible.') : null,
     amend ? field('Motif de la correction (visible par l’autre parent)', h('input', { name: 'note', maxlength: 500, value: v('note', '') })) : null) : null,
   result,
   // Le reste a des valeurs par défaut raisonnables (aujourd'hui, « Autre », moitié-moitié) :
@@ -1700,7 +1700,7 @@ function viewAdd() {
     shared && !amend && !d.recurrence_id && !d.refund_of && S.recurrencesAvailable ? h('label', { class: 'check-row' },
       h('input', { type: 'checkbox', name: 'repeat', value: '1', checked: v('repeat', '') === '1' }),
       h('span', {}, h('strong', {}, 'Me le reproposer chaque mois'),
-        h('span', { class: 'hint block' }, 'Même jour du mois (le 28 au plus), sur l’accueil : un clic pour l’enregistrer, ou le montant à corriger.'))) : null,
+        h('span', { class: 'hint block' }, 'Le même jour chaque mois (le 28 au plus), sur l’accueil. Un clic suffira pour l’enregistrer ou pour corriger le montant.'))) : null,
     amend ? null : field('Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', d.note || '') }))),
   shared ? [
     h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
@@ -1709,8 +1709,8 @@ function viewAdd() {
       h('div', { class: 'share-row' }, PRESETS.map((p) => pick('sharep', p, `${p} %`, preset0 === p)), pick('sharep', 'autre', 'Autre', preset0 === 'autre')),
       h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, income ? 'Part que vous gardez, en %' : 'Votre part, en %'),
         h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 })),
-      h('span', { class: 'hint' }, income ? '50 % = moitié-moitié. 0 % = tout revient à l’autre parent. Il ou elle validera ce partage.'
-        : '50 % = moitié-moitié. 0 % = l’autre parent rembourse tout. Il ou elle validera ce partage.')),
+      h('span', { class: 'hint' }, income ? '50 %, c’est moitié-moitié. À 0 %, tout revient à l’autre parent. Il ou elle validera ce partage.'
+        : '50 %, c’est moitié-moitié. À 0 %, l’autre parent rembourse tout. Il ou elle validera ce partage.')),
     h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
       h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })),
     h('p', { class: 'hint' }, 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.'),
@@ -1834,7 +1834,7 @@ function statementSheet() {
   const d = describeNet(st.closingNet, S.members);
   const set = (k) => (ev) => { S.sheet = { ...S.sheet, [k]: ev.target.value || null }; render(); };
   return sheetWrap(h('h2', {}, 'Relevé imprimable'),
-    h('p', { class: 'muted' }, 'Un relevé daté, présentable à un tiers (médiateur, avocat…) : synthèse, dépenses validées avec qui les a validées et quand, en attente, « Pas d’accord » avec leur motif, et le code de vérification.'),
+    h('p', { class: 'muted' }, 'Un relevé daté, que vous pouvez montrer à un médiateur ou à un avocat. Il contient une synthèse, les dépenses validées (par qui et quand), celles en attente, les « Pas d’accord » avec leur motif, et le code de vérification.'),
     h('div', { class: 'chips-row' }, presets.map(([label, f, t]) =>
       h('button', { type: 'button', class: `pill${from === f && to === t ? ' on' : ''}`, onclick: () => { S.sheet = { ...S.sheet, from: f, to: t }; render(); } }, label))),
     h('div', { class: 'two-cols' },
@@ -1871,7 +1871,7 @@ function viewSettings() {
       h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email,
         m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
       isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
-      h('p', { class: 'muted' }, 'Ces adresses sont celles vérifiées lors de la connexion. Si une adresse ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
+      h('p', { class: 'muted' }, 'Ce sont les adresses vérifiées à la connexion. Si l’une d’elles ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
     rulePanel(),
     closurePanel(),
     pensionPanel(),
@@ -1883,7 +1883,7 @@ function viewSettings() {
         const on = (document.documentElement.dataset.theme || 'auto') === k;
         return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => setTheme(k) }, label);
       })),
-      h('p', { class: 'muted small' }, 'Automatique suit le réglage du téléphone ou de l’ordinateur. Ce choix ne vaut que pour cet appareil.')),
+      h('p', { class: 'muted small' }, '« Automatique » suit le réglage du téléphone ou de l’ordinateur. Ce choix ne vaut que pour cet appareil.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
       h('div', { class: 'stack' },
         btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn'),
@@ -1891,7 +1891,7 @@ function viewSettings() {
         btn('Exporter en CSV seul', csv, 'btn'),
         h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
           h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
-        h('p', { class: 'muted small' }, `La sauvegarde ZIP contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. Gardez-en chacun une copie chaque mois. L’import relit ce même format : vous n’importez que ce que vous avez payé ou écrit ; les lignes de ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
+        h('p', { class: 'muted small' }, `La sauvegarde ZIP contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. Le mieux est que chacun en garde une copie chaque mois. L’import relit ce même format. Vous n’importez que ce que vous avez payé ou écrit, les lignes de ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
         btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
         btn('Revoir la visite guidée', startTour, 'btn'),
         btn('Se déconnecter', () => {
@@ -1900,13 +1900,13 @@ function viewSettings() {
         }, 'btn danger'))),
     // Pour les plus méfiants : deux codes à comparer de temps en temps entre parents.
     h('details', { class: 'panel verify', open: S.verifyOpen, ontoggle: (ev) => { S.verifyOpen = ev.target.open; } }, h('summary', {}, 'Vérifier que rien n’a été modifié (avancé)'),
-      h('p', { class: 'muted' }, `Comparez ces codes avec ${o.display_name}, par exemple à chaque remboursement. Si vous voyez les mêmes, vous avez exactement le même historique. Si le passé était modifié, ils changeraient.`),
+      h('p', { class: 'muted' }, `Comparez ces codes avec ${o.display_name} de temps en temps, par exemple à chaque remboursement. S’ils sont identiques, vous avez exactement le même historique. Si quelqu’un modifiait le passé, ils changeraient.`),
       h('h3', {}, 'Dépenses et remboursements'),
       h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
       h('p', { class: 'muted small' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''} pris en compte.`),
       S.threadsAvailable ? [h('h3', {}, 'Questions et discussions'),
         h('p', { class: 'digest ddigest' }, S.ddigest ? S.ddigest.short : '—'),
-        h('p', { class: 'muted small' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, clôtures). Séparé, pour que discuter ne change pas le premier code.`)] : null),
+        h('p', { class: 'muted small' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, clôtures). Ce code est à part, pour que les discussions ne changent pas le premier.`)] : null),
     h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')));
 }
 
@@ -1963,7 +1963,7 @@ function importSheet(wrap) {
     listOf('Erreurs : lignes non importées', r.errors, 'bad'),
     listOf('Ignorées', r.skipped),
     listOf('Avertissements', r.warnings),
-    what.length ? h('p', { class: 'muted small' }, 'Rien ne s’efface : une dépense importée par erreur devra être annulée une par une (elle restera visible dans « Annulées ») ; une question pourra être retirée.') : null,
+    what.length ? h('p', { class: 'muted small' }, 'Attention, rien ne s’efface. Une dépense importée par erreur devra être annulée à la main, et restera visible dans « Annulées ». Une question pourra être retirée.') : null,
     what.length ? btn('Importer', go) : null);
 }
 
@@ -1990,7 +1990,7 @@ function reviewAllSheet() {
       await flushQueue();
       await refreshData();
       S.sheet = null;
-      flash('ok', S.queue.length ? 'Enregistré sur cet appareil : sera envoyé dès que la connexion revient.' : `${items.length} validations envoyées.`);
+      flash('ok', S.queue.length ? 'Enregistré sur cet appareil. Ce sera envoyé dès le retour de la connexion.' : `${items.length} validations envoyées.`);
     })));
 }
 
@@ -2127,7 +2127,7 @@ function sheetView() {
     ? h('button', { type: 'button', class: 'ask-row', onclick: () => startRefund(it) },
       icon('undo', 20),
       h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Remboursement reçu (mutuelle, CAF…)'),
-        h('span', { class: 'tl-sub' }, `Par vous ou par ${o.display_name} : seul le reste à charge se partagera.`)))
+        h('span', { class: 'tl-sub' }, `Reçu par vous ou par ${o.display_name}. Seul le reste à charge sera partagé.`)))
     : null;
   const actions = !live ? null
     : it.closed ? h('p', { class: 'muted small closed-note' }, `Comptes arrêtés au ${fmtDay(closedThrough())} : ${e ? 'elle' : 'il'} ne peut plus être corrigé${e} ni contesté${e}.`)
@@ -2157,7 +2157,7 @@ function sheetView() {
     S.threadsAvailable ? h('button', { type: 'button', class: 'ask-row', onclick: () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); } },
       icon('chat', 20),
       h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Poser une question'),
-        h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Sans dire non : elle reste en attente de votre validation.' : `${o.display_name} vous répondra dans le fil.`))) : null,
+        h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Sans refuser : la dépense reste en attente de votre validation.' : `${o.display_name} vous répondra dans le fil.`))) : null,
     actions);
 }
 
@@ -2254,7 +2254,7 @@ function viewQuestions() {
     list.length ? null
       : cat ? h('p', { class: 'muted' }, `Rien en « ${cat} » ici.`)
       : h('p', { class: 'muted' }, f === 'open'
-        ? 'Aucune question en cours. Exemple : « As-tu pris rendez-vous chez le médecin ? ». Seule la personne qui pose la question pourra la marquer comme répondue.'
+        ? 'Aucune question en cours. Par exemple : « As-tu pris rendez-vous chez le médecin ? » Seule la personne qui pose la question peut ensuite la marquer comme répondue.'
         : 'Aucune question close.'));
 }
 
@@ -2280,7 +2280,7 @@ function newThreadSheet() {
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
     h('div', { class: 'seg' }, kinds.map(([k, l]) =>
       h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': String(kind === k), onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
-    agree ? h('p', { class: 'muted small' }, `Avant une dépense exceptionnelle. Rien ne compte dans le solde tant que les dépenses réelles ne sont pas saisies.`) : null,
+    agree ? h('p', { class: 'muted small' }, `Pour une dépense exceptionnelle, avant de l’engager. Le solde ne change pas tant que les dépenses réelles ne sont pas saisies.`) : null,
     h('form', {
       class: 'stack',
       oninput: upd,
@@ -2324,7 +2324,7 @@ function newThreadSheet() {
     h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
       CATEGORIES.map((c) => pick('t_cat', c, c, cat === c, { onchange: () => { S.compose['new:cat'] = c; } }))),
     h('p', { class: 'hint' }, agree
-      ? `${o.display_name} répondra « D’accord » ou « Pas d’accord » (en disant pourquoi). Ensuite, les dépenses réelles s’y rattachent, une ou plusieurs, et se valident comme les autres.`
+      ? `${o.display_name} répondra « D’accord » ou « Pas d’accord » en disant pourquoi. Si c’est d’accord, vous pourrez y rattacher une ou plusieurs dépenses, qui se valideront comme les autres.`
       : `${o.display_name} pourra répondre. Vous seul(e) pourrez ensuite la marquer comme ${kind === 'task' ? 'faite' : 'répondue'}, si la réponse vous convient.`),
     h('button', { class: 'btn primary', disabled: S.busy }, agree ? `Demander l’accord ${deName(o.display_name)}` : 'Envoyer')));
 }
@@ -2348,7 +2348,7 @@ function threadSheet() {
       delete S.compose[key];
       S.sheet = { type: 'thread', id: t.id, toBottom: true };   // revient en bas du fil
       if (ok && kind !== 'reply') flash('ok', { resolved: `${K.one} marquée comme ${K.done.toLowerCase()}.`, withdrawn: `${K.one} retirée.`, reopened: `${K.one} rouverte.`,
-        approved: `C’est noté : ${nameOf(t.author)} peut maintenant rattacher les dépenses.`, declined: `Réponse envoyée à ${nameOf(t.author)}.` }[kind]);
+        approved: `C’est noté. ${nameOf(t.author)} peut maintenant y rattacher les dépenses.`, declined: `Réponse envoyée à ${nameOf(t.author)}.` }[kind]);
     });
   };
 
@@ -2466,13 +2466,13 @@ function agreementBar(t, st, send) {
   if (!t.mine) {
     if (st === 'waiting' && t.status === 'open') {
       return h('div', {}, h('div', { class: 'chat-actions' }, pill('✓ D’accord', 'approved', true), pill('Pas d’accord', 'declined')),
-        h('p', { class: 'chat-note' }, 'Pas d’accord : écrivez d’abord pourquoi dans le message. Une question ? Répondez simplement.'));
+        h('p', { class: 'chat-note' }, 'Pour « Pas d’accord », écrivez d’abord pourquoi dans le message. Pour une question, répondez simplement.'));
     }
-    return st === 'approved' ? h('p', { class: 'chat-note' }, `Vous avez donné votre accord : ${nameOf(t.author)} ou vous pouvez y rattacher les dépenses.`) : null;
+    return st === 'approved' ? h('p', { class: 'chat-note' }, `Vous avez donné votre accord. ${nameOf(t.author)} comme vous pouvez maintenant y rattacher les dépenses.`) : null;
   }
   if (st === 'waiting') return h('div', { class: 'chat-actions' }, pill('Retirer la demande', 'withdrawn'));
   if (st === 'approved') return h('div', { class: 'chat-actions' }, pill(`✓ ${KIND.agreement.doneVerb}`, 'resolved'), pill('Annuler', 'withdrawn'));
-  if (st === 'declined') return h('p', { class: 'chat-note' }, 'Pas d’accord : refaites une demande si les choses changent.');
+  if (st === 'declined') return h('p', { class: 'chat-note' }, 'Demande refusée. Si les choses changent, une nouvelle demande reste possible.');
   return h('div', { class: 'chat-actions' }, pill('Rouvrir la demande', 'reopened'));
 }
 // Accueil : une demande d'accord qui attend MA réponse, avec le montant et ma part.
@@ -2488,7 +2488,7 @@ function agreementCard(t) {
     h('div', { class: 'todo-actions' },
       btn('D’accord', () => busy(async () => {
         const ok = await submitRow('post', { id: uuid(), thread_id: t.id, household_id: t.household_id, kind: 'approved', body: null });
-        if (ok) flash('ok', `C’est noté : ${nameOf(t.author)} peut maintenant rattacher les dépenses.`);
+        if (ok) flash('ok', `C’est noté. ${nameOf(t.author)} peut maintenant y rattacher les dépenses.`);
       }), 'ok'),
       btn('Pas d’accord ou question', () => { S.sheet = { type: 'thread', id: t.id }; render(); }, 'btn')));
 }
@@ -2518,11 +2518,11 @@ function tourSteps() {
   return [
     { title: `Bienvenue, ${S.me.display_name} !`, text: 'Petit tour de l’application en 5 étapes. Vous pouvez le passer et le revoir plus tard dans Réglages.' },
     { sel: '.balance', title: 'Qui doit combien', text: `Seul ce que vous avez validé tous les deux compte ici. Ce qui attend une validation est indiqué juste en dessous.` },
-    { sel: '.tab-add', title: 'Noter une dépense', text: `Le bouton + : le montant, « pour quoi », et c’est enregistré. ${o.display_name} n’a plus qu’à valider. Un remboursement se note au même endroit.` },
-    { sel: '.tabbar button:nth-child(2)', title: 'Les dépenses', text: `Tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord » : ça apparaît aussi sur l’accueil.` },
-    { sel: '.tabbar button:nth-child(4)', title: 'Questions et tâches', text: '« Remboursée par la mutuelle ? », « Peux-tu prendre rendez-vous ? » : demandez une précision sans contester, et suivez la réponse.' },
+    { sel: '.tab-add', title: 'Noter une dépense', text: `Avec le bouton +, indiquez le montant et ce que c’était. ${o.display_name} n’a plus qu’à valider. Un remboursement se note au même endroit.` },
+    { sel: '.tabbar button:nth-child(2)', title: 'Les dépenses', text: `Tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
+    { sel: '.tabbar button:nth-child(4)', title: 'Questions et tâches', text: 'Pour demander une précision sans contester (« Remboursée par la mutuelle ? ») ou confier une tâche (« Peux-tu prendre rendez-vous ? »), puis suivre la réponse.' },
     { sel: '.tabbar button:nth-child(5)', title: 'Réglages', text: pending
-      ? `Pour exporter une sauvegarde chaque mois. Et pensez à inviter ${o.display_name} : le bouton est sur l’accueil.`
+      ? `Pour exporter une sauvegarde chaque mois. Pensez aussi à inviter ${o.display_name}, le bouton est sur l’accueil.`
       : 'Pour exporter une sauvegarde chaque mois, et revoir ce petit tour.' },
   ];
 }
@@ -2553,7 +2553,7 @@ async function promptInstall() {
 }
 // Le geste à faire, selon l'appareil (null : rien à proposer ici).
 function installHow(platform) {
-  const relogin = 'À la première ouverture depuis l’icône, reconnectez-vous une fois (code reçu par e-mail, puis code de sécurité).';
+  const relogin = 'La première fois que vous l’ouvrirez depuis l’icône, il faudra vous reconnecter avec le code reçu par e-mail, puis le code de sécurité.';
   switch (platform) {
     case 'prompt': return { lead: 'Votre navigateur peut l’installer directement.', button: true };
     case 'ios': return { lead: 'Sur iPhone ou iPad :', steps: [
@@ -2573,7 +2573,7 @@ function installBody(how) {
     how.note ? h('p', { class: 'muted small' }, how.note) : null,
   ];
 }
-const INSTALL_WHY = 'Une icône pour l’ouvrir d’un geste, en plein écran comme une application, et la consultation même sans réseau.';
+const INSTALL_WHY = 'Elle s’ouvre depuis une icône, en plein écran, et reste consultable sans réseau.';
 // Accueil : une carte, tant qu'elle n'a pas été masquée sur cet appareil.
 function installCard() {
   if (isStandalone() || LS.get('installHidden', false)) return null;
@@ -2592,7 +2592,7 @@ function installPanel() {
   return h('section', { class: 'panel install-panel' }, h('h2', {}, 'Installer l’application'),
     h('p', { class: 'muted small' }, INSTALL_WHY),
     how ? installBody(how)
-      : h('p', {}, 'Sur ordinateur, Chrome et Edge proposent l’installation par une icône dans la barre d’adresse (si elle n’y est pas, l’application est peut-être déjà installée). Firefox ne sait pas installer d’application : utilisez un favori. Sur téléphone, ouvrez cette page dans le navigateur principal (Safari sur iPhone, Chrome sur Android).'));
+      : h('p', {}, 'Sur ordinateur, Chrome et Edge proposent l’installation par une icône dans la barre d’adresse. Si elle n’y est pas, l’application est peut-être déjà installée. Firefox ne sait pas installer d’application, utilisez plutôt un favori. Sur téléphone, ouvrez cette page dans le navigateur principal : Safari sur iPhone, Chrome sur Android.'));
 }
 
 function startTour() { S.tourPending = false; S.sheet = null; S.tab = 'home'; S.tour = { i: 0 }; scrollTo(0, 0); render(); }
@@ -2631,7 +2631,7 @@ addEventListener('resize', () => { if (S.tour) render(); });
 // ---------------------------------------------------------------- rendu
 function banner() {
   const kids = [];
-  if (S.offline) kids.push(h('div', { class: 'banner warn', role: 'status' }, 'Hors ligne : lecture seule des dernières données. Vos ajouts seront envoyés au retour de la connexion.'));
+  if (S.offline) kids.push(h('div', { class: 'banner warn', role: 'status' }, 'Hors ligne. Vous voyez les dernières données, et vos ajouts partiront dès le retour de la connexion.'));
   if (S.queue.length) kids.push(h('div', { class: 'banner', role: 'status' }, `${S.queue.length} envoi(s) en attente de transmission.`));
   if (S.flash) kids.push(h('div', { class: `banner ${S.flash.type === 'err' ? 'bad' : 'ok'}`, role: S.flash.type === 'err' ? 'alert' : 'status' }, S.flash.text));
   return h('div', { class: 'banners' }, kids);
