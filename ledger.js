@@ -134,6 +134,26 @@ export function buildState(entries, reviews, members, { rule = null, now = Date.
     .filter((i) => statuses.includes(i.status))
     .reduce((sum, i) => sum + (i.authorSlot === 1 ? i.valueCents : -i.valueCents), 0);
 
+  // Remboursements par un tiers : chaque revenu rattaché suit les corrections
+  // de sa dépense (refundHead) ; la dépense connaît ses remboursements et ce
+  // qui reste à charge (les « Pas d'accord » ne comptent pas).
+  const headOf = (id) => {
+    for (let n = successor.get(id); n && byId.get(n).kind !== 'void'; n = successor.get(id)) id = n;
+    return id;
+  };
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  for (const it of items) {
+    if (it.kind === 'expense') Object.assign(it, { refunds: [], refundedCents: 0 });
+  }
+  for (const it of items) {
+    if (!it.refund_of) continue;
+    it.refundHead = headOf(it.refund_of);
+    const dep = itemById.get(it.refundHead);
+    if (!dep || dep.kind !== 'expense') continue;
+    dep.refunds.push(it);
+    if (it.status !== 'contested') dep.refundedCents += it.amount_cents;
+  }
+
   return {
     items,
     voided,
@@ -184,7 +204,8 @@ export function closureChoices(items, { closedThrough = null, today }) {
 /**
  * Dépenses par catégorie, réparties selon le parent qui a payé.
  * Compte les dépenses validées et en attente (les contestées et les
- * remboursements sont exclus). `from` / `to` : bornes AAAA-MM-JJ incluses.
+ * remboursements sont exclus), moins ce qu'un tiers (mutuelle…) a remboursé :
+ * c'est le reste à charge. `from` / `to` : bornes AAAA-MM-JJ incluses.
  * @param items  `buildState(...).items`
  * @returns {{ rows: [{ category, total, bySlot: {1, 2} }], total, bySlot: {1, 2} }}
  *          rows triées du plus gros total au plus petit.
@@ -196,9 +217,10 @@ export function spendByCategory(items, { from = null, to = null } = {}) {
     if (it.kind !== 'expense' || it.status === 'contested') continue;
     if ((from && it.spent_on < from) || (to && it.spent_on > to)) continue;
     const slot = it.authorSlot === 2 ? 2 : 1;
+    const cost = Math.max(0, it.amount_cents - (it.refundedCents || 0));
     if (!map.has(it.category)) map.set(it.category, { category: it.category, total: 0, bySlot: { 1: 0, 2: 0 } });
     const row = map.get(it.category);
-    row.total += it.amount_cents; row.bySlot[slot] += it.amount_cents; bySlot[slot] += it.amount_cents;
+    row.total += cost; row.bySlot[slot] += cost; bySlot[slot] += cost;
   }
   const rows = [...map.values()].sort((a, b) => b.total - a.total || a.category.localeCompare(b.category, 'fr'));
   return { rows, total: bySlot[1] + bySlot[2], bySlot };
@@ -409,6 +431,7 @@ export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) 
       'Part du payeur (%)': settle || pension ? '' : it.author_share_pct, 'Dû par l’autre (€)': pension ? '' : euros(otherOwesCents(it)),
       Statut: { accepted: it.tacit ? `Validé${e} d’office` : settle || pension ? 'Reçu' : `Validé${e}`, pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
       Note: it.note || '',
+      'À propos de': it.refundHead ? (descOf.get(it.refundHead) ?? descOf.get(it.refund_of) ?? '') : '',
       Justificatif: it.receipt_path ? (receiptNames?.get(it.receipt_path) ?? 'oui') : '' });
   }
   const tStatus = (t) => (t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');
@@ -476,6 +499,8 @@ function kindOf(v) {
  * @param otherName prénom de l'autre parent
  * @param today     date du jour AAAA-MM-JJ (dates de dépense futures refusées)
  * @param closedThrough  date de clôture AAAA-MM-JJ : dépenses jusqu'à cette date refusées
+ * @param refundsOn      remboursements par un tiers activés (migration 011) : un revenu
+ *                       avec « À propos de » est rattaché à cette dépense (refundOf ou refundIndex)
  * @param existing  dépenses et remboursements déjà saisis par l'utilisateur (doublons écartés)
  * @param myId      identifiant de l'utilisateur (doublons de réponses)
  * @param items     dépenses de l'espace ({id, description}) pour « À propos de »
@@ -486,7 +511,7 @@ function kindOf(v) {
  *   (indice dans `entries` d'une dépense créée par ce même import) ;
  *   posts[].post a soit `threadId`, soit `threadIndex`, sur le même principe.
  */
-export function importCsv(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [], closedThrough = null }) {
+export function importCsv(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [], closedThrough = null, refundsOn = false }) {
   const out = { entries: [], threads: [], posts: [], skipped: [], errors: [], warnings: [] };
   const rows = parseCsv(text);
   if (!rows.length) { out.errors.push({ line: 0, reason: 'Fichier vide.' }); return out; }
@@ -519,6 +544,9 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
   const itemByDesc = new Map();
   for (const it of items) if (it.description && !itemByDesc.has(norm(it.description))) itemByDesc.set(norm(it.description), it);
   const newEntryByDesc = new Map();         // description normalisée -> indice dans out.entries
+  const expenseByDesc = new Map();          // pour rattacher un remboursement (mutuelle…) à sa dépense
+  for (const it of items) if (it.kind === 'expense' && it.description && !expenseByDesc.has(norm(it.description))) expenseByDesc.set(norm(it.description), it);
+  const newExpenseByDesc = new Map();
   const seenReplies = new Set();
   for (const t of threads || []) {
     for (const p of t.posts || []) if (p.kind === 'reply' && p.author === myId) seenReplies.add(`${t.id}|${norm(p.body)}`);
@@ -604,6 +632,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     if (note.length > 500) return fail('Note trop longue (500 caractères maximum).');
 
     const e = { kind, amount_cents, spent_on, note: note || null };
+    const link = {};
     if (kind === 'expense' || kind === 'income') {
       if (!description) return fail('Description manquante.');
       const rawShare = get('share').replace(/[\s%]/g, '').replace(',', '.');
@@ -615,12 +644,22 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
         if (get('category')) out.warnings.push({ line, reason: `Catégorie « ${get('category')} » inconnue : classée en « Autre ».` });
       }
       Object.assign(e, { description, category, author_share_pct: Math.round(share) });
+      const about = get('about');
+      if (about && kind === 'income') {
+        const dep = expenseByDesc.get(norm(about));
+        const k = norm(about);
+        if (!refundsOn) out.warnings.push({ line, reason: 'Rattachement à une dépense ignoré : pas encore activé sur la base de données.' });
+        else if (dep) link.refundOf = dep.id;
+        else if (newExpenseByDesc.has(k)) link.refundIndex = newExpenseByDesc.get(k);
+        else out.warnings.push({ line, reason: `Dépense « ${about} » introuvable : revenu importé sans rattachement.` });
+      }
     } else {
       e.description = description || null;
     }
     if (seen.has(dupKey(e))) return skip('Déjà présente.');           // deux lignes identiques DANS le fichier restent permises
     if (e.description && !newEntryByDesc.has(norm(e.description))) newEntryByDesc.set(norm(e.description), out.entries.length);
-    out.entries.push({ line, entry: e });
+    if (kind === 'expense' && !newExpenseByDesc.has(norm(e.description))) newExpenseByDesc.set(norm(e.description), out.entries.length);
+    out.entries.push({ line, entry: e, ...link });
   });
   return out;
 }
@@ -635,7 +674,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
 // ---------------------------------------------------------------------
 
 const ENTRY_FIELDS = ['id', 'household_id', 'author', 'kind', 'supersedes', 'amount_cents', 'spent_on',
-  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'recurrence_id', 'pension_month', 'created_at'];
+  'description', 'category', 'author_share_pct', 'receipt_path', 'note', 'recurrence_id', 'pension_month', 'refund_of', 'created_at'];
 const REVIEW_FIELDS = ['id', 'entry_id', 'reviewer', 'decision', 'comment', 'created_at'];
 
 function canonical(type, row, fields) {

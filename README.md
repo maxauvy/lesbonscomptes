@@ -7,6 +7,7 @@ Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages
 
 - Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif), **ce qu'il a reçu pour les enfants** (revenu : allocation CAF…, dont il doit sa part à l'autre) ou **un virement qu'il a fait** à l'autre.
 - **Chaque mois** : une dépense ou un revenu qui revient (cantine, assurance, allocations) peut être reproposé chaque mois à son auteur, sur l'accueil : un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul, et l'autre parent valide comme d'habitude. Liste et modification dans *Réglages → Chaque mois*.
+- **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : depuis le détail d'une dépense, « Remboursement reçu ». Le parent qui l'a reçu (quel qu'il soit) l'enregistre ; il est partagé comme la dépense, si bien qu'au final **seul le reste à charge se partage**. La dépense affiche ce qui a été remboursé et la part de chacun après remboursement ; le résumé par catégorie compte le reste à charge.
 - **Pension alimentaire**, suivie **à part du solde des frais** : les deux parents s'accordent sur les modalités (qui verse, combien, depuis quel mois, avant quel jour ; l'un propose dans *Réglages*, l'autre accepte). Chaque mois, le parent qui verse enregistre son virement (en une ou plusieurs fois), l'autre confirme la réception. L'accueil montre le mois en cours et les retards ; le relevé a sa section « Pension alimentaire ». Une révision (indexation, nouveau jugement) s'applique à partir du mois choisi, les mois d'avant gardent leur montant. La clôture des comptes ne la concerne pas.
 - L'**autre parent valide, ou répond « Pas d'accord »** en expliquant pourquoi. Seul ce qui est validé est pris en compte dans le solde ; ce qui attend une validation est montré à part ; ce qui a reçu un « Pas d'accord » est exclu.
 - **Validation automatique (facultative, si les deux l'acceptent)** : une dépense ou un remboursement resté **sans aucune réponse** pendant 7, 15 ou 30 jours est « validé d'office », pour qu'un parent qui ne répond pas ne bloque pas tout. On peut toujours répondre « Pas d'accord » ensuite, et la date de validation d'office est affichée sur chaque dépense en attente. La règle se propose à la création de l'espace ou dans *Réglages* ; elle ne s'applique et ne change que si **l'autre parent l'accepte**, et chaque étape est gardée dans un historique. Pour ce qui attendait déjà, le délai part du jour de l'acceptation.
@@ -106,6 +107,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/008_categories_questions.sql`** (après la 007) : une catégorie pour les questions et tâches. Sans elle, l'application fonctionne : les questions partent sans catégorie (celle de la dépense liée, sinon « Autre », à l'affichage).
 - **`supabase/migrations/009_revenus_recurrents.sql`** (après la 008) : les revenus (allocation CAF…) et les mouvements de chaque mois. Sans elle, l'application fonctionne mais ne propose ni l'un ni l'autre.
 - **`supabase/migrations/010_pension.sql`** (après la 009) : la pension alimentaire. Coller le fichier en entier (deux transactions à la suite). Sans elle, l'application fonctionne, sans la pension.
+- **`supabase/migrations/011_remboursements_tiers.sql`** (après la 010) : rattacher un remboursement (mutuelle…) à sa dépense. Sans elle, l'application fonctionne, sans le bouton « Remboursement reçu ».
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -141,7 +143,7 @@ Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque m
 | `Dû par l’autre (€)`, `Statut` | calculées à l'export (négatif pour un revenu : c'est celui qui l'a reçu qui doit), ignorées à l'import | | | |
 | `Note` | note | note | détails | le message |
 | `Échéance` | — | — | pour une tâche (facultative) | — |
-| `À propos de` | — | — | description d'une dépense à laquelle rattacher la question | — |
+| `À propos de` | pour un revenu : la dépense qu'il rembourse (mutuelle…) | — | description d'une dépense à laquelle rattacher la question | — |
 | `Justificatif` | nom du fichier dans la sauvegarde ZIP (`oui` dans le CSV seul) ; ignorée à l'import | — | — | — |
 
 - Chacun n'importe que **ce que lui-même a payé, versé ou écrit** : les lignes dont `Par` est l'autre parent sont ignorées (c'est à lui de les importer) ; `Par` vide ou `moi` = vous. Tout arrive **en attente** de validation par l'autre.
@@ -192,7 +194,6 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 ## Idées pour la suite
 Répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
 - **Accord avant de dépenser** pour les frais exceptionnels (« stage de février, environ 250 €, à 50 % ? »), puis la dépense réelle rattachée à cet accord.
-- **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : seul le reste à charge se partage.
 - **E-mail d'alerte** quand un second facteur est ajouté ou supprimé sur son compte.
 
 ## Développement

@@ -74,6 +74,8 @@ const ERR = {
   already_member: 'Vous avez déjà un espace partagé.',
   bad_receipt_path: 'Fichier joint invalide.',
   bad_recurrence: 'Mouvement de chaque mois introuvable : actualisez.',
+  bad_refund: 'Ce remboursement doit être rattaché à une dépense de votre espace.',
+  entries_refund_ok: 'Seul un revenu peut être rattaché à une dépense.',
   no_pension: 'Aucune pension convenue pour ce mois : fixez-la d’abord ensemble (Réglages → Pension alimentaire).',
   not_the_payer: 'Seul le parent qui verse la pension enregistre les versements.',
   bad_payer: 'Le parent qui verse doit faire partie de l’espace.',
@@ -135,6 +137,8 @@ const S = {
   recurrences: [], recurrencesAvailable: false,
   // Pension alimentaire (migration 010) : accords successifs acceptés par les deux.
   pensionTerms: [], pensionAvailable: false,
+  // Remboursements par un tiers (migration 011) : colonne entries.refund_of.
+  refundsAvailable: false,
 };
 let channel = null;
 let pollTimer = null;
@@ -174,6 +178,7 @@ async function route() {
   if (!navigator.onLine && cache && cache.uid) {            // lancement hors ligne : lecture seule + file d'attente
     Object.assign(S, { offline: true, user: { id: cache.uid }, members: cache.members, entries: cache.entries, reviews: cache.reviews,
       threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length,
+      refundsAvailable: (cache.entries || []).some((e) => 'refund_of' in e),
       pensionTerms: cache.pensionTerms || [], pensionAvailable: !!cache.household && 'pension_proposed_by' in cache.household, household: cache.household || null });
     S.me = S.members.find((m) => m.user_id === cache.uid);
     recompute();
@@ -260,6 +265,12 @@ async function fetchThreads() {
   }
 }
 // Mouvements de chaque mois (migration 009) : absents, l'application fonctionne sans.
+// Remboursements par un tiers : la colonne existe-t-elle (migration 011) ?
+async function probeRefunds() {
+  const { error } = await S.sb.from('entries').select('refund_of').limit(1);
+  if (error && !missingTable(error)) throw error;
+  S.refundsAvailable = !error;
+}
 async function fetchRecurrences() {
   try {
     const rows = await fetchAll('recurrences');
@@ -299,7 +310,7 @@ async function refreshData() {
         if (!isInviteePending()) { flash('ok', `${other().display_name} a rejoint l’espace.`); subscribe(); }
       }
     }
-    const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule()]);
+    const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule(), probeRefunds()]);
     Object.assign(S, { entries, reviews, threads, posts, recurrences, lastSync: new Date() });
     LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, household: S.household });
     recompute();
@@ -1029,6 +1040,7 @@ const ICONS = {
   cross: ['M18 6 6 18M6 6l12 12'],
   alert: ['M12 6v8M12 18h.01'],
   back: ['m15 6-6 6 6 6'],
+  undo: ['M9 14 4 9l5-5', 'M4 9h11a5 5 0 0 1 0 10h-3'],
   camera: ['M4 8h3l2-3h6l2 3h3v11H4z', 'M12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z'],
 };
 function icon(name, size = 20) {
@@ -1073,7 +1085,8 @@ function itemTitle(it) {
 function itemRow(it) {
   const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
   const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.kind === 'pension' ? `Pension alimentaire · ${isMine(it) ? `versée à ${other().display_name}` : `de ${nameOf(it.author)}`}`
-    : it.kind === 'income' ? `Revenu · ${it.category}` : it.category)
+    : it.kind === 'income' ? `${it.refund_of ? 'Remboursement reçu' : 'Revenu'} · ${it.category}`
+    : it.refundedCents ? `${it.category} · remboursé ${formatEuros(it.refundedCents)}` : it.category)
     + (talks ? ` · ${talks} question${talks > 1 ? 's' : ''} en cours` : '');
   return h('li', { class: `item ${it.status}` },
     h('button', { class: 'item-btn', type: 'button', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
@@ -1270,6 +1283,16 @@ function skipOccurrence(rec) {
     catch (e) { return flash('err', e.message || errText(e)); }
     flash('ok', `Rien pour « ${rec.description} » ce mois-ci : il vous sera reproposé le mois prochain.`);
   });
+}
+
+// Remboursement par un tiers : un revenu pré-rempli, rattaché à la dépense et
+// partagé dans les mêmes proportions (celui qui le reçoit garde SA part de la dépense).
+function startRefund(it) {
+  S.addFrom = S.tab === 'add' ? S.addFrom : S.tab;
+  S.draft = { kind: 'income', description: `Remboursement : ${it.description}`.slice(0, 200), category: it.category,
+    author_share_pct: isMine(it) ? it.author_share_pct : 100 - it.author_share_pct, refund_of: it.id,
+    amount_cents: null, _more: false };
+  S.ctx.kind = 'income'; S.tab = 'add'; S.sheet = null; render();
 }
 
 // -- pension alimentaire (à part du solde des frais)
@@ -1504,6 +1527,8 @@ function viewAdd() {
   const o = other();
   const amend = d.supersedes;
   const fromRec = !amend && d.recurrence_id ? (S.recurrences || []).find((r) => r.id === d.recurrence_id) : null;
+  // Remboursement par un tiers (mutuelle…) : un revenu rattaché à une dépense.
+  const refundFor = income && d.refund_of ? S.view.items.find((x) => x.id === (d.refundHead || d.refund_of)) : null;
   const share0 = Number(v('share', d.author_share_pct ?? 50));
   const PRESETS = ['0', '30', '50', '70'];
   const preset0 = v('sharep', PRESETS.includes(String(share0)) ? String(share0) : 'autre');
@@ -1557,6 +1582,7 @@ function viewAdd() {
         note: String(fd.get('note') || '').trim() || null,
       };
       if (shared && d.recurrence_id) row.recurrence_id = d.recurrence_id;   // correction, ou échéance d'un modèle
+      if (income && d.refund_of) row.refund_of = d.refund_of;
       if (shared) {
         Object.assign(row, {
           description: String(fd.get('desc')).trim(), category: String(fd.get('cat')),
@@ -1564,7 +1590,7 @@ function viewAdd() {
         });
       } else row.description = String(fd.get('desc') || '').trim() || null;
       // « Me le reproposer chaque mois » : un modèle, puis l'écriture qui le désigne.
-      const rec = shared && !amend && !d.recurrence_id && fd.get('repeat') ? {
+      const rec = shared && !amend && !d.recurrence_id && !d.refund_of && fd.get('repeat') ? {
         id: uuid(), household_id: row.household_id, kind, amount_cents: cents, description: row.description,
         category: row.category, author_share_pct: row.author_share_pct,
         day_of_month: Math.min(28, Number(row.spent_on.slice(8, 10))),
@@ -1588,11 +1614,15 @@ function viewAdd() {
   h('header', { class: 'add-head' },
     h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon('back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
     h('h1', {}, amend ? { expense: 'Corriger la dépense', income: 'Corriger le revenu', settlement: 'Corriger le remboursement' }[kind]
-      : fromRec ? 'Enregistrer ce mois-ci' : 'Ajouter')),
+      : fromRec ? 'Enregistrer ce mois-ci' : d.refund_of ? 'Remboursement reçu' : 'Ajouter')),
   amend ? h('div', { class: 'callout' }, `L’ancienne version reste visible, et ${o.display_name} devra valider la nouvelle.`) : null,
   fromRec ? h('div', { class: 'callout' }, `Mouvement de chaque mois « ${fromRec.description} » : modifiez ce qui change ce mois-ci.`) : null,
+  refundFor && !amend ? h('div', { class: 'callout refund-callout' },
+    h('p', {}, `Pour « ${refundFor.description} » : ${formatEuros(refundFor.amount_cents)}, payé${isMine(refundFor) ? 's par vous' : `s par ${nameOf(refundFor.author)}`}`
+      + `${refundFor.refundedCents ? `, déjà ${formatEuros(refundFor.refundedCents)} remboursés` : ''}.`),
+    h('p', { class: 'muted small' }, `Indiquez ce que VOUS avez reçu (mutuelle, CAF, comité d’entreprise…). Il se partage comme la dépense : au final, seul le reste à charge est partagé.`)) : null,
   h('div', { class: 'seg' }, [['expense', 'Dépense'], S.recurrencesAvailable || income ? ['income', 'Revenu'] : null, ['settlement', 'Remboursement']].filter(Boolean).map(([k, l]) =>
-    h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend || !!fromRec, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
+    h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend || !!fromRec || !!d.refund_of, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
   h('section', { class: 'panel add-amount' },
     h('span', { class: 'payer' }, avatar(S.me, 'xs'), { expense: 'Payé par vous', income: 'Reçu par vous', settlement: `Versé par vous à ${o.display_name}` }[kind]),
     h('label', { class: 'lbl', for: 'add-amount' }, 'Montant'),
@@ -1601,7 +1631,8 @@ function viewAdd() {
       h('span', { 'aria-hidden': 'true' }, '€')),
     h('span', { class: 'hint' }, {
       expense: 'Uniquement ce que VOUS avez payé : l’autre parent enregistre ses propres dépenses.',
-      income: `Une somme que VOUS avez reçue pour les enfants (allocation CAF…) : ${o.display_name} en recevra sa part.`,
+      income: d.refund_of ? `Le montant que VOUS avez reçu : ${o.display_name} en recevra sa part, selon le partage de la dépense.`
+        : `Une somme que VOUS avez reçue pour les enfants (allocation CAF…) : ${o.display_name} en recevra sa part.`,
       settlement: `Un remboursement que VOUS avez fait à ${o.display_name} (virement, espèces…).`,
     }[kind])),
   shared || amend ? h('section', { class: 'panel add-fields' },
@@ -1621,7 +1652,7 @@ function viewAdd() {
   h('section', { class: 'panel add-fields' },
     shared ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
     field('Date', h('input', { name: 'date', type: 'date', required: true, value: v('date', d.spent_on || todayLocal()), max: todayLocal() }), 'Par défaut : aujourd’hui.'),
-    shared && !amend && !d.recurrence_id && S.recurrencesAvailable ? h('label', { class: 'check-row' },
+    shared && !amend && !d.recurrence_id && !d.refund_of && S.recurrencesAvailable ? h('label', { class: 'check-row' },
       h('input', { type: 'checkbox', name: 'repeat', value: '1', checked: v('repeat', '') === '1' }),
       h('span', {}, h('strong', {}, 'Me le reproposer chaque mois'),
         h('span', { class: 'hint block' }, 'Même jour du mois (le 28 au plus), sur l’accueil : un clic pour l’enregistrer, ou le montant à corriger.'))) : null,
@@ -1786,6 +1817,7 @@ function viewSettings() {
       existing: S.view.items.filter(isMine), myId: S.user.id,
       items: [...S.view.items].reverse(),           // la plus ancienne d'abord en cas de descriptions identiques
       threads: S.threadsAvailable ? S.tview.list : null,
+      refundsOn: S.refundsAvailable,
     });
     S.sheet = { type: 'import', result, fileName: file.name }; render();
   };
@@ -1851,7 +1883,8 @@ function importSheet(wrap) {
     // Ordre d'envoi : écritures, puis questions (qui peuvent viser une écriture), puis réponses.
     const entryIds = r.entries.map(() => uuid());
     const threadIds = r.threads.map(() => uuid());
-    r.entries.forEach(({ entry }, i) => S.queue.push({ t: 'entry', row: { id: entryIds[i], household_id: hid, supersedes: null, ...entry } }));
+    r.entries.forEach(({ entry, refundOf, refundIndex }, i) => S.queue.push({ t: 'entry', row: { id: entryIds[i], household_id: hid, supersedes: null, ...entry,
+      ...(refundOf || refundIndex != null ? { refund_of: refundOf ?? entryIds[refundIndex] } : {}) } }));
     r.threads.forEach(({ thread: { entryId, entryIndex, ...t } }, i) => S.queue.push({ t: 'thread', row: {
       id: threadIds[i], household_id: hid, ...t, entry_id: entryId ?? (entryIndex != null ? entryIds[entryIndex] : null) } }));
     r.posts.forEach(({ post: { threadId, threadIndex, body } }) => {
@@ -2014,6 +2047,10 @@ function sheetView() {
     settle ? null : ['Catégorie', it.category],
     settle ? null : ['Partage', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
     settle ? null : [mine ? `Part de ${o.display_name}` : 'Votre part', formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))],
+    it.refundedCents ? ['Remboursé par un tiers', formatEuros(it.refundedCents)] : null,
+    it.refundedCents ? ['Reste à charge, à partager', formatEuros(Math.max(0, it.amount_cents - it.refundedCents))] : null,
+    it.refundedCents ? [mine ? `Part de ${o.display_name}, après remboursement` : 'Votre part, après remboursement',
+      formatEuros(Math.round(Math.max(0, it.amount_cents - it.refundedCents) * (100 - pct) / 100))] : null,
     it.note ? ['Note', it.note] : null,
     live ? null : ['Annulée le', fmtStamp(it.voided_at)],
     !live && it.voided_note ? ['Motif', it.voided_note] : null,
@@ -2023,6 +2060,20 @@ function sheetView() {
     if (error) return flash('err', errText(error));
     window.open(data.signedUrl, '_blank', 'noopener');
   } }, h('span', { class: 'kv-k' }, icon('file', 18), it.kind === 'income' ? 'Justificatif' : 'Ticket ou facture'), h('span', { class: 'kv-v link-like' }, 'Voir')) : null;
+  // Remboursement par un tiers : lien entre la dépense et ses remboursements.
+  const refundOf = it.refund_of ? S.view.items.find((x) => x.id === it.refundHead) : null;
+  const refundLinks = h('div', {},
+    refundOf ? h('button', { type: 'button', class: 'kv-row kv-btn', onclick: () => { S.sheet = { type: 'detail', id: refundOf.id }; render(); } },
+      h('span', { class: 'kv-k' }, 'Pour la dépense'), h('span', { class: 'kv-v link-like' }, `${refundOf.description} (${formatEuros(refundOf.amount_cents)})`)) : null,
+    (it.refunds || []).map((r) => h('button', { type: 'button', class: 'kv-row kv-btn', onclick: () => { S.sheet = { type: 'detail', id: r.id }; render(); } },
+      h('span', { class: 'kv-k' }, `Remboursement reçu par ${isMine(r) ? 'vous' : nameOf(r.author)}`),
+      h('span', { class: 'kv-v link-like' }, `${formatEuros(r.amount_cents)}${r.status === 'pending' ? ' (à valider)' : r.status === 'contested' ? ' (pas d’accord)' : ''}`))));
+  const refundBtn = live && it.kind === 'expense' && S.refundsAvailable
+    ? h('button', { type: 'button', class: 'ask-row', onclick: () => startRefund(it) },
+      icon('undo', 20),
+      h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Remboursement reçu (mutuelle, CAF…)'),
+        h('span', { class: 'tl-sub' }, `Par vous ou par ${o.display_name} : seul le reste à charge se partagera.`)))
+    : null;
   const actions = !live ? null
     : it.closed ? h('p', { class: 'muted small closed-note' }, `Comptes arrêtés au ${fmtDay(closedThrough())} : ${e ? 'elle' : 'il'} ne peut plus être corrigé${e} ni contesté${e}.`)
     : mine
@@ -2042,7 +2093,8 @@ function sheetView() {
       h('p', { class: 'big-amount' }, formatEuros(it.amount_cents)),
       live ? statusChip(it) : h('span', { class: 'chip' }, 'Annulée')),
     timeline,
-    h('section', { class: 'panel kv-card' }, lines.map(([k, v]) => h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v))), receipt),
+    h('section', { class: 'panel kv-card' }, lines.map(([k, v]) => h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v))), receipt, refundLinks),
+    refundBtn,
     it.history?.length ? h('details', { class: 'panel history' }, h('summary', {}, `Modifications précédentes (${it.history.length})`),
       h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
     S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, `Questions sur ${ce}`),

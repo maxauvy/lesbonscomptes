@@ -101,6 +101,7 @@
             if (db.entries.some((e) => e.id === row.id)) return err('duplicate', '23505');
             if (db.entries.some((e) => e.supersedes && e.supersedes === row.supersedes)) return err('entries_one_successor', '23505');
             if (row.supersedes && db.entries.find((e) => e.id === row.supersedes)?.author !== db.session.uid) return err('only_author_can_amend', '42501');
+            if (row.refund_of && !db.entries.some((e) => e.id === row.refund_of && e.household_id === hh && e.kind === 'expense')) return err('bad_refund', '22023');
             if (row.kind === 'pension') {
               const t = db.pension_terms.filter((x) => x.household_id === hh && x.from_month <= row.pension_month).sort((a, b) => (a.from_month < b.from_month ? 1 : -1))[0];
               if (!t || !t.amount_cents) return err('no_pension', '22023');
@@ -149,7 +150,7 @@
         return q.single ? ok(rows[0] || null) : ok(rows);
       };
       const api = {
-        select() { return api; }, order() { return api; }, range(a, b) { q.lo = a; q.hi = b; return api; }, maybeSingle() { q.single = true; return api; },
+        select() { return api; }, order() { return api; }, limit(n) { q.hi = n - 1; return api; }, range(a, b) { q.lo = a; q.hi = b; return api; }, maybeSingle() { q.single = true; return api; },
         insert(r) { q.op = 'insert'; q.rows = r; return api; },
         update(p) { q.op = 'update'; q.patch = p; return api; }, eq(c, v) { q.eq = [c, v]; return api; },
         then(res, rej) { return Promise.resolve().then(run).then(res, rej); },
