@@ -51,6 +51,14 @@ Depuis juin 2026, les nouveaux projets gratuits ne peuvent plus modifier les mod
    Il faut bien la variable `{{ .Token }}` (le code), pas `{{ .ConfirmationURL }}` (un lien).
 3. **Authentication → Sign In / Providers → Email** : laissez l'e-mail activé et la confirmation d'e-mail activée.
 4. L'authentification TOTP (second facteur) est gratuite et activée par défaut : rien à faire.
+5. **Alertes de sécurité** : chacun reçoit un e-mail quand un appareil de connexion (second facteur) est ajouté ou retiré de son compte, ou quand son adresse change. C'est Supabase qui les envoie, par le même SMTP. Dans **Authentication → Email Templates**, partie des notifications de sécurité (si elle n'apparaît pas : menu de l'avatar → *Feature previews* → « Security notification templates »), activez et collez (onglet *Source*) :
+   | Notification | Sujet | Modèle |
+   |---|---|---|
+   | MFA factor enrolled | `Les Bons Comptes : un appareil de connexion a été ajouté` | `supabase/emails/securite-facteur-ajoute.html` |
+   | MFA factor unenrolled | `Les Bons Comptes : un appareil de connexion a été retiré` | `supabase/emails/securite-facteur-supprime.html` |
+   | Email address changed | `Les Bons Comptes : votre adresse e-mail a été modifiée` | `supabase/emails/securite-email-modifie.html` |
+
+   Sans elles, l'application fonctionne, sans alerte. Un compte piraté pourrait alors ajouter un appareil sans que son titulaire le sache.
 
 ### 4. Renseigner `config.js`
 **Project Settings → API** : copiez l'**URL du projet** et la **clé publique** (« anon » ou « publishable ») dans `config.js`.
@@ -194,7 +202,6 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 ## Idées pour la suite
 Répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
 - **Accord avant de dépenser** pour les frais exceptionnels (« stage de février, environ 250 €, à 50 % ? »), puis la dépense réelle rattachée à cet accord.
-- **E-mail d'alerte** quand un second facteur est ajouté ou supprimé sur son compte.
 
 ## Développement
 
