@@ -517,7 +517,7 @@ function landing(form) {
     h('section', { class: 'card lp-hero' },
       h('div', { class: 'lp-brand' }, logoMark(96), h('strong', {}, 'Les Bons Comptes')),
       h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
-      h('p', { class: 'lp-lead' }, 'Pour les parents séparés : chacun note ce qu’il a payé, l’autre valide. Vous savez toujours qui doit combien, sans tableau ni discussion à rallonge.'),
+      h('p', { class: 'lp-lead' }, 'Pour les parents séparés : chacun note ce qu’il a payé pour les enfants, l’autre valide. Les comptes restent clairs et à jour pour tous les deux.'),
       form,
       h('p', { class: 'muted small' }, 'Pas de mot de passe : un code vous est envoyé par e-mail. Déjà inscrit ? Même chemin.')),
     h('section', { class: 'lp-block' }, h('h2', {}, 'Comment ça marche'),
