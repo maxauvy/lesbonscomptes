@@ -9,7 +9,8 @@
     "serve": "python3 tests/e2e/serve.py",
     "serve:demo": "python3 tests/e2e/serve.py --demo",
     "demo:shots": "python3 tests/e2e/demo_shots.py",
-    "readme:image": "python3 docs/apercu.py"
+    "readme:image": "python3 docs/apercu.py",
+    "apercu:captures": "python3 docs/captures_apercu.py"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0",

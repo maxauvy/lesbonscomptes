@@ -246,6 +246,8 @@ npm run serve       # espace vide : on crée tout soi-même
 ```
 Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mode appareil pour voir le format téléphone). Pour tout effacer et repartir de zéro : http://localhost:8765/reset. `python3 tests/e2e/serve.py --real` sert les fichiers tels quels, donc avec la **vraie** base.
 
+**Page publique « À quoi ça ressemble »** (`apercu.html`, liée depuis la page d'accueil) : un mois raconté avec Camille et Thomas, en sept étapes, sans compte et sans aucun appel à la base. Les captures de `apercu/` se refont avec `npm run apercu:captures` (nécessite `pip install playwright`), à relancer quand un de ces écrans change.
+
 **Image d'en-tête du README** (nécessite `pip install playwright`) : `npm run readme:image` refait `docs/apercu.png` à partir de l'application, avec le faux Supabase. À relancer quand l'accueil, l'ajout ou la liste des dépenses changent.
 
 **Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Thomas, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.

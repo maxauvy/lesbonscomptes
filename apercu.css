@@ -1,0 +1,64 @@
+/* Page publique « À quoi ça ressemble » (apercu.html). Couleurs et polices : celles de styles.css. */
+.ap { min-height: 100vh; }
+.ap-top, .ap-wrap { max-width: 64rem; margin: 0 auto; padding-left: max(1.1rem, env(safe-area-inset-left)); padding-right: max(1.1rem, env(safe-area-inset-right)); }
+.ap-top { display: flex; align-items: center; justify-content: space-between; padding-top: 1rem; padding-bottom: 1rem; }
+.ap-brand { display: flex; align-items: center; gap: .5rem; font-family: var(--round); font-weight: 700; font-size: 1.1rem; color: var(--ink); text-decoration: none; }
+.ap-start { color: var(--p1-text); font-weight: 600; text-decoration: none; }
+.ap a:focus-visible { outline: 3px solid var(--p1); outline-offset: 3px; border-radius: 6px; }
+.ap-wrap { padding-bottom: 3rem; }
+
+.ap-hero { text-align: center; padding: 1.2rem 0 .5rem; }
+.ap-hero h1 { font-size: clamp(2rem, 6vw, 3rem); line-height: 1.1; margin: 0 0 .8rem; }
+.ap-hero > p { font-size: 1.1rem; color: var(--muted); max-width: 36rem; margin: 0 auto 1.1rem; }
+.ap-cast { display: flex; justify-content: center; flex-wrap: wrap; gap: .6rem; margin: 0; }
+.ap-who { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .85rem .35rem .4rem; border-radius: 999px; font-weight: 600; font-size: .92rem; }
+.ap-who > span { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; font-family: var(--round); font-size: .8rem; font-weight: 700; }
+.ap-who.p1 { background: var(--p1-soft); color: var(--p1-text); } .ap-who.p1 > span { background: var(--p1); color: var(--p1-ink); }
+.ap-who.p2 { background: var(--p2-soft); color: var(--p2-text); } .ap-who.p2 > span { background: var(--p2); color: var(--p2-ink); }
+
+/* Le fil du mois : une ligne verticale, une pastille numérotée par étape. */
+.ap-story { list-style: none; margin: 2.5rem 0 0; padding: 0; position: relative; }
+.ap-story::before { content: ""; position: absolute; left: 1.15rem; top: .5rem; bottom: .5rem; width: 2px; background: var(--line); }
+.ap-step { position: relative; display: grid; grid-template-columns: 2.3rem minmax(0, 1fr); column-gap: 1rem; padding-bottom: 2.8rem; }
+.ap-num { width: 2.3rem; height: 2.3rem; border-radius: 50%; display: grid; place-items: center; background: var(--surface); font-family: var(--round); font-weight: 700; z-index: 1; }
+.ap-step.p1 .ap-num { color: var(--p1-text); box-shadow: 0 0 0 2px var(--p1); }
+.ap-step.p2 .ap-num { color: var(--p2-text); box-shadow: 0 0 0 2px var(--p2); }
+.ap-side { margin: .3rem 0 0; font-size: .75rem; letter-spacing: .07em; text-transform: uppercase; font-weight: 700; }
+.ap-step.p1 .ap-side { color: var(--p1-text); } .ap-step.p2 .ap-side { color: var(--p2-text); }
+.ap-text h2 { font-size: 1.4rem; line-height: 1.2; margin: .2rem 0 .45rem; }
+.ap-text p:not(.ap-side) { margin: 0 0 .5rem; }
+.ap-shots { grid-column: 2; display: flex; align-items: flex-start; gap: 12px; margin-top: .8rem; }
+.ap-shots figure { margin: 0; }
+.ap-phone { width: min(100%, 300px); padding: 7px; border-radius: 40px; background: #1f2a30; box-shadow: 0 24px 50px -24px rgba(31, 42, 48, .5), 0 0 0 1px var(--line); }
+.ap-step.p2 .ap-phone { background: #3a2e10; }
+.ap-phone img { display: block; width: 100%; height: auto; border-radius: 33px; }
+.pair .ap-phone { width: calc(50% - 6px); padding: 5px; border-radius: 28px; }
+.pair .ap-phone img { border-radius: 23px; }
+.pair .ap-phone + .ap-phone { margin-top: 2.2rem; }
+/* Le relevé : une feuille de papier, pas un téléphone. */
+.ap-paper { width: min(100%, 420px); padding: 14px; background: #fff; border-radius: 6px; box-shadow: 0 24px 50px -24px rgba(31, 42, 48, .5), 0 0 0 1px var(--line); transform: rotate(-1deg); }
+.ap-paper img { display: block; width: 100%; height: auto; }
+
+.ap-aside { margin: .2rem 0 2.5rem 3.3rem; padding: 1rem 1.2rem; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--lift); border: 1px solid var(--line); }
+.ap-aside h2 { margin: 0 0 .3rem; font-size: 1.1rem; }
+.ap-aside p { margin: 0; }
+.ap-end { text-align: center; padding: 2rem 1.2rem; border-radius: 26px; background: linear-gradient(135deg, var(--p1-soft), var(--p2-soft)); }
+.ap-end h2 { font-size: 1.7rem; margin: 0 0 .4rem; }
+.ap-end p { margin: 0 auto 1.2rem; max-width: 30rem; }
+.ap-btn { display: inline-block; background: var(--p1); color: var(--p1-ink); padding: .85rem 1.6rem; border-radius: 999px; font-weight: 700; text-decoration: none; }
+.ap-end .ap-note { margin: .9rem auto 0; color: var(--muted); font-size: .85rem; }
+
+/* Grand écran : le texte et les captures alternent de part et d'autre du fil. */
+@media (min-width: 52rem) {
+  .ap-story::before { left: 50%; transform: translateX(-1px); }
+  .ap-step { grid-template-columns: minmax(0, 1fr) 2.3rem minmax(0, 1fr); column-gap: 2.5rem; align-items: center; padding-bottom: 3.5rem; }
+  .ap-num { grid-row: 1; grid-column: 2; }
+  .ap-text { grid-row: 1; grid-column: 1; text-align: right; }
+  .ap-shots { grid-row: 1; grid-column: 3; margin: 0; justify-content: flex-start; }
+  .ap-step:nth-child(even) .ap-text { grid-column: 3; text-align: left; }
+  .ap-step:nth-child(even) .ap-shots { grid-column: 1; justify-content: flex-end; }
+  .ap-text p:not(.ap-side) { font-size: 1.05rem; }
+  .pair .ap-phone { width: 204px; }
+  .ap-aside { margin: -1rem auto 3.5rem; max-width: 34rem; text-align: center; position: relative; }
+}
+@media (prefers-reduced-motion: reduce) { .ap-paper { transform: none; } }
