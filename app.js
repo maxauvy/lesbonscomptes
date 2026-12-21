@@ -1256,7 +1256,6 @@ function viewHome() {
       todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
     recurrenceCard(),
     pensionCard(),
-    installCard(),
     asks.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'Accords demandés', h('span', { class: 'count' }, String(asks.length))),
       h('ul', { class: 'cards' }, asks.map(agreementCard))) : null,
@@ -1264,7 +1263,8 @@ function viewHome() {
       h('ul', { class: 'list' }, turns.map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
-        : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour noter ce que vous avez payé, et l’autre parent le validera.')));
+        : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour noter ce que vous avez payé, et l’autre parent le validera.')),
+    installCard());
 }
 
 // -- mouvements de chaque mois
@@ -2579,11 +2579,14 @@ function installCard() {
   if (isStandalone() || LS.get('installHidden', false)) return null;
   const how = installHow(installPlatform());
   if (!how) return null;
-  return h('section', { class: 'panel install-card' },
-    h('h2', {}, icon('install', 20), 'Installer l’application'),
-    h('p', { class: 'muted small' }, INSTALL_WHY),
-    installBody(how),
-    h('button', { type: 'button', class: 'btn link', onclick: () => { LS.set('installHidden', true); flash('ok', 'C’est noté. Vous retrouverez la marche à suivre dans Réglages.'); render(); } }, 'Plus tard'));
+  // Un conseil de l'application, pas un élément des comptes : style à part, et en bas de l'accueil.
+  return h('section', { class: 'install-card', 'aria-labelledby': 'install-h' },
+    h('button', { type: 'button', class: 'install-close', 'aria-label': 'Plus tard', title: 'Plus tard',
+      onclick: () => { LS.set('installHidden', true); flash('ok', 'C’est noté. Vous retrouverez la marche à suivre dans Réglages.'); render(); } }, icon('cross', 16)),
+    h('p', { class: 'install-tag' }, 'Conseil'),
+    h('h2', { id: 'install-h' }, icon('install', 20), 'Gardez l’application à portée de main'),
+    h('p', { class: 'small' }, INSTALL_WHY),
+    installBody(how));
 }
 // Réglages : toujours là (sauf dans l'application installée).
 function installPanel() {
