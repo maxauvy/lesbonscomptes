@@ -1,25 +1,50 @@
 # Les Bons Comptes
 
-Petit outil de partage de frais pour **deux parents** (type Tricount, limité à deux personnes).
-Application web installable sur téléphone (PWA), hébergée sur **GitHub Pages**, avec **Supabase** comme base de données et pour la connexion.
+![Trois écrans de Les Bons Comptes : l'accueil avec le solde et ce qui attend une validation, l'ajout d'une dépense, la liste des dépenses du mois](docs/apercu.png)
 
-## Comment ça marche
+**Les frais des enfants, notés et validés à deux.**
 
-- Chacun enregistre **ce qu'il a lui-même payé** (dépense, avec sa part et un justificatif facultatif), **ce qu'il a reçu pour les enfants** (revenu : allocation CAF…, dont il doit sa part à l'autre) ou **un virement qu'il a fait** à l'autre.
-- **Chaque mois** : une dépense ou un revenu qui revient (cantine, assurance, allocations) peut être reproposé chaque mois à son auteur, sur l'accueil : un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul, et l'autre parent valide comme d'habitude. Liste et modification dans *Réglages → Chaque mois*.
-- **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : depuis le détail d'une dépense, « Remboursement reçu ». Le parent qui l'a reçu (quel qu'il soit) l'enregistre ; il est partagé comme la dépense, si bien qu'au final **seul le reste à charge se partage**. La dépense affiche ce qui a été remboursé et la part de chacun après remboursement ; le résumé par catégorie compte le reste à charge.
-- **Accord avant de dépenser** pour les frais exceptionnels : dans *Questions*, « Accord » (pour quoi, montant prévu, votre part, réponse souhaitée avant le…). **Seul l'autre parent répond** : « D'accord » (en un clic, depuis l'accueil) ou « Pas d'accord » en disant pourquoi ; une question se pose simplement dans le fil. Une fois l'accord donné, les dépenses réelles s'y rattachent, **une ou plusieurs**, par l'un ou l'autre parent (« Saisir une dépense de cet accord », ou le choix « Accord » du formulaire d'ajout). Elles se valident comme les autres : la dépense affiche l'accord et **l'écart avec le montant prévu** (« dans l'accord », « 40 € au-dessus »), sans marge imposée, à l'autre parent de juger. L'accord lui-même ne compte dans aucun solde. L'auteur le marque « terminé » ou l'annule ; un refus ne se rouvre pas, on refait une demande.
-- **Installer l'application** sur l'écran d'accueil (ou le Dock / le bureau) : une carte de l'accueil explique le geste selon l'appareil. Chrome, Edge ou Samsung Internet (Android, ordinateur) : un bouton « Installer » ouvre l'invitation du navigateur. iPhone / iPad : *Partager → Sur l'écran d'accueil*. Safari sur Mac : *Fichier → Ajouter au Dock*. Firefox Android : menu ⋮ → *Installer*. « Plus tard » la masque sur cet appareil ; la marche à suivre reste dans *Réglages*. Rien n'est proposé dans l'application déjà installée. Sur iPhone et sur Mac, l'application installée demande de se reconnecter une fois.
-- **Pension alimentaire**, suivie **à part du solde des frais** : les deux parents s'accordent sur les modalités (qui verse, combien, depuis quel mois, avant quel jour ; l'un propose dans *Réglages*, l'autre accepte). Chaque mois, le parent qui verse enregistre son virement (en une ou plusieurs fois), l'autre confirme la réception. L'accueil montre le mois en cours et les retards ; le relevé a sa section « Pension alimentaire ». Une révision (indexation, nouveau jugement) s'applique à partir du mois choisi, les mois d'avant gardent leur montant. La clôture des comptes ne la concerne pas.
-- L'**autre parent valide, ou répond « Pas d'accord »** en expliquant pourquoi. Seul ce qui est validé est pris en compte dans le solde ; ce qui attend une validation est montré à part ; ce qui a reçu un « Pas d'accord » est exclu.
-- **Validation automatique (facultative, si les deux l'acceptent)** : une dépense ou un remboursement resté **sans aucune réponse** pendant 7, 15 ou 30 jours est « validé d'office », pour qu'un parent qui ne répond pas ne bloque pas tout. On peut toujours répondre « Pas d'accord » ensuite, et la date de validation d'office est affichée sur chaque dépense en attente. La règle se propose à la création de l'espace ou dans *Réglages* ; elle ne s'applique et ne change que si **l'autre parent l'accepte**, et chaque étape est gardée dans un historique. Pour ce qui attendait déjà, le délai part du jour de l'acceptation.
-- **Arrêter les comptes (clôture)** : par exemple chaque mois, l'un propose « comptes arrêtés au 30/11 : tel solde », l'autre accepte (*Réglages → Arrêter les comptes*, ou la carte sur l'accueil). C'est possible une fois que plus rien n'attend de réponse jusqu'à cette date. Ensuite, jusqu'à cette date, plus rien ne s'ajoute, ne se corrige, ne s'annule ni ne se conteste : on ne revient plus sur le passé. Une dépense avec un « Pas d'accord » reste alors définitivement hors des comptes. Si le solde change entre la proposition et la réponse, l'acceptation est refusée.
-- **Rappels par e-mail** : quand quelque chose attend la réponse d'un parent depuis plus d'un jour, il reçoit un e-mail (libellés, montants, lien vers l'application), puis au plus un tous les 3 jours tant que ça attend, et un de plus 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages*.
-- Rien ne s'efface : une correction crée une nouvelle version (à revalider), une annulation reste visible dans « Annulées ».
-- Fonctionne hors ligne : les ajouts sont mis en file d'attente et envoyés au retour du réseau.
-- **Questions et tâches** (« As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? »), libres ou rattachées à une dépense pour demander une précision **sans la contester**, classées dans les mêmes catégories que les dépenses (filtrables et regroupables par catégorie). Les deux parents échangent dans un fil de discussion, mais **seul le parent qui a posé la question peut la marquer comme répondue / faite** (ou la retirer, ou la rouvrir) : c'est à lui de dire si la réponse lui convient.
-- **Relevé imprimable** (PDF) sur une période, présentable à un tiers, et **sauvegarde complète** (ZIP, avec les photos des justificatifs) : voir plus bas.
-- Export et import CSV, et deux **codes de vérification** (dépenses, discussions) à comparer de temps en temps entre les deux parents : *Réglages → Vérifier que rien n'a été modifié (avancé)* (voir plus bas).
+Les Bons Comptes aide deux parents séparés à partager les frais des enfants. Chacun note ce qu'il a payé, l'autre valide, et tous les deux voient le même solde, à jour. C'est une application web qui s'installe sur le téléphone comme une vraie application. Elle est gratuite, sans publicité, et les données restent entre vous deux.
+
+- **Noter une dépense prend quelques secondes** : le montant, ce que c'était, et une photo du ticket si vous voulez.
+- **Rien ne compte sans l'accord de l'autre.** Il valide d'un clic, ou répond « Pas d'accord » en expliquant pourquoi.
+- **On peut poser une question sans contester** (« Remboursée par la mutuelle ? ») et se répartir des tâches.
+- **L'historique ne s'efface pas.** Une correction garde l'ancienne version, et les deux parents voient exactement la même chose.
+- **Un relevé PDF** peut être montré à un médiateur ou à un avocat, et une sauvegarde complète se télécharge à tout moment.
+
+> L'application ne remplace ni un jugement ni une convention : elle garde une trace et fait valider. C'est à vous de convenir des parts, 50 % par défaut.
+
+**Sommaire** : [Ce que fait l'application](#ce-que-fait-lapplication) · [Avant de commencer](#avant-de-commencer--qui-contrôle-quoi-) · [Installation](#installation-une-seule-personne-environ-20-minutes) · [Mettre à jour](#mettre-à-jour-une-installation-existante) · [Relevé et sauvegarde](#relevé-imprimable-et-sauvegarde-complète) · [CSV](#exporter-et-importer-csv) · [Sécurité](#ce-que-la-sécurité-garantit-et-comment-cest-vérifié) · [Limites](#limites-à-connaître-honnêtement) · [Développement](#développement)
+
+## Ce que fait l'application
+
+### Au quotidien
+- **Dépenses** : chacun note ce qu'il a payé lui-même, avec sa part (moitié-moitié par défaut) et un justificatif s'il le souhaite. L'autre parent valide, ou répond « Pas d'accord » en disant pourquoi. Seul ce qui est validé entre dans le solde. Ce qui attend une réponse est montré à part, et ce qui a reçu un « Pas d'accord » est mis de côté.
+- **Revenus** : une somme reçue pour les enfants (allocation CAF…) se note aussi. Celui qui l'a reçue en doit sa part à l'autre.
+- **Remboursements entre parents** : un virement fait à l'autre se note de la même façon, et l'autre en confirme la réception.
+- **Corrections** : une correction crée une nouvelle version, à valider à nouveau. Une annulation reste visible dans « Annulées ».
+- **Questions et tâches** : « As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? ». Une question peut aussi porter sur une dépense, pour demander une précision sans la contester. Les deux parents échangent dans un fil, mais seul celui qui a posé la question la marque comme répondue ou faite. Questions et tâches se classent dans les mêmes catégories que les dépenses.
+- **Hors ligne**, les ajouts sont gardés sur le téléphone et partent au retour du réseau.
+
+### L'argent qui revient chaque mois
+- **Mouvements de chaque mois** : une dépense ou un revenu régulier (cantine, assurance, allocations) peut vous être reproposé chaque mois sur l'accueil. Un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul. La liste se trouve dans *Réglages → Chaque mois*.
+- **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : depuis une dépense, « Remboursement reçu ». Le parent qui a été remboursé l'enregistre, et le remboursement se partage comme la dépense, si bien qu'au final seul le reste à charge est partagé.
+- **Pension alimentaire**, suivie à part du solde des frais. L'un propose les modalités dans *Réglages* (qui verse, combien, depuis quel mois, avant quel jour), l'autre les accepte. Chaque mois, le parent qui verse enregistre son virement, en une ou plusieurs fois, et l'autre confirme l'avoir reçu. Les retards apparaissent sur l'accueil et dans le relevé. Une révision s'applique à partir du mois choisi, sans toucher aux mois d'avant.
+
+### Décider ensemble
+- **Accord avant de dépenser**, pour les frais exceptionnels : dans *Questions*, « Accord » (pour quoi, montant prévu, votre part, réponse souhaitée avant le…). Seul l'autre parent répond, « D'accord » ou « Pas d'accord » avec une raison. Une fois l'accord donné, chacun peut y rattacher une ou plusieurs dépenses, qui se valident comme les autres. Chaque dépense affiche l'écart avec le montant prévu (« dans l'accord », « 40 € au-dessus »), sans marge imposée : c'est à l'autre parent de juger. L'accord lui-même ne compte dans aucun solde.
+- **Validation automatique**, si vous l'acceptez tous les deux : une dépense restée sans aucune réponse pendant 7, 15 ou 30 jours est validée d'office, pour qu'un parent qui ne répond pas ne bloque pas tout. On peut toujours répondre « Pas d'accord » ensuite. La règle ne s'applique et ne change que si l'autre l'accepte, et chaque étape est gardée dans un historique.
+- **Arrêter les comptes** : par exemple chaque mois, l'un propose « comptes arrêtés au 30/11, avec tel solde », l'autre accepte. Tout ce qui précède est alors figé : plus rien ne s'ajoute, ne se corrige ni ne se conteste avant cette date. C'est possible une fois que plus rien n'attend de réponse sur la période.
+
+### Garder une trace
+- **Rappels par e-mail** quand quelque chose attend votre réponse depuis plus d'un jour, puis tous les 3 jours au plus, et 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages*.
+- **Relevé imprimable** (PDF) sur une période, et **sauvegarde complète** (ZIP, avec les photos des justificatifs) : voir [plus bas](#relevé-imprimable-et-sauvegarde-complète).
+- **Export et import CSV**, et deux **codes de vérification** à comparer de temps en temps entre parents, pour s'assurer que personne n'a modifié le passé (*Réglages → Vérifier que rien n'a été modifié*).
+- **Installation sur le téléphone ou l'ordinateur** : une carte sur l'accueil explique le geste selon l'appareil. Avec Chrome, Edge ou Samsung Internet, un bouton « Installer » suffit. Sur iPhone et iPad : *Partager → Sur l'écran d'accueil*. Avec Safari sur Mac : *Fichier → Ajouter au Dock*. Sur iPhone et sur Mac, il faut se reconnecter une fois dans l'application installée.
+
+---
+
+*La suite s'adresse à la personne qui installe l'application : il faut un compte Supabase et un compte GitHub, gratuits tous les deux, et une vingtaine de minutes.*
 
 ## Avant de commencer : qui contrôle quoi ?
 
@@ -102,7 +127,7 @@ La page d'accueil explique l'application avant toute inscription : comment ça m
 1. Ouvre la même adresse, se connecte avec **son** e-mail, configure son second facteur. Sur téléphone, un bouton ouvre directement l'application d'authentification : pas besoin de scanner un QR code.
 2. Voit « *Alice (adresse) vous invite…* », **vérifie que l'adresse affichée est bien celle de l'autre parent**, saisit son prénom (celui proposé par l'autre parent est pré-rempli), rejoint l'espace. Si l'autre parent avait déjà commencé, un écran de bienvenue résume ce qui l'attend (nombre de dépenses, total, sa part) avec « Tout valider ».
 
-**Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : l'application le propose elle-même (voir ci-dessous).
+**Puis, une fois les deux dans l'espace** : Supabase → **Authentication → Sign In / Providers → désactivez « Allow new users to sign up »**. Plus personne d'autre ne pourra créer de compte, même en connaissant l'adresse. Installer sur l'écran d'accueil : l'application le propose elle-même (voir plus haut).
 
 ## Vocabulaire de l'interface
 L'interface évite le jargon comptable. Correspondance avec le code et la base : *écriture* (`entries`) = « dépense » ou « remboursement » ; *contester* (`contested`) = « Pas d'accord » ; *second facteur* (TOTP) = « code de sécurité » / « application de codes » ; *justificatif* = « ticket ou facture » ; *empreinte* = « code de vérification ». Le CSV utilise les mêmes mots que l'interface.
@@ -209,7 +234,7 @@ Répartitions pré-remplies par catégorie avec accord des deux, notifications i
 
 ```bash
 npm install
-npm test            # 65 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions
+npm test            # 94 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
@@ -220,6 +245,8 @@ npm run serve:demo  # espace de démo déjà rempli (demo/fake-db.json) : se con
 npm run serve       # espace vide : on crée tout soi-même
 ```
 Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mode appareil pour voir le format téléphone). Pour tout effacer et repartir de zéro : http://localhost:8765/reset. `python3 tests/e2e/serve.py --real` sert les fichiers tels quels, donc avec la **vraie** base.
+
+**Image d'en-tête du README** (nécessite `pip install playwright`) : `npm run readme:image` refait `docs/apercu.png` à partir de l'application, avec le faux Supabase. À relancer quand l'accueil, l'ajout ou la liste des dépenses changent.
 
 **Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Thomas, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
 
