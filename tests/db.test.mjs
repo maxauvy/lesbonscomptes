@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 010 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 011 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -488,6 +488,7 @@ test('migrations 003 à 010 : une base existante migrée est identique à schema
   const mig8 = readFileSync(new URL('../supabase/migrations/008_categories_questions.sql', import.meta.url), 'utf8');
   const mig9 = readFileSync(new URL('../supabase/migrations/009_revenus_recurrents.sql', import.meta.url), 'utf8');
   const mig10 = readFileSync(new URL('../supabase/migrations/010_pension.sql', import.meta.url), 'utf8');
+  const mig11 = readFileSync(new URL('../supabase/migrations/011_remboursements_tiers.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -505,6 +506,7 @@ test('migrations 003 à 010 : une base existante migrée est identique à schema
   await old.exec(mig8);
   await old.exec(mig9);
   await old.exec(mig10);
+  await old.exec(mig11);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -957,4 +959,27 @@ test('pension : modalités acceptées par l’autre, versée par le seul débite
   await as(P1, () => q(`select public.answer_pension(true)`));
   await rejects(as(P1, () => addPension(h, m0)), /no_pension/);
   await as(P1, () => addPension(h, prev));                                                   // le mois d'avant reste dû
+});
+
+// ---------------------------------------------------------------- remboursements par un tiers
+test('remboursement par un tiers : revenu rattaché à une dépense du même foyer, saisi par celui qui l’a reçu', async () => {
+  // HV : Val (parent 1) et Wen (parent 2), espace créé par le test « revenus ».
+  const netNow = async () => Number((await q(`select net from private.closure_totals($1, current_date + 1)`, [HV])).rows[0].net);
+  const before = await netNow();
+  const dep = (await as(V1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct)
+    values ($1,'expense',10000,current_date,'Lunettes','Santé',50) returning id`, [HV]))).rows[0].id;
+  const refund = (who, of, over = {}) => as(who, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, refund_of)
+    values ($1,$2,$3,current_date,'Mutuelle','Santé',50,$4) returning id`, [over.h ?? HV, over.kind ?? 'income', over.amount ?? 6000, of]));
+  // Wen, remboursé par sa mutuelle, l'enregistre (la dépense est de Val : peu importe).
+  const r = (await refund(V2, dep)).rows[0].id;
+  await rejects(refund(V1, dep, { kind: 'expense' }), /entries_refund_ok/);
+  await rejects(refund(V1, r), /bad_refund/);                                             // pas un revenu de revenu
+  const other = await as(A, () => addExpense(H));
+  await rejects(refund(V1, other), /bad_refund/);                                         // dépense d'un autre foyer
+  await rejects(refund(V1, '00000000-0000-4000-8000-0000000000ff'), /bad_refund|foreign key/);
+  // Solde : Val a payé 100, Wen a reçu 60 (garde 50 %) : Wen doit 50 + 30 = 80 à Val.
+  await as(V1, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [r]));
+  await as(V2, () => q(`insert into public.reviews (entry_id, decision) values ($1,'accepted')`, [dep]));
+  assert.equal(await netNow() - before, 8000);                                            // positif : le parent 2 doit au parent 1
+  assert.equal((await q(`select refund_of from public.entries where id = $1`, [r])).rows[0].refund_of, dep);
 });

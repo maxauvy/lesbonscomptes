@@ -401,6 +401,24 @@ with sync_playwright() as p:
     if page.locator('.sheet').count(): page.click('.sheet button:has-text("Fermer")')
     print('Pension OK')
 
+    # --- Remboursement par un tiers : la mutuelle d'Alice lui rembourse 50 € sur les lunettes payées par Bob (80 €, 50/50)
+    page.click('nav button:has-text("Dépenses")'); page.click('.seg button:text-is("Tout")')
+    page.locator('.item-btn:has(.item-title:text-is("Lunettes : verres/monture"))').click()
+    page.click('.sheet button:has-text("Remboursement reçu (mutuelle")')
+    t = norm(page.locator('.refund-callout').inner_text()); assert 'Pour « Lunettes : verres/monture » : 80,00 €, payés par Bob' in t, t
+    page.fill('input[name=amount]', '50')
+    assert 'Vous devrez 25,00 € à Bob' in norm(page.inner_text('.add-result')), page.inner_text('.add-result'); shot('44-remboursement-tiers')
+    page.click('button:has-text("Enregistrer et envoyer")'); page.wait_for_selector('.banner.ok')
+    page.click('nav button:has-text("Dépenses")'); page.click('.seg button:text-is("Tout")')
+    page.locator('.item-btn:has(.item-title:text-is("Lunettes : verres/monture"))').click()
+    page.wait_for_selector('.sheet .detail-hero'); page.wait_for_timeout(300); t = ' '.join(norm(page.inner_text('.sheet')).split())
+    assert 'Remboursé par un tiers 50,00 €' in t and 'Reste à charge, à partager 30,00 €' in t and 'Votre part, après remboursement 15,00 €' in t and 'Remboursement reçu par vous' in t, t
+    page.wait_for_timeout(300); page.locator('.sheet').screenshot(path=f'{OUT}/45-depense-remboursee.png'); page.click('.sheet button:has-text("Fermer")')
+    relogin('b@ex.fr'); card = page.locator('.todo-card', has_text='Remboursement : Lunettes')
+    assert 'votre part 25,00' in norm(card.inner_text()), card.inner_text()
+    card.locator('button:has-text("Valider")').click(); page.wait_for_selector('.banner.ok')
+    print('Remboursement par un tiers OK')
+
     # Hors ligne
     ctx.set_offline(True); page.evaluate("window.dispatchEvent(new Event('offline'))")
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('.banner.warn'); shot('20-offline')

@@ -48,9 +48,10 @@ export function statementDocument(st, ctx) {
     return ctx.links ? h('a', { href: name, title: name }, label) : label;
   };
   const what = (it) => [
-    it.kind === 'income' ? h('span', { class: 'rl-muted' }, 'Revenu : ') : null,
+    it.kind === 'income' ? h('span', { class: 'rl-muted' }, it.refund_of ? 'Remboursement reçu : ' : 'Revenu : ') : null,
     it.kind === 'pension' ? `Pension de ${monthLabel(it.pension_month)}` : null,
     it.kind === 'settlement' ? `Remboursement à ${members.find((m) => m.user_id !== it.author)?.display_name ?? '?'}${it.description ? ` (${it.description})` : ''}` : it.kind === 'pension' ? null : it.description,
+    it.refundedCents ? h('div', { class: 'rl-muted' }, `Remboursé par un tiers : ${eur(it.refundedCents)} (reste à charge ${eur(Math.max(0, it.amount_cents - it.refundedCents))})`) : null,
     it.history?.length ? h('span', { class: 'rl-muted' }, ` · corrigée${it.history.length > 1 ? ` ${it.history.length} fois` : ''}`) : null,
     it.note ? h('div', { class: 'rl-muted' }, `Note : ${it.note}`) : null,
   ];
@@ -120,7 +121,7 @@ export function statementDocument(st, ctx) {
         st.from ? h('tr', {}, h('th', {}, `Solde au ${day(dayBefore(st.from))}`), h('td', {}, netText(st.openingNet))) : null,
         h('tr', {}, h('th', {}, 'Dépenses validées, payées par'), h('td', {}, `${p[1].display_name} : ${eur(st.paid[1])} · ${p[2].display_name} : ${eur(st.paid[2])}`)),
         h('tr', {}, h('th', {}, 'À la charge de chacun, après partage'), h('td', {}, `${p[1].display_name} : ${eur(st.borne[1])} · ${p[2].display_name} : ${eur(st.borne[2])}`)),
-        st.received[1] || st.received[2] ? h('tr', {}, h('th', {}, 'Revenus validés (allocations…), reçus par'), h('td', {}, `${p[1].display_name} : ${eur(st.received[1])} · ${p[2].display_name} : ${eur(st.received[2])}`)) : null,
+        st.received[1] || st.received[2] ? h('tr', {}, h('th', {}, 'Revenus validés (allocations, remboursements mutuelle…), reçus par'), h('td', {}, `${p[1].display_name} : ${eur(st.received[1])} · ${p[2].display_name} : ${eur(st.received[2])}`)) : null,
         h('tr', {}, h('th', {}, 'Remboursements validés, versés par'), h('td', {}, `${p[1].display_name} : ${eur(st.settled[1])} · ${p[2].display_name} : ${eur(st.settled[2])}`)),
         h('tr', { class: 'rl-total' }, h('th', {}, `Solde au ${day(st.to)}`), h('td', {}, netText(st.closingNet))),
         h('tr', {}, h('th', {}, 'Non comptés dans le solde'), h('td', {},

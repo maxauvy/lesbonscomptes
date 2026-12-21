@@ -614,3 +614,31 @@ test('pension : mois dus, reçus, en attente, en retard ; hors solde, hors clôt
   assert.equal(back.entries.filter((x) => x.entry.kind === 'pension').length, 0);
   assert.ok(back.skipped.some((x) => /Pension : se saisit dans l’appli/.test(x.reason)));
 });
+
+test('remboursement par un tiers : seul le reste à charge se partage, quel que soit le parent remboursé', () => {
+  // Alice paie 100 € de lunettes (50/50) ; la mutuelle de Bob lui rembourse 60 € (il garde sa part : 50 %).
+  const dep = exp('lunettes', A, 10000, 50, { category: 'Santé', description: 'Lunettes' });
+  const fix = exp('lunettes2', A, 12000, 50, { category: 'Santé', description: 'Lunettes', supersedes: 'lunettes' });   // corrigée ensuite
+  const mut = exp('mutuelle', B, 6000, 50, { kind: 'income', category: 'Santé', description: 'Remboursement mutuelle', refund_of: 'lunettes' });
+  const refus = exp('refus', B, 1000, 50, { kind: 'income', category: 'Santé', description: 'Erreur', refund_of: 'lunettes' });
+  const s = buildState([dep, fix, mut, refus], [rev('r1', 'lunettes2', B, 'accepted'), rev('r2', 'mutuelle', A, 'accepted'), rev('r3', 'refus', A, 'contested')], members);
+  // Bob doit 60 (sa moitié de 120) + 30 (la moitié du remboursement reçu) = 90 ; chacun a 30 € à sa charge.
+  assert.equal(netForUser(s.confirmedNet, members, B), 9000);                       // positif : Bob doit
+  const l = s.items.find((i) => i.id === 'lunettes2');
+  assert.deepEqual([l.refunds.map((r) => r.id).sort(), l.refundedCents], [['mutuelle', 'refus'], 6000]);   // le refusé ne compte pas
+  assert.equal(s.items.find((i) => i.id === 'mutuelle').refundHead, 'lunettes2');                         // suit la correction
+  assert.deepEqual(spendByCategory(s.items).rows, [{ category: 'Santé', total: 6000, bySlot: { 1: 6000, 2: 0 } }]);
+  // CSV : rattachement exporté (« À propos de ») puis retrouvé à l'import, vers une dépense existante ou du même fichier.
+  const csv = exportCsv({ items: s.items, nameOf: nameOfTest });
+  const row = parseCsv(csv).find((x) => x[CSV_COLUMNS.indexOf('Description')] === 'Remboursement mutuelle');
+  assert.equal(row[CSV_COLUMNS.indexOf('À propos de')], 'Lunettes');
+  const asAlice = csv.replaceAll('"Bob"', '"Alice"');
+  const r1 = importCsv(asAlice, { ...OPTS, threads: [], items: s.items, refundsOn: true });
+  assert.equal(r1.entries.find((x) => x.entry.description === 'Remboursement mutuelle').refundOf, 'lunettes2');
+  const r2 = importCsv(asAlice, { ...OPTS, threads: [], refundsOn: true });
+  const i2 = r2.entries.findIndex((x) => x.entry.description === 'Lunettes');
+  assert.equal(r2.entries.find((x) => x.entry.description === 'Remboursement mutuelle').refundIndex, i2);
+  const r3 = importCsv(asAlice, { ...OPTS, threads: [] });
+  assert.ok(!('refundOf' in r3.entries.find((x) => x.entry.description === 'Remboursement mutuelle')));
+  assert.ok(r3.warnings.some((w) => /pas encore activé/.test(w.reason)));
+});

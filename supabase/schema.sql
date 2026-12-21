@@ -80,7 +80,9 @@ create type public.entry_kind as enum ('expense', 'settlement', 'void', 'income'
 --  void       : annule la version désignée par `supersedes`.
 --  income     : l'auteur a REÇU amount_cents pour les enfants (allocation
 --               CAF…). author_share_pct = part qu'il garde ; il doit le
---               reste à l'autre (une dépense, dans l'autre sens).
+--               reste à l'autre (une dépense, dans l'autre sens). Rattaché
+--               à une dépense (refund_of), c'est un remboursement par un
+--               tiers (mutuelle…) : seul le reste à charge est partagé.
 --  pension    : l'auteur a VERSÉ amount_cents de pension alimentaire pour le
 --               mois pension_month (section 15). Hors du solde des frais.
 create table public.entries (
@@ -346,6 +348,14 @@ begin
         where r.id = new.recurrence_id and r.household_id = new.household_id
           and r.author = v_uid and r.kind = new.kind::text) then
     raise exception 'bad_recurrence' using errcode = '22023';
+  end if;
+
+  -- 3 quater) Remboursement par un tiers (mutuelle, CAF…) : un revenu
+  --          rattaché à une dépense de CE foyer (section 16).
+  if new.refund_of is not null and not exists (
+       select 1 from public.entries x
+        where x.id = new.refund_of and x.household_id = new.household_id and x.kind = 'expense') then
+    raise exception 'bad_refund' using errcode = '22023';
   end if;
 
   -- 3 ter) Pension : seul le parent qui la verse, selon les modalités
@@ -1547,5 +1557,19 @@ begin
   end if;
 end $$;
 -- <<< pension
+
+-- >>> remboursements tiers (section autonome, livrée par supabase/migrations/011_remboursements_tiers.sql)
+-- ---------------------------------------------------------------------
+-- 16. Remboursements par un tiers (mutuelle, CAF, comité d'entreprise…)
+--  Le parent qui a reçu le remboursement l'enregistre comme un revenu
+--  rattaché à la dépense, partagé dans les mêmes proportions : seul le reste
+--  à charge se partage, quel que soit le parent remboursé. Validation par
+--  l'autre parent, comme tout revenu (contrôle dans entries_guard).
+-- ---------------------------------------------------------------------
+
+alter table public.entries
+  add column refund_of uuid references public.entries (id),
+  add constraint entries_refund_ok check (refund_of is null or kind = 'income');
+-- <<< remboursements tiers
 
 commit;
