@@ -589,6 +589,17 @@ with sync_playwright() as p:
     mp.reload(); mp.wait_for_selector('nav.tabbar'); mp.wait_for_timeout(300); assert mp.locator('.install-card').count() == 0
     mp.click('nav button:has-text("Réglages")'); t = mp.inner_text('.install-panel'); assert 'Sur l’écran d’accueil' in t, t
     print('Installer (iPhone) OK')
+    # Second téléphone : à la connexion, les codes de l'un ou de l'autre conviennent, un code faux est refusé.
+    mp.click('button:has-text("Recevoir aussi les codes sur un autre téléphone")'); mp.wait_for_selector('a[href^="otpauth://"]')
+    mp.fill('input[name=code]', '210987'); mp.click('button:has-text("Activer")'); mp.wait_for_selector('.banner.ok:has-text("Nouvel appareil ajouté")')
+    mp.on('dialog', lambda d: d.accept())
+    for code in ('654321', '210987'):
+        mp.click('nav button:has-text("Réglages")'); mp.click('button:has-text("Se déconnecter")')
+        mp.fill('input[name=email]', 'c@ex.fr'); mp.click('button:has-text("Recevoir un code")')
+        mp.fill('input[name=code]', '123456'); mp.click('button:has-text("Se connecter")'); mp.wait_for_selector('h1:has-text("Code de sécurité")')
+        mp.fill('input[name=code]', '000000'); mp.click('button:has-text("Valider")'); mp.wait_for_selector('.banner.bad:has-text("Ce code est incorrect")')
+        mp.fill('input[name=code]', code); mp.click('button:has-text("Valider")'); mp.wait_for_selector('nav.tabbar', timeout=5000)
+    print('Second téléphone OK')
     b.close()
 
 print('ERRORS:', errors if errors else 'none')

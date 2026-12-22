@@ -62,14 +62,17 @@
         async listFactors() { const db = load(); const all = db.factors[db.session.uid] || []; return ok({ all, totp: all.filter((x) => x.factorType === 'totp') }); },
         async enroll() {
           const db = load(); const id = uid();
-          (db.factors[db.session.uid] ||= []).push({ id, status: 'unverified', factorType: 'totp' }); save(db);
+          const mine = (db.factors[db.session.uid] ||= []);
+          // Comme en vrai, chaque téléphone a ses propres codes : 654321 pour le premier, 210987 pour les suivants.
+          mine.push({ id, status: 'unverified', factorType: 'totp', code: mine.length ? '210987' : '654321' }); save(db);
           const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><rect width='200' height='200' fill='white'/><path d='M10 10h60v60H10zM130 10h60v60h-60zM10 130h60v60H10z M90 90h20v20H90z' fill='black'/></svg>";
           return ok({ id, totp: { qr_code: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg), secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/LesBonsComptes:test?secret=JBSWY3DPEHPK3PXP&issuer=LesBonsComptes' } });
         },
         async unenroll({ factorId }) { const db = load(); db.factors[db.session.uid] = (db.factors[db.session.uid] || []).filter((x) => x.id !== factorId); save(db); return ok({}); },
         async challengeAndVerify({ factorId, code }) {
-          if (code !== '654321') return err('Invalid TOTP code entered');
-          const db = load(); (db.factors[db.session.uid] || []).forEach((x) => { if (x.id === factorId) x.status = 'verified'; });
+          const db = load(); const x = (db.factors[db.session.uid] || []).find((y) => y.id === factorId);
+          if (!x || code !== (x.code || '654321')) return err('Invalid TOTP code entered', 'mfa_verification_failed');
+          x.status = 'verified';
           db.session.aal = 'aal2'; save(db); return ok({});
         },
       },
