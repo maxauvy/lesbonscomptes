@@ -20,6 +20,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 
 ### Au quotidien
 - **Dépenses** : chacun note ce qu'il a payé lui-même, avec sa part (moitié-moitié par défaut) et un justificatif s'il le souhaite. L'autre parent valide, ou répond « Pas d'accord » en disant pourquoi. Seul ce qui est validé entre dans le solde. Ce qui attend une réponse est montré à part, et ce qui a reçu un « Pas d'accord » est mis de côté.
+- **Plusieurs enfants** : à partir de deux prénoms dans *Réglages → Enfants*, chaque dépense ou revenu peut indiquer le ou les enfants concernés. On peut ensuite filtrer les dépenses par enfant, et faire un relevé pour un seul. C'est facultatif, et la liste est commune aux deux parents.
 - **Revenus** : une somme reçue pour les enfants (allocation CAF…) se note aussi. Celui qui l'a reçue en doit sa part à l'autre.
 - **Remboursements entre parents** : un virement fait à l'autre se note de la même façon, et l'autre en confirme la réception.
 - **Corrections** : une correction crée une nouvelle version, à valider à nouveau. Une annulation reste visible dans « Annulées ».
@@ -144,6 +145,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/010_pension.sql`** (après la 009) : la pension alimentaire. Coller le fichier en entier (deux transactions à la suite). Sans elle, l'application fonctionne, sans la pension.
 - **`supabase/migrations/011_remboursements_tiers.sql`** (après la 010) : rattacher un remboursement (mutuelle…) à sa dépense. Sans elle, l'application fonctionne, sans le bouton « Remboursement reçu ».
 - **`supabase/migrations/012_accords.sql`** (après la 011) : l'accord avant de dépenser. Sans elle, l'application fonctionne, sans le choix « Accord » dans *Questions*.
+- **`supabase/migrations/013_enfants.sql`** (après la 012) : la liste des enfants, et le choix d'un ou plusieurs enfants par dépense. Sans elle, l'application fonctionne, sans ce choix.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -154,6 +156,8 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 - les dépenses et remboursements validés, avec **qui les a validés et quand** (ou « d'office ») ;
 - ce qui attend une validation, les « Pas d'accord » avec leur motif, et ce qui a été annulé ;
 - le code de vérification, que l'autre parent peut comparer avec le sien pour confirmer que le relevé n'a pas été retouché.
+
+À partir de deux enfants, le relevé peut se limiter à **un seul enfant** : ses dépenses et revenus, avec ce que chacun a payé et ce qui reste à sa charge. Une dépense commune à plusieurs enfants y figure en entier. Il n'indique pas de solde, car les remboursements entre parents portent sur l'ensemble des frais, et il signale combien de dépenses n'ont pas d'enfant précisé.
 
 **Réglages → Sauvegarde complète (ZIP)** télécharge une archive avec :
 - `LISEZMOI.txt` ;
@@ -174,6 +178,7 @@ Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque m
 | `Par` | qui a payé (ou reçu, pour un revenu) | qui a remboursé | qui l'a posée | qui a répondu |
 | `Description` | ce qui a été payé | libellé (facultatif) | le titre | le titre de la question visée |
 | `Catégorie` | `Scolarité`, `Santé`… (sinon `Autre`) | — | la même liste (facultative : sinon celle de la dépense liée, ou `Autre`) | — |
+| `Enfants` | prénoms de la liste des Réglages, séparés par des virgules (facultatif) ; un prénom inconnu est signalé puis ignoré | — | — | — |
 | `Montant (€)` | montant | montant | pour un accord : le montant prévu | — |
 | `Part du payeur (%)` | part supportée par celui qui a payé ; pour un revenu, part gardée par celui qui l'a reçu (50 par défaut) | — | pour un accord : la part de celui qui l'a demandé | — |
 | `Dû par l’autre (€)`, `Statut` | calculées à l'export (négatif pour un revenu : c'est celui qui l'a reçu qui doit), ignorées à l'import | | | |
@@ -188,7 +193,7 @@ Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque m
 - Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
 - Rien ne s'efface : ce qui a été importé par erreur s'annule une par une.
 
-**Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs, plus des questions, des tâches et leurs réponses. À importer **dans cet ordre** :
+**Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs pour deux enfants, plus des questions, des tâches et leurs réponses. Ajoutez d'abord **Léa** et **Tom** dans *Réglages → Enfants* (sinon les prénoms sont ignorés), puis importez **dans cet ordre** :
 1. le parent qui a créé l'espace importe `demo-parent-1.csv` (ses réponses sont ignorées : les questions de l'autre n'existent pas encore) ;
 2. l'autre parent importe `demo-parent-2.csv` ;
 3. le premier parent **réimporte** `demo-parent-1.csv` : seules ses réponses sont ajoutées, le reste est reconnu comme déjà présent.
@@ -216,6 +221,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Lire les données d'un autre espace / sans compte | **Refusé** (RLS ; rôle anonyme sans aucun droit) |
 | Se connecter avec seulement l'accès à la boîte mail de l'autre | **Refusé** : sans le second facteur (téléphone de l'autre), impossible de se connecter, de valider ou de lire l'espace. Seuls les **rappels par e-mail** déjà reçus montrent les libellés et montants alors en attente ; chacun peut couper les siens |
 | Couper les rappels de l'autre, ou lire la clé et la configuration d'envoi | **Refusé** : chacun ne règle que ses propres rappels ; clé (Vault) et configuration (schéma `private`) hors de portée de l'API |
+| Changer après coup l'enfant concerné par une dépense | **Impossible** : le prénom est enregistré avec la dépense, qui ne se modifie pas. Chaque parent peut compléter ou réduire la liste des prénoms proposés, mais cela ne change rien aux dépenses passées |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
 ## Limites à connaître honnêtement
@@ -228,13 +234,13 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente.
 
 ## Idées pour la suite
-Répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, plusieurs enfants/étiquettes, fermeture de l'espace.
+Répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, fermeture de l'espace.
 
 ## Développement
 
 ```bash
 npm install
-npm test            # 94 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 100 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

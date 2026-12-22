@@ -93,7 +93,7 @@ def main():
 
         # Camille crée l'espace, Julien le rejoint
         login(A, True); page.wait_for_selector('text=Créer votre espace partagé')
-        page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Julien'); page.fill('input[name=partner]', B); page.click('button:has-text("Créer l’espace")')
+        page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Julien'); page.fill('input[name=partner]', B); page.fill('input[name=kids]', 'Léa, Tom'); page.click('button:has-text("Créer l’espace")')
         page.wait_for_selector('.invite-callout')
         logout()
         login(B, True); page.wait_for_selector('text=Rejoindre l’espace')

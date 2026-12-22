@@ -19,7 +19,7 @@
     const hhRow = (db, hid) => {
       let row = db.households.find((x) => x.id === hid);
       if (!row) {
-        row = { id: hid, name: db.invitations.find((i) => i.household_id === hid)?.name || 'Famille', auto_accept_days: null, auto_accept_since: null, auto_accept_proposed_days: null, auto_accept_proposed_by: null, closed_through: null, closed_net: null, closure_proposed_through: null, closure_proposed_net: null, closure_proposed_by: null, pension_proposed_by: null, pension_proposed_payer: null, pension_proposed_amount: null, pension_proposed_from: null, pension_proposed_due_day: null };
+        row = { id: hid, name: db.invitations.find((i) => i.household_id === hid)?.name || 'Famille', auto_accept_days: null, auto_accept_since: null, auto_accept_proposed_days: null, auto_accept_proposed_by: null, closed_through: null, closed_net: null, closure_proposed_through: null, closure_proposed_net: null, closure_proposed_by: null, pension_proposed_by: null, pension_proposed_payer: null, pension_proposed_amount: null, pension_proposed_from: null, pension_proposed_due_day: null, children: [] };
         db.households.push(row);
       }
       return row;
@@ -42,6 +42,7 @@
       }
       return { pending, net };
     };
+    const childrenOk = (l) => l.length >= 1 && l.length <= 12 && l.every((n) => n && n === n.trim() && n.length <= 40 && !/[,;\n]/.test(n)) && new Set(l.map((n) => n.toLowerCase())).size === l.length;
     const isClosed = (db, hid, day) => { const c = hhRow(db, hid).closed_through; return !!c && !!day && day <= c; };
     const auth = {
       async getSession() { return { data: { session: sess() } }; },
@@ -99,6 +100,7 @@
             save(db); return ok(null);
           }
           if (name === 'entries') {
+            if (row.children && !((row.kind === 'expense' || row.kind === 'income') && childrenOk(row.children))) return err('entries_children_ok', '23514');
             if (row.recurrence_id && !db.recurrences.some((r) => r.id === row.recurrence_id && r.author === db.session.uid && r.kind === row.kind)) return err('bad_recurrence', '22023');
             if (!hh || row.household_id !== hh) return err('new row violates row-level security policy', '42501');
             if (db.entries.some((e) => e.id === row.id)) return err('duplicate', '23505');
@@ -244,6 +246,18 @@
           if (a.p_accept && h.pension_proposed_by === me.uid) return err('cannot_accept_own_proposal');
           if (a.p_accept) db.pension_terms.push({ id: uid(), household_id: hid, payer: h.pension_proposed_payer, amount_cents: h.pension_proposed_amount, from_month: h.pension_proposed_from, due_day: h.pension_proposed_due_day, proposed_by: h.pension_proposed_by, accepted_by: me.uid, created_at: nowIso(db) });
           Object.assign(h, { pension_proposed_by: null, pension_proposed_payer: null, pension_proposed_amount: null, pension_proposed_from: null, pension_proposed_due_day: null });
+        }
+        save(db); return ok(null);
+      }
+      if (fn === 'add_child' || fn === 'remove_child') {
+        const hid = myHh(db); if (!hid) return err('not_a_member');
+        const h = hhRow(db, hid); h.children ||= [];
+        const name = String(a.p_name || '').trim();
+        if (fn === 'remove_child') h.children = h.children.filter((n) => n !== a.p_name);
+        else if (!childrenOk([name])) return err('bad_child');
+        else if (!h.children.some((n) => n.toLowerCase() === name.toLowerCase())) {
+          if (h.children.length >= 12) return err('too_many_children');
+          h.children.push(name);
         }
         save(db); return ok(null);
       }

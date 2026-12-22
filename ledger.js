@@ -47,6 +47,29 @@ export function otherOwesCents(e) {
 /** Dépense ou revenu : description, catégorie et partage (pas un remboursement). */
 export const isShared = (e) => e.kind === 'expense' || e.kind === 'income';
 
+// ---------------------------------------------------------------- enfants
+// entries.children : prénoms du ou des enfants concernés (null = non précisé).
+
+/** « Léa », « Léa et Tom », « Léa, Tom et Zoé » ; '' si non précisé. */
+export function childrenLabel(children) {
+  const c = children || [];
+  return c.length < 2 ? (c[0] ?? '') : `${c.slice(0, -1).join(', ')} et ${c.at(-1)}`;
+}
+
+/** Prénoms à proposer dans les filtres : la liste de l'espace, puis ceux qui n'y
+ *  sont plus mais figurent encore sur des dépenses. */
+export function knownChildren(list, items) {
+  return [...new Set([...(list || []), ...items.flatMap((i) => i.children || [])])];
+}
+
+export const NO_CHILD = ',sans';                  // jamais un prénom : la virgule y est interdite
+
+/** Dépenses et revenus qui concernent `child` (seul ou avec d'autres), ou sans enfant précisé (NO_CHILD). */
+export function forChild(items, child) {
+  if (!child) return items;
+  return items.filter((i) => isShared(i) && (child === NO_CHILD ? !i.children?.length : !!i.children?.includes(child)));
+}
+
 function latestReview(reviews) {
   return reviews.reduce((best, r) => {
     if (!best) return r;
@@ -236,8 +259,14 @@ export function spendByCategory(items, { from = null, to = null } = {}) {
  *   settled, received, pension, openingNet, closingNet }}  (pension : versements
  *   de la période, à part : validés ou en attente)  listes chronologiques ; montants en
  *   centimes par slot ; net : positif = le parent 2 doit au parent 1.
+ * @param child  prénom : seulement les dépenses et revenus qui le concernent,
+ *   seul ou avec d'autres (comptés en entier). Un solde n'a alors pas de sens
+ *   (les remboursements entre parents ne visent aucun enfant) : openingNet et
+ *   closingNet valent null. `unassigned` : dépenses et revenus de la période
+ *   sans enfant précisé, donc absents de ce relevé.
  */
-export function statement(items, voided = [], { from = null, to }) {
+export function statement(allItems, allVoided = [], { from = null, to, child = null }) {
+  const items = forChild(allItems, child), voided = forChild(allVoided, child);
   const inside = (i) => (!from || i.spent_on >= from) && i.spent_on <= to;
   const chrono = (a, b) => (a.spent_on === b.spent_on ? (a.created_at < b.created_at ? -1 : 1) : a.spent_on < b.spent_on ? -1 : 1);
   const all = items.filter(inside).sort(chrono);
@@ -258,13 +287,14 @@ export function statement(items, voided = [], { from = null, to }) {
     borne[them] += i.valueCents;
   }
   return {
-    from, to, accepted, paid, borne, settled, received,
+    from, to, child, accepted, paid, borne, settled, received,
+    unassigned: child ? forChild(allItems, NO_CHILD).filter(inside).length : 0,
     pending: list.filter((i) => i.status === 'pending'),
     contested: list.filter((i) => i.status === 'contested'),
     voided: voided.filter(inside).sort(chrono),
     pension: all.filter((i) => i.kind === 'pension' && i.status !== 'contested'),
-    openingNet: from ? netOf((i) => i.spent_on < from) : 0,
-    closingNet: netOf((i) => i.spent_on <= to),
+    openingNet: child ? null : from ? netOf((i) => i.spent_on < from) : 0,
+    closingNet: child ? null : netOf((i) => i.spent_on <= to),
   };
 }
 
@@ -335,14 +365,15 @@ export function netForUser(net, members, userId) {
 // CSV : un seul format pour l'export (sauvegarde complète) et l'import.
 //
 // Colonnes, dans l'ordre de l'export (séparateur « ; », virgule décimale) :
-//   Date · Type · Par · Description · Catégorie · Montant (€) ·
+//   Date · Type · Par · Description · Catégorie · Enfants · Montant (€) ·
 //   Part du payeur (%) · Dû par l'autre (€) · Statut · Note · Échéance · À propos de ·
 //   Justificatif
 //
 // Type : Dépense, Revenu, Remboursement, Question, Tâche ou Réponse.
 //  - Dépense / Revenu / Remboursement : Date, Montant ; pour une dépense ou
 //    un revenu aussi Description, Catégorie (sinon « Autre ») et Part du
-//    payeur (sinon 50 ; pour un revenu : la part gardée par qui l'a reçu).
+//    payeur (sinon 50 ; pour un revenu : la part gardée par qui l'a reçu),
+//    et Enfants (facultatif : prénoms de la liste, séparés par des virgules).
 //  - Question / Tâche : Description = titre, Note = détails, Catégorie
 //    (facultative), Échéance (tâche, facultative), À propos de = description
 //    d'une dépense de l'espace.
@@ -361,7 +392,7 @@ export function netForUser(net, members, userId) {
 
 export const IMPORT_MAX_ROWS = 2000;
 
-export const CSV_COLUMNS = ['Date', 'Type', 'Par', 'Description', 'Catégorie', 'Montant (€)',
+export const CSV_COLUMNS = ['Date', 'Type', 'Par', 'Description', 'Catégorie', 'Enfants', 'Montant (€)',
   'Part du payeur (%)', 'Dû par l’autre (€)', 'Statut', 'Note', 'Échéance', 'À propos de', 'Justificatif'];
 
 const TYPE_LABEL = { expense: 'Dépense', income: 'Revenu', settlement: 'Remboursement', pension: 'Pension', question: 'Question', task: 'Tâche', agreement: 'Accord', reply: 'Réponse' };
@@ -428,7 +459,7 @@ export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) 
     push({ ...blank(),
       Date: it.spent_on, Type: TYPE_LABEL[it.kind], Par: nameOf(it.author),
       Description: it.description || (pension ? `Pension ${deName(monthLabel(it.pension_month))}` : ''),
-      Catégorie: it.category || '', 'Montant (€)': euros(it.amount_cents),
+      Catégorie: it.category || '', Enfants: (it.children || []).join(', '), 'Montant (€)': euros(it.amount_cents),
       'Part du payeur (%)': settle || pension ? '' : it.author_share_pct, 'Dû par l’autre (€)': pension ? '' : euros(otherOwesCents(it)),
       Statut: { accepted: it.tacit ? `Validé${e} d’office` : settle || pension ? 'Reçu' : `Validé${e}`, pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
       Note: it.note || '',
@@ -457,6 +488,7 @@ const HEADERS = [
   ['payer', (k) => k === 'par' || k === 'qui' || k === 'auteur' || k.startsWith('paye')],
   ['description', (k) => k === 'description' || k === 'libelle' || k === 'titre'],
   ['category', (k) => k.startsWith('categorie')],
+  ['children', (k) => k === 'enfant' || k === 'enfants'],
   ['amount', (k) => k.startsWith('montant')],
   ['share', (k) => k.startsWith('part du payeur') || k.startsWith('ma part') || k === 'part' || k === 'part %'],
   ['note', (k) => k === 'note' || k === 'message' || k === 'details' || k === 'commentaire'],
@@ -506,6 +538,8 @@ function kindOf(v) {
  * @param closedThrough  date de clôture AAAA-MM-JJ : dépenses jusqu'à cette date refusées
  * @param refundsOn      remboursements par un tiers activés (migration 011) : un revenu
  *                       avec « À propos de » est rattaché à cette dépense (refundOf ou refundIndex)
+ * @param children  prénoms de la liste de l'espace, ou null si la migration 013 n'est pas
+ *                  passée ; un prénom absent de la liste est signalé et ignoré
  * @param existing  dépenses et remboursements déjà saisis par l'utilisateur (doublons écartés)
  * @param myId      identifiant de l'utilisateur (doublons de réponses)
  * @param items     dépenses de l'espace ({id, description}) pour « À propos de »
@@ -516,7 +550,7 @@ function kindOf(v) {
  *   (indice dans `entries` d'une dépense créée par ce même import) ;
  *   posts[].post a soit `threadId`, soit `threadIndex`, sur le même principe.
  */
-export function importCsv(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [], closedThrough = null, refundsOn = false }) {
+export function importCsv(text, { myName, otherName, today, existing = [], myId = null, items = [], threads = [], closedThrough = null, refundsOn = false, children = null }) {
   const out = { entries: [], threads: [], posts: [], skipped: [], errors: [], warnings: [] };
   const rows = parseCsv(text);
   if (!rows.length) { out.errors.push({ line: 0, reason: 'Fichier vide.' }); return out; }
@@ -552,6 +586,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
   const expenseByDesc = new Map();          // pour rattacher un remboursement (mutuelle…) à sa dépense
   for (const it of items) if (it.kind === 'expense' && it.description && !expenseByDesc.has(norm(it.description))) expenseByDesc.set(norm(it.description), it);
   const newExpenseByDesc = new Map();
+  const childOf = new Map((children || []).map((c) => [norm(c), c]));
   const seenReplies = new Set();
   for (const t of threads || []) {
     for (const p of t.posts || []) if (p.kind === 'reply' && p.author === myId) seenReplies.add(`${t.id}|${norm(p.body)}`);
@@ -650,6 +685,14 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
         if (get('category')) out.warnings.push({ line, reason: `Catégorie « ${get('category')} » inconnue : classée en « Autre ».` });
       }
       Object.assign(e, { description, category, author_share_pct: Math.round(share) });
+      const names = get('children').split(',').map((x) => x.trim()).filter(Boolean);
+      if (names.length && !children) out.warnings.push({ line, reason: 'Enfants ignorés : pas encore activés sur la base de données.' });
+      else if (names.length) {
+        const unknown = names.filter((x) => !childOf.has(norm(x)));
+        if (unknown.length) out.warnings.push({ line, reason: `${unknown.length > 1 ? 'Prénoms ignorés' : 'Prénom ignoré'} : ${unknown.map((x) => `« ${x} »`).join(', ')}. Ajoutez-${unknown.length > 1 ? 'les' : 'le'} d’abord dans Réglages → Enfants.` });
+        const kids = [...new Set(names.map((x) => childOf.get(norm(x))).filter(Boolean))];
+        if (kids.length) e.children = kids;
+      }
       const about = get('about');
       if (about && kind === 'income') {
         const dep = expenseByDesc.get(norm(about));
@@ -684,7 +727,8 @@ const ENTRY_FIELDS = ['id', 'household_id', 'author', 'kind', 'supersedes', 'amo
 const REVIEW_FIELDS = ['id', 'entry_id', 'reviewer', 'decision', 'comment', 'created_at'];
 
 function canonical(type, row, fields) {
-  return JSON.stringify([type, ...fields.map((f) => row[f] ?? null)]);
+  // Enfants : ajoutés seulement s'il y en a, pour que les codes déjà notés restent valables.
+  return JSON.stringify([type, ...fields.map((f) => row[f] ?? null), ...(type === 'e' && row.children ? [row.children] : [])]);
 }
 
 // Chaîne de hachage commune. `sources` : [[lettre, lignes, champs], ...]

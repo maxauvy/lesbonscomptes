@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 012 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 013 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -490,6 +490,7 @@ test('migrations 003 à 012 : une base existante migrée est identique à schema
   const mig10 = readFileSync(new URL('../supabase/migrations/010_pension.sql', import.meta.url), 'utf8');
   const mig11 = readFileSync(new URL('../supabase/migrations/011_remboursements_tiers.sql', import.meta.url), 'utf8');
   const mig12 = readFileSync(new URL('../supabase/migrations/012_accords.sql', import.meta.url), 'utf8');
+  const mig13 = readFileSync(new URL('../supabase/migrations/013_enfants.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -509,6 +510,7 @@ test('migrations 003 à 012 : une base existante migrée est identique à schema
   await old.exec(mig10);
   await old.exec(mig11);
   await old.exec(mig12);
+  await old.exec(mig13);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1042,4 +1044,59 @@ test('accord avant de dépenser : seul l’autre parent répond, une fois ; les 
   const lines = (await q(`select format('%s « %s »', case it.kind::text when 'task' then 'Tâche' when 'agreement' then 'Demande d’accord' else 'Question' end, it.title) as l
     from private.threads_for($1) it`, [B])).rows.map((r) => r.l);
   assert.ok(!lines.includes('Demande d’accord « Stage de ski »'));
+});
+
+// ---------------------------------------------------------------- enfants
+test('enfants : liste commune aux deux parents, modifiée seulement par les fonctions prévues', async () => {
+  const add = (who, name, o) => as(who, () => q(`select public.add_child($1)`, [name]), o);
+  const remove = (who, name, o) => as(who, () => q(`select public.remove_child($1)`, [name]), o);
+  const list = async (h) => (await q(`select children from public.households where id = $1`, [h])).rows[0].children;
+
+  await add(A, '  Léa ');
+  await add(B, 'Tom');                                                                 // l'un comme l'autre
+  await add(A, 'léa');                                                                 // déjà là : sans effet
+  assert.deepEqual(await list(H), ['Léa', 'Tom']);
+  for (const bad of ['', '   ', null, 'Léa, Tom', 'a;b', 'a\nb', 'x'.repeat(41)]) await rejects(add(A, bad), /bad_child/);
+  assert.deepEqual(await list(H2), []);                                                // l'autre foyer n'est pas touché
+
+  await rejects(as(A, () => q(`update public.households set children = '{Zoé}' where id = $1`, [H])), /permission denied/);
+  await rejects(add(E, 'Eve'), /not_a_member/);
+  await rejects(remove(E, 'Léa'), /not_a_member/);
+  await rejects(add(A, 'Zoé', { aal: 'aal1' }), /mfa_required/);
+  await rejects(remove(A, 'Léa', { aal: 'aal1' }), /mfa_required/);
+
+  for (let i = 0; i < 10; i++) await add(D, `Enfant ${i}`);
+  await add(D, 'Onze'); await add(C, 'Douze');
+  await rejects(add(D, 'Treize'), /too_many_children/);
+  assert.equal((await list(H2)).length, 12);
+});
+
+test('enfants : un ou plusieurs par dépense, figés avec elle ; retirer un prénom de la liste ne change pas le passé', async () => {
+  const spend = (kids, o = {}) => as(o.who ?? A, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, children)
+    values ($1,$2,4000,current_date,$3,$4,$5,$6) returning id`,
+    [H, o.kind ?? 'expense', 'Chaussures', o.kind === 'settlement' ? null : 'Vêtements', o.kind === 'settlement' ? null : 50, kids])).then((r) => r.rows[0].id);
+  const kidsOf = async (id) => (await q(`select children from public.entries where id = $1`, [id])).rows[0].children;
+
+  const one = await spend(['Léa']);
+  const two = await spend(['Léa', 'Tom'], { who: B, kind: 'income' });
+  assert.deepEqual(await kidsOf(one), ['Léa']);
+  assert.deepEqual(await kidsOf(two), ['Léa', 'Tom']);
+  assert.equal(await kidsOf(await spend(null)), null);                                  // facultatif
+  for (const bad of [[], ['Léa', 'léa'], [''], [null], [' Léa'], ['a,b'], Array.from({ length: 13 }, (_, i) => `e${i}`)]) {
+    await rejects(spend(bad), /entries_children_ok/);
+  }
+  await rejects(spend(['Léa'], { kind: 'settlement' }), /entries_children_ok/);         // pas sur un remboursement entre parents
+
+  await as(B, () => q(`select public.remove_child('Léa')`));
+  assert.deepEqual((await q(`select children from public.households where id = $1`, [H])).rows[0].children, ['Tom']);
+  assert.deepEqual(await kidsOf(one), ['Léa']);
+  await rejects(q(`update public.entries set children = '{Tom}' where id = $1`, [one]), /ledger_is_append_only/);
+
+  // Opération mensuelle : mêmes règles, modifiable par son auteur.
+  const rec = (kids) => as(A, () => q(`insert into public.recurrences (household_id, kind, amount_cents, description, category, author_share_pct, day_of_month, next_on, children)
+    values ($1,'expense',6000,'Cantine','Scolarité',50,5,current_date,$2) returning id`, [H, kids]));
+  const r = (await rec(['Léa'])).rows[0].id;
+  await rejects(rec(['', 'x']), /recurrences_children_ok/);
+  await as(A, () => q(`update public.recurrences set children = '{Léa,Tom}' where id = $1`, [r]));
+  assert.deepEqual((await q(`select children from public.recurrences where id = $1`, [r])).rows[0].children, ['Léa', 'Tom']);
 });

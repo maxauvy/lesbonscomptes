@@ -2,7 +2,7 @@
 // sur une période, présentable à un tiers (médiateur, avocat, juge).
 // Construit nœud par nœud : jamais d'innerHTML, le texte saisi est NON FIABLE.
 // Le même document sert à l'impression et, autonome, dans la sauvegarde ZIP.
-import { formatEuros, describeNet, monthLabel, deName } from './ledger.js';
+import { formatEuros, describeNet, monthLabel, deName, childrenLabel } from './ledger.js';
 
 function h(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -25,7 +25,7 @@ const dayBefore = (ymd) => {
 
 /**
  * @param st   ledger.statement(...)
- * @param ctx  { householdName, members, nameOf, me, digest, receiptNames, links, closedThrough, now }
+ * @param ctx  { householdName, members, nameOf, me, digest, receiptNames, links, closedThrough, now, showChildren }
  *   links : vrai dans la sauvegarde ZIP (liens vers les justificatifs à côté).
  * @returns {HTMLElement} <article class="releve">
  */
@@ -51,6 +51,7 @@ export function statementDocument(st, ctx) {
     it.kind === 'income' ? h('span', { class: 'rl-muted' }, it.refund_of ? 'Remboursement reçu : ' : 'Revenu : ') : null,
     it.kind === 'pension' ? `Pension ${deName(monthLabel(it.pension_month))}` : null,
     it.kind === 'settlement' ? `Remboursement à ${members.find((m) => m.user_id !== it.author)?.display_name ?? '?'}${it.description ? ` (${it.description})` : ''}` : it.kind === 'pension' ? null : it.description,
+    ctx.showChildren && it.children?.length ? h('div', { class: 'rl-muted' }, `Pour ${childrenLabel(it.children)}`) : null,
     it.refundedCents ? h('div', { class: 'rl-muted' }, `Remboursé par un tiers : ${eur(it.refundedCents)} (reste à charge ${eur(Math.max(0, it.amount_cents - it.refundedCents))})`) : null,
     it.history?.length ? h('span', { class: 'rl-muted' }, ` · corrigée${it.history.length > 1 ? ` ${it.history.length} fois` : ''}`) : null,
     it.note ? h('div', { class: 'rl-muted' }, `Note : ${it.note}`) : null,
@@ -111,6 +112,7 @@ export function statementDocument(st, ctx) {
     h('header', {},
       h('p', { class: 'rl-kicker' }, 'Les Bons Comptes · relevé des frais'),
       h('h1', {}, ctx.householdName || 'Frais des enfants'),
+      st.child ? h('p', { class: 'rl-period' }, `Dépenses et revenus pour ${st.child}`) : null,
       h('p', { class: 'rl-period' }, `Période ${period}`),
       h('p', { class: 'rl-muted' }, `Parents : ${p[1]?.display_name} (${p[1]?.email}) et ${p[2]?.display_name} (${p[2]?.email}). `
         + `Établi le ${stamp(ctx.now || new Date().toISOString())} par ${ctx.me.display_name}.`)),
@@ -118,28 +120,31 @@ export function statementDocument(st, ctx) {
     h('section', { class: 'rl-summary' },
       h('h2', {}, 'Synthèse'),
       h('table', { class: 'rl-kv' }, h('tbody', {},
-        st.from ? h('tr', {}, h('th', {}, `Solde au ${day(dayBefore(st.from))}`), h('td', {}, netText(st.openingNet))) : null,
+        st.from && !st.child ? h('tr', {}, h('th', {}, `Solde au ${day(dayBefore(st.from))}`), h('td', {}, netText(st.openingNet))) : null,
         h('tr', {}, h('th', {}, 'Dépenses validées, payées par'), h('td', {}, `${p[1].display_name} : ${eur(st.paid[1])} · ${p[2].display_name} : ${eur(st.paid[2])}`)),
         h('tr', {}, h('th', {}, 'À la charge de chacun, après partage'), h('td', {}, `${p[1].display_name} : ${eur(st.borne[1])} · ${p[2].display_name} : ${eur(st.borne[2])}`)),
         st.received[1] || st.received[2] ? h('tr', {}, h('th', {}, 'Revenus validés (allocations, remboursements mutuelle…), reçus par'), h('td', {}, `${p[1].display_name} : ${eur(st.received[1])} · ${p[2].display_name} : ${eur(st.received[2])}`)) : null,
-        h('tr', {}, h('th', {}, 'Remboursements validés, versés par'), h('td', {}, `${p[1].display_name} : ${eur(st.settled[1])} · ${p[2].display_name} : ${eur(st.settled[2])}`)),
-        h('tr', { class: 'rl-total' }, h('th', {}, `Solde au ${day(st.to)}`), h('td', {}, netText(st.closingNet))),
-        h('tr', {}, h('th', {}, 'Non comptés dans le solde'), h('td', {},
+        st.child ? null : h('tr', {}, h('th', {}, 'Remboursements validés, versés par'), h('td', {}, `${p[1].display_name} : ${eur(st.settled[1])} · ${p[2].display_name} : ${eur(st.settled[2])}`)),
+        st.child ? null : h('tr', { class: 'rl-total' }, h('th', {}, `Solde au ${day(st.to)}`), h('td', {}, netText(st.closingNet))),
+        h('tr', {}, h('th', {}, st.child ? 'Non comptés ci-dessus' : 'Non comptés dans le solde'), h('td', {},
           `${st.pending.length} en attente de validation (${eur(sum(st.pending))}) · ${st.contested.length} avec « Pas d’accord » (${eur(sum(st.contested))})`)))),
-      h('p', { class: 'rl-muted' }, 'Seul ce que l’autre parent a validé (ou ce qui a été validé d’office, selon la règle acceptée par les deux) compte dans le solde. '
-        + 'Le solde tient compte de tout ce qui précède la fin de la période. '
+      st.child ? h('p', { class: 'rl-muted' }, `Ce relevé ne contient que les dépenses et les revenus qui concernent ${st.child}. Ceux qui concernent aussi d’autres enfants y figurent en entier. `
+        + 'Il n’indique pas de solde : les remboursements entre parents portent sur l’ensemble des frais.'
+        + (st.unassigned ? ` Sur la période, ${st.unassigned > 1 ? `${st.unassigned} dépenses ou revenus sans enfant précisé n’y figurent pas` : 'une dépense ou un revenu sans enfant précisé n’y figure pas'}.` : '')) : null,
+      h('p', { class: 'rl-muted' }, 'Seul ce que l’autre parent a validé (ou ce qui a été validé d’office, selon la règle acceptée par les deux) ' + (st.child ? 'est compté dans ces totaux. ' : 'compte dans le solde. ')
+        + (st.child ? '' : 'Le solde tient compte de tout ce qui précède la fin de la période. ')
         + '« Part de l’auteur » est la part que le parent qui a payé garde à sa charge (pour un revenu, celle qu’il garde). '
         + '« Dû par l’autre » est négatif pour un revenu, car c’est alors celui qui l’a reçu qui doit cette part à l’autre.'
         + (ctx.closedThrough ? ` Les comptes ont été arrêtés d’un commun accord au ${day(ctx.closedThrough)}. Rien ne peut plus changer avant cette date.` : ''))),
 
-    section('Dépenses et remboursements validés', st.accepted,
+    section(st.child ? 'Dépenses et revenus validés' : 'Dépenses et remboursements validés', st.accepted,
       [...base, ['Validé par', validation], ['Justificatif', receipt, 'rl-small']], 'Aucun sur la période.'),
     section('En attente de validation', st.pending,
       [...base, ['Saisi le', (it) => stamp(it.created_at), 'rl-nowrap'], ['Justificatif', receipt, 'rl-small']], 'Aucun.'),
     section('« Pas d’accord »', st.contested,
       [...base, ['Réponse', (it) => [`${nameOf(it.lastReview?.reviewer)}, le ${it.lastReview ? stamp(it.lastReview.created_at) : '—'}`,
         it.lastReview?.comment ? h('div', {}, `« ${it.lastReview.comment} »`) : null]], ['Justificatif', receipt, 'rl-small']],
-      'Aucun.', 'Exclus du solde.'),
+      'Aucun.', st.child ? 'Exclus des totaux.' : 'Exclus du solde.'),
     pensionSection(),
     st.voided.length ? section('Annulés par leur auteur', st.voided,
       [['Date', (it) => day(it.spent_on), 'rl-nowrap'], ['Par', (it) => nameOf(it.author)], ['Objet', what],
