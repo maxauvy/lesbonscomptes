@@ -1,6 +1,6 @@
 """Captures de démo en format mobile, avec le faux Supabase et les CSV de demo/.
 
-Crée l'espace partagé de Camille et Thomas, importe demo/demo-parent-1.csv et demo-parent-2.csv
+Crée l'espace partagé de Camille et Julien, importe demo/demo-parent-1.csv et demo-parent-2.csv
 dans l'ordre du README, valide la plupart des écritures (il en reste quelques-unes
 « à valider » de chaque côté), puis prend les captures côté Camille.
 
@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from serve import ROOT, SEED, make_server  # noqa: E402
 
-A, B = 'camille@exemple.fr', 'thomas@exemple.fr'
+A, B = 'camille@exemple.fr', 'julien@exemple.fr'
 CSV1, CSV2 = os.path.join(ROOT, 'demo/demo-parent-1.csv'), os.path.join(ROOT, 'demo/demo-parent-2.csv')
 KEEP_PENDING = 3  # écritures laissées « à valider » pour chaque parent
 MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -91,13 +91,13 @@ def main():
 
         page.goto(base); page.wait_for_selector('input[name=email]'); shot('01-connexion')
 
-        # Camille crée l'espace, Thomas le rejoint
+        # Camille crée l'espace, Julien le rejoint
         login(A, True); page.wait_for_selector('text=Créer votre espace partagé')
-        page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Thomas'); page.fill('input[name=partner]', B); page.click('button:has-text("Créer l’espace")')
+        page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Julien'); page.fill('input[name=partner]', B); page.click('button:has-text("Créer l’espace")')
         page.wait_for_selector('.invite-callout')
         logout()
         login(B, True); page.wait_for_selector('text=Rejoindre l’espace')
-        page.fill('input[name=me]', 'Thomas'); page.click('button:has-text("Rejoindre l’espace")'); page.wait_for_selector('nav.tabbar')
+        page.fill('input[name=me]', 'Julien'); page.click('button:has-text("Rejoindre l’espace")'); page.wait_for_selector('nav.tabbar')
         logout()
 
         # Imports dans l'ordre du README

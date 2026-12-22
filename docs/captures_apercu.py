@@ -1,6 +1,6 @@
 """Captures de la page publique « À quoi ça ressemble » (apercu.html), écrites dans apercu/.
 
-Un mois raconté avec Camille et Thomas, dans un vrai navigateur, contre le FAUX Supabase
+Un mois raconté avec Camille et Julien, dans un vrai navigateur, contre le FAUX Supabase
 des tests (aucune donnée réelle) : une dépense notée puis validée, une question et une tâche,
 le solde, un accord avant une grosse dépense, la dépense comparée à l'accord, le relevé.
 
@@ -85,15 +85,15 @@ with sync_playwright() as p:
 
     # 1. Camille crée l'espace et note la cantine
     login('camille@ex.fr', True); page.wait_for_selector('text=Créer votre espace partagé')
-    page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Thomas'); page.fill('input[name=partner]', 'thomas@ex.fr')
+    page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Julien'); page.fill('input[name=partner]', 'julien@ex.fr')
     page.click('button:has-text("Créer l’espace")'); page.wait_for_selector('nav.tabbar')
     add('45', 'Licence de judo', 'Activités')
     add('62,40', 'Cantine de décembre', 'Scolarité', save_it=False); page.evaluate('scrollTo(0, 0)'); shot('1-noter')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.banner.ok')
     logout()
 
-    # 2. Thomas rejoint et trouve ce qu'il a à valider ; il valide la cantine, pose une question sur le judo
-    login('thomas@ex.fr', True); page.wait_for_selector('text=Rejoindre l’espace'); page.click('button:has-text("Rejoindre l’espace")')
+    # 2. Julien rejoint et trouve ce qu'il a à valider ; il valide la cantine, pose une question sur le judo
+    login('julien@ex.fr', True); page.wait_for_selector('text=Rejoindre l’espace'); page.click('button:has-text("Rejoindre l’espace")')
     page.wait_for_selector('nav.tabbar')
     if page.locator('.sheet').count(): page.click('.sheet button:has-text("Fermer")')
     page.click('nav button:has-text("Accueil")'); page.wait_for_selector('.todo-card'); page.evaluate('scrollTo(0, 0)'); shot('2-valider')
@@ -104,7 +104,7 @@ with sync_playwright() as p:
     page.wait_for_selector('.sheet .bubble.opening'); page.click('.sheet button.back')
     logout()
 
-    # 3. Camille répond, et confie une tâche à Thomas
+    # 3. Camille répond, et confie une tâche à Julien
     login('camille@ex.fr', False); page.click('nav button:has-text("Questions")')
     page.click('.item-btn:has-text("licence")'); page.fill('textarea[name=reply]', 'Oui, jusqu’en juin, assurance comprise.')
     page.click('.sheet button.send'); page.wait_for_selector('.msg.mine'); page.click('.sheet button.back')
@@ -113,8 +113,8 @@ with sync_playwright() as p:
     page.click('.sheet button:has-text("Envoyer")'); page.wait_for_selector('.sheet .bubble.opening'); page.click('.sheet button.back')
     logout()
 
-    # Thomas : sa liste, la réponse ; il la marque répondue et valide le judo
-    login('thomas@ex.fr', False); page.click('nav button:has-text("Questions")'); page.evaluate('scrollTo(0, 0)'); shot('3a-questions')
+    # Julien : sa liste, la réponse ; il la marque répondue et valide le judo
+    login('julien@ex.fr', False); page.click('nav button:has-text("Questions")'); page.evaluate('scrollTo(0, 0)'); shot('3a-questions')
     page.click('.item-btn:has-text("licence")'); page.wait_for_selector('.msg'); shot('3b-reponse')
     page.click('.sheet button:has-text("Marquer comme répondue")'); page.wait_for_selector('.banner.ok'); page.click('.sheet button.back')
     page.click('nav button:has-text("Accueil")')
@@ -125,18 +125,18 @@ with sync_playwright() as p:
     login('camille@ex.fr', False); page.wait_for_selector('.balance'); page.evaluate('scrollTo(0, 0)'); shot('4-solde')
     logout()
 
-    # 5. Thomas demande un accord pour le stage de ski
-    login('thomas@ex.fr', False)
+    # 5. Julien demande un accord pour le stage de ski
+    login('julien@ex.fr', False)
     ask('Accord', 'Stage de ski de février', amount='250', cat='Loisirs')
     page.evaluate("() => { document.querySelector('.sheet').scrollTop = 0; }"); shot('5-accord')
     page.click('.sheet button:has-text("Demander l’accord")'); page.wait_for_selector('.chat-sheet'); page.click('.chat-head .back')
     logout()
 
-    # Camille donne son accord ; Thomas saisit la vraie dépense (238 €)
+    # Camille donne son accord ; Julien saisit la vraie dépense (238 €)
     login('camille@ex.fr', False); page.wait_for_selector('.agreement-card')
     page.click('.agreement-card button:has-text("D’accord")'); page.wait_for_selector('.banner.ok')
     logout()
-    login('thomas@ex.fr', False); page.click('nav button:has-text("Questions")')
+    login('julien@ex.fr', False); page.click('nav button:has-text("Questions")')
     page.locator('.item-btn', has_text='Stage de ski de février').click(); page.wait_for_selector('.agreement-panel')
     page.click('.agreement-panel button:has-text("Saisir une dépense de cet accord")'); page.fill('input[name=amount]', '238')
     page.click('button:has-text("Enregistrer et envoyer")'); page.wait_for_selector('.banner.ok')

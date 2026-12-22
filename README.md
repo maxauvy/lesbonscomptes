@@ -241,16 +241,16 @@ Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install pla
 
 **Essayer l'application sur l'ordinateur, sans la vraie base** : `tests/e2e/serve.py` sert l'application en remplaçant Supabase par le faux client des tests (`tests/e2e/fake-supabase.js`, données gardées dans le navigateur). Connexion avec n'importe quelle adresse, code e-mail `123456`, second facteur `654321`.
 ```bash
-npm run serve:demo  # espace de démo déjà rempli (demo/fake-db.json) : se connecter avec camille@exemple.fr ou thomas@exemple.fr
+npm run serve:demo  # espace de démo déjà rempli (demo/fake-db.json) : se connecter avec camille@exemple.fr ou julien@exemple.fr
 npm run serve       # espace vide : on crée tout soi-même
 ```
 Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mode appareil pour voir le format téléphone). Pour tout effacer et repartir de zéro : http://localhost:8765/reset. `python3 tests/e2e/serve.py --real` sert les fichiers tels quels, donc avec la **vraie** base.
 
-**Page publique « À quoi ça ressemble »** (`apercu.html`, liée depuis la page d'accueil) : un mois raconté avec Camille et Thomas, en sept étapes, sans compte et sans aucun appel à la base. Les captures de `apercu/` se refont avec `npm run apercu:captures` (nécessite `pip install playwright`), à relancer quand un de ces écrans change.
+**Page publique « À quoi ça ressemble »** (`apercu.html`, liée depuis la page d'accueil) : un mois raconté avec Camille et Julien, en sept étapes, sans compte et sans aucun appel à la base. Les captures de `apercu/` se refont avec `npm run apercu:captures` (nécessite `pip install playwright`), à relancer quand un de ces écrans change.
 
 **Image d'en-tête du README** (nécessite `pip install playwright`) : `npm run readme:image` refait `docs/apercu.png` à partir de l'application, avec le faux Supabase. À relancer quand l'accueil, l'ajout ou la liste des dépenses changent.
 
-**Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Thomas, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
+**Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Julien, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
 
 **Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et le parcours complet dans Chromium (job « Parcours complet dans un navigateur »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les deux vérifications.
 

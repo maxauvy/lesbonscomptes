@@ -3,7 +3,7 @@
   "camille@exemple.fr": {
    "id": "7672f93d-a629-43a1-9874-62b79f40375a"
   },
-  "thomas@exemple.fr": {
+  "julien@exemple.fr": {
    "id": "6edf5587-d1ed-4552-98eb-c207be3d5d71"
   }
  },
@@ -38,8 +38,8 @@
    "household_id": "6934f60c-72b9-4e24-ac67-cde5da4df39b",
    "user_id": "6edf5587-d1ed-4552-98eb-c207be3d5d71",
    "slot": 2,
-   "display_name": "Thomas",
-   "email": "thomas@exemple.fr",
+   "display_name": "Julien",
+   "email": "julien@exemple.fr",
    "joined_at": "2026-12-18T10:00:02.000000+00:00",
    "email_reminders": true
   }
@@ -47,11 +47,11 @@
  "invitations": [
   {
    "household_id": "6934f60c-72b9-4e24-ac67-cde5da4df39b",
-   "email": "thomas@exemple.fr",
+   "email": "julien@exemple.fr",
    "invited_by": "7672f93d-a629-43a1-9874-62b79f40375a",
    "expires_at": "2026-12-27T11:41:00.922Z",
    "name": "Frais des enfants",
-   "partner_name": "Thomas",
+   "partner_name": "Julien",
    "used_at": "2026-12-20T11:41:01.139Z"
   }
  ],

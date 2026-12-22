@@ -51,12 +51,12 @@ with sync_playwright() as p:
     page.evaluate("localStorage.setItem('installHidden', 'true')")      # pas de carte « Installer » sur les captures
     # Camille crée l'espace et note ses dépenses
     login('camille@ex.fr', True); page.wait_for_selector('text=Créer votre espace partagé')
-    page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Thomas'); page.fill('input[name=partner]', 'thomas@ex.fr')
+    page.fill('input[name=me]', 'Camille'); page.fill('input[name=pname]', 'Julien'); page.fill('input[name=partner]', 'julien@ex.fr')
     page.click('button:has-text("Créer l’espace")'); page.wait_for_selector('nav.tabbar')
     add('62,40', 'Cantine de décembre', 'Scolarité'); add('45', 'Licence de judo', 'Activités'); add('18,90', 'Pharmacie', 'Santé')
     logout()
-    # Thomas rejoint, valide deux dépenses, note les siennes et demande un accord
-    login('thomas@ex.fr', True); page.wait_for_selector('text=Rejoindre l’espace'); page.click('button:has-text("Rejoindre l’espace")')
+    # Julien rejoint, valide deux dépenses, note les siennes et demande un accord
+    login('julien@ex.fr', True); page.wait_for_selector('text=Rejoindre l’espace'); page.click('button:has-text("Rejoindre l’espace")')
     page.wait_for_selector('nav.tabbar')
     if page.locator('.sheet').count(): page.click('.sheet button:has-text("Fermer")')
     for d in ['Cantine de décembre', 'Licence de judo']:
