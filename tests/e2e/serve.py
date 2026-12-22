@@ -7,11 +7,11 @@ Par défaut, il remplace Supabase par le faux client de tests/e2e/fake-supabase.
 
 Usage (depuis la racine du dépôt) :
   python3 tests/e2e/serve.py            # espace vide : on crée tout soi-même
-  python3 tests/e2e/serve.py --demo     # espace de démo Camille / Thomas déjà rempli
+  python3 tests/e2e/serve.py --demo     # espace de démo Camille / Julien déjà rempli
   python3 tests/e2e/serve.py --real     # sert les fichiers tels quels (vraie base Supabase !)
   options : --port 8765
 
-Avec --demo, se connecter avec camille@exemple.fr ou thomas@exemple.fr.
+Avec --demo, se connecter avec camille@exemple.fr ou julien@exemple.fr.
 Les données vivent dans le localStorage du navigateur : pour repartir de zéro (ou passer
 d'un espace vide à l'espace de démo), ouvrir /reset.
 """
@@ -87,7 +87,7 @@ if __name__ == '__main__':
     srv = make_server(a.port, mode)
     url = f'http://localhost:{a.port}/'
     print({'fake': f'Faux Supabase, espace vide : {url}',
-           'demo': f'Faux Supabase, espace de démo (camille@exemple.fr / thomas@exemple.fr) : {url}',
+           'demo': f'Faux Supabase, espace de démo (camille@exemple.fr / julien@exemple.fr) : {url}',
            'real': f'ATTENTION : vraie base Supabase : {url}'}[mode])
     if mode != 'real':
         print('Code e-mail : 123456 · second facteur : 654321 · tout effacer : ' + url + 'reset')
