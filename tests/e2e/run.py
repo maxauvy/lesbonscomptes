@@ -600,6 +600,15 @@ with sync_playwright() as p:
     kp.screenshot(path=f'{OUT}/62-enfants-filtre.png')
     kp.select_option('select[name=child]', label='Non précisé'); t = ktxt(); assert 'Essence' in t and 'Piscine' not in t, t
     kp.select_option('select[name=child]', '')
+    # Recherche : au fil de la frappe, sans perdre le champ ; accents ignorés, montant, aucun résultat.
+    kp.click('input[name=search]'); kp.evaluate("window.__s = document.querySelector('input[name=search]')"); kp.keyboard.type('lea MANT')
+    assert kp.evaluate("document.activeElement === window.__s"); t = ktxt()
+    assert kp.locator('.item').count() == 1 and 'Manteaux' in t and '1 dépense · dépensé 60,00 €' in t and kp.locator('.chart, .month').count() == 0, t
+    kp.screenshot(path=f'{OUT}/64-recherche.png')
+    kp.fill('input[name=search]', '25,00'); assert kp.locator('.item').count() == 1 and 'Piscine' in ktxt('.item')
+    kp.fill('input[name=search]', 'zzz'); assert 'Aucun résultat pour « zzz »' in ktxt() and kp.locator('.item').count() == 0
+    kp.click('nav button:has-text("Accueil")'); kp.click('nav button:has-text("Dépenses")')
+    assert kp.input_value('input[name=search]') == '' and kp.locator('.item').count() == 4 and kp.locator('.month').count() == 1
     # Fiche, puis correction : le choix est repris et modifiable.
     kp.click('.item-btn:has-text("Manteaux")'); assert 'Enfants\nLéa et Tom' in ktxt('.kv-card'), ktxt('.kv-card')
     kp.click('.sheet button:has-text("Corriger")'); kp.wait_for_selector('.kids-pick'); assert kp.locator('.kids-pick input:checked').count() == 2
@@ -622,7 +631,7 @@ with sync_playwright() as p:
     kp.click('.kids-list li:has-text("Tom") button'); kp.wait_for_selector('.kids-list li:has-text("Tom")', state='detached')
     kp.click('nav button:has-text("Dépenses")'); assert 'Tom' in ktxt('.item:has-text("Piscine")') and kp.locator('select[name=child] option[value=Tom]').count() == 1
     kc.close()
-    print('Enfants OK')
+    print('Enfants et recherche OK')
 
     # --- Téléphone : lien vers l'application d'authentification, même facteur après rechargement
     m = b.new_context(**p.devices['iPhone 13'], locale='fr-FR')

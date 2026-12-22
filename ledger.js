@@ -437,6 +437,27 @@ const norm = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const euros = (cents) => (cents / 100).toFixed(2).replace('.', ',');
 
 /**
+ * Recherche dans les dépenses, revenus, remboursements et versements : garde ceux
+ * qui contiennent TOUS les mots (sans tenir compte des accents ni des majuscules),
+ * dans la description, la catégorie, les enfants, la note, le motif d'un « Pas
+ * d'accord » ou d'une annulation, le type, le parent ou le mois. Un nombre cherche
+ * aussi le début du montant : « 72 » ou « 72,80 ».
+ * @param nameOf (userId) => prénom
+ */
+export function searchItems(items, query, nameOf = () => '') {
+  const words = String(query ?? '').split(/\s+/).map((w) => ({
+    text: norm(w), amount: /^\d+([.,]\d{0,2})?€?$/.test(w) ? w.replace('.', ',').replace('€', '') : null,
+  })).filter((w) => w.text);
+  if (!words.length) return items;
+  return items.filter((i) => {
+    const hay = norm([i.description, i.category, ...(i.children || []), i.note, i.lastReview?.comment, i.voided_note,
+      TYPE_LABEL[i.kind], nameOf(i.author), monthLabel(i.spent_on), i.pension_month ? monthLabel(i.pension_month) : ''].join(' '));
+    // « 72,80 » ne doit pas trouver un 72 et un 80 dans le texte : le montant seulement.
+    return words.every((w) => (w.amount && euros(i.amount_cents).startsWith(w.amount)) || (!/[.,]/.test(w.amount || '') && hay.includes(w.text)));
+  });
+}
+
+/**
  * Export complet de l'espace, vu par `myId` : dépenses et remboursements en
  * cours (pas les annulés), puis chaque question / tâche suivie de ses réponses.
  * @param items    S.view.items (buildState)

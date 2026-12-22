@@ -761,3 +761,23 @@ test('enfants : le code de vérification les couvre, sans changer pour les dépe
   assert.notEqual(tom, plain);
   assert.notEqual((await journalDigest([{ ...e, children: ['Léa'] }], [])).hex, tom);
 });
+
+import { searchItems } from '../ledger.js';
+test('recherche : tous les mots, sans accents ni majuscules, montants, mois, parent', () => {
+  const { items, voided } = buildState([
+    exp('Cantine de l’école', A, 7280, 50, { spent_on: '2026-11-30', children: ['Léa'] }),
+    exp('Pédiatre', B, 3000, 50, { category: 'Santé', note: 'Vaccin 72 et 80' }),
+    { id: 's', author: B, kind: 'settlement', supersedes: null, amount_cents: 12000, spent_on: '2026-12-04', description: 'Virement', created_at: ts() },
+    exp('Trottinette', A, 5000), { id: 'v', author: A, kind: 'void', supersedes: 'Trottinette', note: 'erreur', created_at: ts() },
+  ], [rev('x1', 'Pédiatre', A, 'contested', { comment: 'Déjà remboursé' })], members);
+  const ids = (q) => searchItems(items, q, nameOfTest).map((i) => i.id).sort();
+  assert.equal(ids('').length, 3);
+  assert.equal(ids('  - ').length, 3);
+  for (const q of ['cantine', 'ECOLE', 'l’école', "l'ecole", 'lea scolarité', 'novembre 2026', '72,80', '72.8', '72,80€']) assert.deepEqual(ids(q), ['Cantine de l’école'], q);
+  for (const q of ['pediatre', 'sante bob', 'vaccin', 'deja', '30,00']) assert.deepEqual(ids(q), ['Pédiatre'], q);
+  assert.deepEqual(ids('72'), ['Cantine de l’école', 'Pédiatre']);            // début du montant, ou nombre dans le texte
+  assert.deepEqual(ids('remboursement'), ['s']);
+  assert.deepEqual(ids('cantine pediatre'), []);
+  assert.deepEqual(ids('2,80'), []);
+  assert.deepEqual(searchItems(voided, 'erreur').map((i) => i.id), ['Trottinette']);
+});
