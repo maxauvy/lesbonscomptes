@@ -21,6 +21,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 ### Au quotidien
 - **Dépenses** : chacun note ce qu'il a payé lui-même, avec sa part (moitié-moitié par défaut) et un justificatif s'il le souhaite. L'autre parent valide, ou répond « Pas d'accord » en disant pourquoi. Seul ce qui est validé entre dans le solde. Ce qui attend une réponse est montré à part, et ce qui a reçu un « Pas d'accord » est mis de côté.
 - **Plusieurs enfants** : à partir de deux prénoms dans *Réglages → Enfants*, chaque dépense ou revenu peut indiquer le ou les enfants concernés. On peut ensuite filtrer les dépenses par enfant, et faire un relevé pour un seul. C'est facultatif, et la liste est commune aux deux parents.
+- **Recherche** : en haut de *Dépenses*, par mot (description, catégorie, enfant, note, parent, mois…) ou par montant, sans se soucier des accents. Le nombre de résultats et le total dépensé s'affichent.
 - **Revenus** : une somme reçue pour les enfants (allocation CAF…) se note aussi. Celui qui l'a reçue en doit sa part à l'autre.
 - **Remboursements entre parents** : un virement fait à l'autre se note de la même façon, et l'autre en confirme la réception.
 - **Corrections** : une correction crée une nouvelle version, à valider à nouveau. Une annulation reste visible dans « Annulées ».
@@ -240,7 +241,7 @@ Répartitions pré-remplies par catégorie avec accord des deux, notifications i
 
 ```bash
 npm install
-npm test            # 100 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 101 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

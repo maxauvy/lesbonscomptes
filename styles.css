@@ -387,6 +387,7 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .picks { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .picks legend { padding: 0 .25rem; margin-bottom: .45rem; font-weight: 700; font-size: .92rem; }
 .cats-pick { display: flex; flex-wrap: wrap; gap: .4rem; }
+.search-sum { font-weight: 700; }
 .kids-pick .hint { flex-basis: 100%; }
 .kids-pick .pick, .kids-pick .pick span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .kids-list li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
