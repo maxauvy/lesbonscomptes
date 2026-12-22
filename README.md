@@ -27,7 +27,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Hors ligne**, les ajouts sont gardés sur le téléphone et partent au retour du réseau.
 
 ### L'argent qui revient chaque mois
-- **Mouvements de chaque mois** : une dépense ou un revenu régulier (cantine, assurance, allocations) peut vous être reproposé chaque mois sur l'accueil. Un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul. La liste se trouve dans *Réglages → Chaque mois*.
+- **Opérations mensuelles** : une dépense ou un revenu régulier (cantine, assurance, allocations) peut vous être reproposé chaque mois sur l'accueil. Un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul. La liste se trouve dans *Réglages → Chaque mois*.
 - **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : depuis une dépense, « Remboursement reçu ». Le parent qui a été remboursé l'enregistre, et le remboursement se partage comme la dépense, si bien qu'au final seul le reste à charge est partagé.
 - **Pension alimentaire**, suivie à part du solde des frais. L'un propose les modalités dans *Réglages* (qui verse, combien, depuis quel mois, avant quel jour), l'autre les accepte. Chaque mois, le parent qui verse enregistre son virement, en une ou plusieurs fois, et l'autre confirme l'avoir reçu. Les retards apparaissent sur l'accueil et dans le relevé. Une révision s'applique à partir du mois choisi, sans toucher aux mois d'avant.
 

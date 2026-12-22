@@ -427,7 +427,7 @@ export function exportCsv({ items, threads = [], nameOf, receiptNames = null }) 
     const e = it.kind === 'expense' ? 'e' : '';
     push({ ...blank(),
       Date: it.spent_on, Type: TYPE_LABEL[it.kind], Par: nameOf(it.author),
-      Description: it.description || (pension ? `Pension de ${monthLabel(it.pension_month)}` : ''),
+      Description: it.description || (pension ? `Pension ${deName(monthLabel(it.pension_month))}` : ''),
       Catégorie: it.category || '', 'Montant (€)': euros(it.amount_cents),
       'Part du payeur (%)': settle || pension ? '' : it.author_share_pct, 'Dû par l’autre (€)': pension ? '' : euros(otherOwesCents(it)),
       Statut: { accepted: it.tacit ? `Validé${e} d’office` : settle || pension ? 'Reçu' : `Validé${e}`, pending: 'En attente', contested: 'Pas d’accord' }[it.status] || '',
@@ -628,7 +628,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     if (!spent_on) return fail(`Date invalide « ${get('date')} » (ex. 2026-11-30 ou 30/11/2026).`);
     if (today && spent_on > today) return fail(`Date dans le futur (${spent_on}).`);
     if (closedThrough && spent_on <= closedThrough) {
-      return fail(`Comptes arrêtés au ${closedThrough.split('-').reverse().join('/')} : plus d’ajout jusqu’à cette date.`);
+      return fail(`Comptes arrêtés au ${closedThrough.split('-').reverse().join('/')} : aucun ajout possible jusqu’à cette date incluse.`);
     }
     const amount_cents = parseEuros(get('amount'));
     if (!amount_cents) return fail(`Montant invalide « ${get('amount')} » (ex. 42,50).`);
@@ -924,3 +924,6 @@ export function pensionMonths(terms, items, today) {
   }
   return { months: months.reverse(), late };
 }
+
+// « de Bob », « d’Alice », « d’août » : l’élision devant une voyelle ou un h.
+export const deName = (n) => (/^[aeiouyhàâäéèêëîïôöûüÿ]/i.test(n) ? `d’${n}` : `de ${n}`);

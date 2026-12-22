@@ -473,7 +473,7 @@ test('clôture : période figée, aperçu identique à la base, mois proposés',
 test('clôture : l’import refuse les dates d’une période close', () => {
   const csv = 'Date;Montant;Description\n2026-10-31;12;Avant\n2026-11-01;12;Après\n';
   const r = importCsv(csv, { myName: 'Alice', otherName: 'Bob', today: '2026-12-20', closedThrough: '2026-10-31' });
-  assert.deepEqual(r.errors.map((e) => [e.line, e.reason]), [[2, 'Comptes arrêtés au 31/10/2026 : plus d’ajout jusqu’à cette date.']]);
+  assert.deepEqual(r.errors.map((e) => [e.line, e.reason]), [[2, 'Comptes arrêtés au 31/10/2026 : aucun ajout possible jusqu’à cette date incluse.']]);
   assert.deepEqual(r.entries.map((x) => x.entry?.description ?? x.description), ['Après']);
 });
 

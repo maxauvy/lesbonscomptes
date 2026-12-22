@@ -2,7 +2,7 @@
 // sur une période, présentable à un tiers (médiateur, avocat, juge).
 // Construit nœud par nœud : jamais d'innerHTML, le texte saisi est NON FIABLE.
 // Le même document sert à l'impression et, autonome, dans la sauvegarde ZIP.
-import { formatEuros, describeNet, monthLabel } from './ledger.js';
+import { formatEuros, describeNet, monthLabel, deName } from './ledger.js';
 
 function h(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -49,7 +49,7 @@ export function statementDocument(st, ctx) {
   };
   const what = (it) => [
     it.kind === 'income' ? h('span', { class: 'rl-muted' }, it.refund_of ? 'Remboursement reçu : ' : 'Revenu : ') : null,
-    it.kind === 'pension' ? `Pension de ${monthLabel(it.pension_month)}` : null,
+    it.kind === 'pension' ? `Pension ${deName(monthLabel(it.pension_month))}` : null,
     it.kind === 'settlement' ? `Remboursement à ${members.find((m) => m.user_id !== it.author)?.display_name ?? '?'}${it.description ? ` (${it.description})` : ''}` : it.kind === 'pension' ? null : it.description,
     it.refundedCents ? h('div', { class: 'rl-muted' }, `Remboursé par un tiers : ${eur(it.refundedCents)} (reste à charge ${eur(Math.max(0, it.amount_cents - it.refundedCents))})`) : null,
     it.history?.length ? h('span', { class: 'rl-muted' }, ` · corrigée${it.history.length > 1 ? ` ${it.history.length} fois` : ''}`) : null,
@@ -145,7 +145,7 @@ export function statementDocument(st, ctx) {
       [['Date', (it) => day(it.spent_on), 'rl-nowrap'], ['Par', (it) => nameOf(it.author)], ['Objet', what],
         ['Montant', (it) => eur(it.amount_cents), 'rl-num'],
         ['Annulé le', (it) => [stamp(it.voided_at), it.voided_note ? h('div', { class: 'rl-muted' }, `Motif : ${it.voided_note}`) : null]]],
-      '', 'Restent visibles mais ne comptent pas.') : null,
+      '', 'Ils restent visibles, mais ne sont pas comptés dans le solde.') : null,
 
     h('footer', {},
       h('h2', {}, 'Vérification'),
