@@ -641,10 +641,17 @@ function viewMfaChallenge() {
         ev.preventDefault();
         const code = String(new FormData(ev.target).get('code')).replace(/\s/g, '');
         busy(async () => {
-          const { data: f } = await S.sb.auth.mfa.listFactors();
-          const factor = (f?.totp || []).find((x) => x.status === 'verified');
-          if (!factor) return show('mfa-enroll');
-          const { error } = await S.sb.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+          const { data: f, error: listErr } = await S.sb.auth.mfa.listFactors();
+          if (listErr) return flash('err', errText(listErr));
+          const factors = (f?.totp || []).filter((x) => x.status === 'verified');
+          if (!factors.length) return show('mfa-enroll');
+          // Chaque téléphone enregistré a ses propres codes : on essaie le code sur chacun,
+          // sauf si l'erreur n'est pas un code refusé (réseau, trop de tentatives…).
+          let error;
+          for (const { id } of factors) {
+            ({ error } = await S.sb.auth.mfa.challengeAndVerify({ factorId: id, code }));
+            if (error?.code !== 'mfa_verification_failed') break;
+          }
           if (error) return flash('err', errText(error));
           await route();
         });
