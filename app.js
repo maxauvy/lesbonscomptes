@@ -7,7 +7,7 @@ import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
   closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
-  agreementState, agreementSpend,
+  agreementState, agreementSpend, deName,
 } from './ledger.js';
 import { makeZip } from './zip.js';
 import { statementDocument } from './releve.js';
@@ -62,71 +62,71 @@ const ERR = {
   author_mismatch: 'Identité incohérente : action refusée.',
   reviewer_mismatch: 'Identité incohérente : action refusée.',
   cannot_review_own_entry: 'Vous ne pouvez pas valider ce que vous avez saisi vous-même : c’est à l’autre parent de le faire.',
-  only_author_can_amend: 'Seul le parent qui l’a saisie peut la corriger ou l’annuler.',
-  entry_superseded: 'Elle vient d’être corrigée. Actualisez pour voir la nouvelle version.',
-  not_a_member: 'Accès refusé à cet espace.',
+  only_author_can_amend: 'Seul le parent qui a fait cette saisie peut la corriger ou l’annuler.',
+  entry_superseded: 'Une correction vient d’être enregistrée. Actualisez la page pour voir la nouvelle version.',
+  not_a_member: 'Vous n’avez pas accès à cet espace.',
   household_incomplete: 'L’autre parent n’a pas encore rejoint l’espace (base à mettre à jour : migration 003).',
-  no_invitation: 'Aucune invitation valide pour votre adresse e-mail.',
-  household_full: 'Cet espace a déjà ses deux parents.',
+  no_invitation: 'Il n’y a pas d’invitation en cours pour votre adresse e-mail.',
+  household_full: 'Cet espace compte déjà deux parents.',
   same_email: 'Indiquez l’adresse e-mail de l’autre parent, pas la vôtre.',
   invalid_email: 'Adresse e-mail invalide.',
-  mfa_required: 'Le code de sécurité est requis.',
-  email_not_confirmed: 'Adresse e-mail non vérifiée.',
+  mfa_required: 'Vous devez d’abord saisir votre code de sécurité.',
+  email_not_confirmed: 'Votre adresse e-mail n’a pas encore été vérifiée.',
   already_member: 'Vous avez déjà un espace partagé.',
-  bad_receipt_path: 'Fichier joint invalide.',
-  bad_recurrence: 'Mouvement de chaque mois introuvable : actualisez.',
+  bad_receipt_path: 'Le fichier joint n’est pas valide.',
+  bad_recurrence: 'Cette opération mensuelle est introuvable. Actualisez la page.',
   bad_refund: 'Ce remboursement doit être rattaché à une dépense de votre espace.',
-  bad_agreement: 'Cet accord n’a pas (encore) été donné, ou n’est pas de votre espace : actualisez.',
-  entries_agreement_ok: 'Seule une dépense se rattache à un accord.',
+  bad_agreement: 'Cet accord n’a pas encore été donné, ou il n’appartient pas à votre espace. Actualisez la page.',
+  entries_agreement_ok: 'Seule une dépense peut être rattachée à un accord.',
   not_an_agreement: 'Ce n’est pas une demande d’accord.',
   cannot_answer_own_request: 'C’est à l’autre parent de répondre à votre demande.',
-  agreement_already_answered: 'Cette demande a déjà reçu une réponse : actualisez.',
-  agreement_not_approved: 'Pas encore d’accord : vous pouvez seulement retirer la demande.',
-  agreement_declined: 'Demande refusée : faites-en une nouvelle si besoin.',
-  thread_posts_decline_needs_body: 'Écrivez d’abord pourquoi dans le message, puis « Pas d’accord ».',
-  threads_agreement_ok: 'Montant prévu et partage obligatoires.',
-  threads_amount_only_agreements: 'Seules les demandes d’accord ont un montant.',
+  agreement_already_answered: 'Cette demande a déjà reçu une réponse. Actualisez la page.',
+  agreement_not_approved: 'L’accord n’a pas encore été donné : pour l’instant, vous pouvez seulement retirer la demande.',
+  agreement_declined: 'Cette demande a été refusée. Vous pouvez en faire une nouvelle si besoin.',
+  thread_posts_decline_needs_body: 'Expliquez d’abord pourquoi dans le message, puis appuyez sur « Pas d’accord ».',
+  threads_agreement_ok: 'Indiquez le montant prévu et la part de chacun.',
+  threads_amount_only_agreements: 'Seules les demandes d’accord peuvent avoir un montant.',
   entries_refund_ok: 'Seul un revenu peut être rattaché à une dépense.',
-  no_pension: 'Aucune pension convenue pour ce mois : fixez-la d’abord ensemble (Réglages → Pension alimentaire).',
-  not_the_payer: 'Seul le parent qui verse la pension enregistre les versements.',
+  no_pension: 'Aucune pension n’a été convenue pour ce mois. Mettez-vous d’abord d’accord sur son montant (Réglages → Pension alimentaire).',
+  not_the_payer: 'Seul le parent qui verse la pension peut enregistrer les versements.',
   bad_payer: 'Le parent qui verse doit faire partie de l’espace.',
-  bad_pension: 'Pension invalide : montant (0 pour arrêter), mois de début et jour limite (1 à 28).',
-  entries_pension_ok: 'Versement incomplet : montant, date et mois sont nécessaires.',
-  entries_pension_month_ok: 'Mois de pension invalide.',
-  entries_income_ok: 'Revenu incomplet : description, catégorie et part sont nécessaires.',
+  bad_pension: 'Vérifiez la pension : le montant (0 pour l’arrêter), le mois de début et le jour limite (entre 1 et 28).',
+  entries_pension_ok: 'Il manque une information : indiquez le montant, la date et le mois du versement.',
+  entries_pension_month_ok: 'Le mois de la pension n’est pas valide.',
+  entries_income_ok: 'Il manque une information : indiquez la description, la catégorie et la part de chacun.',
   only_author_can_edit: 'Seul le parent qui l’a créé peut le modifier.',
-  recurrence_fixed_fields: 'Ce champ ne peut pas changer.',
-  date_in_future: 'Date trop éloignée dans le futur.',
+  recurrence_fixed_fields: 'Ce champ ne peut pas être modifié.',
+  date_in_future: 'Cette date est trop éloignée.',
   ledger_is_append_only: 'L’historique ne peut pas être modifié : ajoutez une correction.',
   reviews_contest_needs_comment: 'Expliquez brièvement ce qui ne va pas.',
-  entries_expense_ok: 'Vérifiez les champs (montant, description, catégorie, part).',
-  entries_one_successor: 'Elle a déjà été corrigée : actualisez.',
+  entries_expense_ok: 'Vérifiez le montant, la description, la catégorie et la part de chacun.',
+  entries_one_successor: 'Une correction a déjà été enregistrée. Actualisez la page.',
   only_asker_can_change_status: 'Seul le parent qui a posé la question peut changer son statut.',
-  thread_already_closed: 'Cette question est déjà close : actualisez.',
-  thread_not_closed: 'Cette question est déjà ouverte : actualisez.',
-  unknown_thread: 'Question introuvable : actualisez.',
-  bad_entry_link: 'Dépense introuvable dans cet espace.',
+  thread_already_closed: 'Cette question est déjà terminée. Actualisez la page.',
+  thread_not_closed: 'Cette question est déjà ouverte. Actualisez la page.',
+  unknown_thread: 'Cette question est introuvable. Actualisez la page.',
+  bad_entry_link: 'Cette dépense est introuvable dans votre espace.',
   thread_posts_reply_needs_body: 'Écrivez un message.',
-  threads_title_check: 'Titre obligatoire (120 caractères maximum).',
-  threads_due_only_tasks: 'Seules les tâches et les demandes d’accord ont une date.',
+  threads_title_check: 'Indiquez un titre (120 caractères maximum).',
+  threads_due_only_tasks: 'Seules les tâches et les demandes d’accord peuvent avoir une date.',
   threads_category_check: 'Catégorie invalide.',
   no_change: 'C’est déjà la règle en vigueur.',
   bad_days: 'Durée invalide (de 1 à 90 jours).',
-  no_proposal: 'Il n’y a plus de proposition en cours : actualisez.',
+  no_proposal: 'Il n’y a plus de proposition en cours. Actualisez la page.',
   cannot_accept_own_proposal: 'C’est à l’autre parent d’accepter votre proposition.',
-  period_closed: 'Les comptes sont arrêtés jusqu’à cette date : plus rien ne peut y être ajouté, corrigé ou contesté.',
-  pending_items: 'Des dépenses attendent encore une réponse jusqu’à cette date : validez-les ou répondez « Pas d’accord » d’abord.',
-  closure_changed: 'Les comptes ont changé depuis la proposition : refusez-la, puis proposez-en une nouvelle.',
+  period_closed: 'Les comptes sont arrêtés jusqu’à cette date incluse. Il n’est plus possible d’y ajouter, d’y corriger ou d’y contester quoi que ce soit.',
+  pending_items: 'Des dépenses antérieures à cette date attendent encore une réponse. Il faut d’abord les valider ou répondre « Pas d’accord ».',
+  closure_changed: 'Les comptes ont changé depuis cette proposition. Refusez-la, puis faites-en une nouvelle.',
   already_closed: 'Les comptes sont déjà arrêtés à cette date.',
-  partner_missing: 'Possible une fois que l’autre parent a rejoint l’espace.',
+  partner_missing: 'Ce sera possible une fois que l’autre parent aura rejoint l’espace.',
   bad_date: 'Choisissez une date passée.',
 };
 function errText(e) {
   const m = String(e?.message || e || '');
   for (const k of Object.keys(ERR)) if (m.includes(k)) return ERR[k];
-  if (e?.status === 429 || /rate limit|too many/i.test(m)) return 'Trop de tentatives ou d’e-mails envoyés : patientez quelques minutes.';
-  if (/TOTP|mfa_verification|invalid.*code/i.test(m)) return 'Code incorrect : tapez celui affiché en ce moment dans votre application de codes.';
-  if (/expired or is invalid|invalid.*token|otp/i.test(m)) return 'Code incorrect ou expiré. Demandez-en un nouveau si besoin.';
+  if (e?.status === 429 || /rate limit|too many/i.test(m)) return 'Il y a eu trop de tentatives ou trop d’e-mails envoyés. Patientez quelques minutes.';
+  if (/TOTP|mfa_verification|invalid.*code/i.test(m)) return 'Ce code est incorrect. Saisissez celui qui s’affiche en ce moment dans votre application de codes.';
+  if (/expired or is invalid|invalid.*token|otp/i.test(m)) return 'Ce code est incorrect ou a expiré. Demandez-en un nouveau si besoin.';
   if (/signups? not allowed|signup.*disabled/i.test(m)) return 'Les inscriptions sont fermées. Seules les adresses déjà inscrites peuvent se connecter.';
   return `Une erreur est survenue (${m.slice(0, 120)}).`;
 }
@@ -303,7 +303,7 @@ async function fetchRecurrences() {
   }
 }
 async function updateRecurrence(id, patch) {
-  if (S.offline) throw new Error('Hors ligne : réessayez quand la connexion revient.');
+  if (S.offline) throw new Error('Vous êtes hors ligne. Réessayez quand la connexion sera rétablie.');
   const { error } = await S.sb.from('recurrences').update(patch).eq('id', id);
   if (error) throw error;
   const r = S.recurrences.find((x) => x.id === id);
@@ -423,7 +423,7 @@ async function flushQueue() {
     }
     if (!error || error.code === '23505') continue;                 // envoyé (ou déjà reçu)
     if (isNetworkError(error)) { rest.push(item); stop = true; continue; }
-    flash('err', `Un envoi a été refusé : ${errText(error)}`);       // refus définitif : on ne le rejoue pas
+    flash('err', `L’un de vos envois a été refusé : ${errText(error)}`);       // refus définitif : on ne le rejoue pas
   }
   S.queue = rest; saveQueue();
   if (S.queue.length !== 0) render();
@@ -433,7 +433,7 @@ async function submitRow(t, row) {
   await flushQueue();
   await refreshData();
   const stuck = S.queue.some((i) => i.row.id === row.id);
-  if (stuck) flash('ok', 'Enregistré sur cet appareil. Ce sera envoyé dès le retour de la connexion.');
+  if (stuck) flash('ok', 'C’est enregistré sur cet appareil et sera envoyé dès que la connexion sera rétablie.');
   return !stuck;
 }
 
@@ -499,7 +499,7 @@ function viewLogin() {
     : [h('p', {}, 'Un code à usage unique a été envoyé à ', h('strong', {}, c.email), '. Il est valable une heure.'),
       field('Code reçu par e-mail', h('input', { name: 'code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,10}', minlength: 6, maxlength: 12, required: true, autofocus: true })),
       h('button', { class: 'btn primary', disabled: S.busy }, 'Se connecter'),
-      h('button', { type: 'button', class: 'btn link', onclick: () => show('login', { email: c.email }) }, 'Changer d’adresse / renvoyer un code')]);
+      h('button', { type: 'button', class: 'btn link', onclick: () => show('login', { email: c.email }) }, 'Changer d’adresse ou recevoir un nouveau code')]);
   if (!emailStep) {
     return card(brand(), h('h1', {}, 'Vérifiez vos e-mails'), form);
   }
@@ -563,7 +563,7 @@ const AUTH_APP = {
 };
 function copyBtn(text, label) {
   return btn(label, async () => {
-    try { await navigator.clipboard.writeText(text); flash('ok', 'Copié.'); } catch { flash('err', 'Copie impossible : sélectionnez le texte à la main.'); }
+    try { await navigator.clipboard.writeText(text); flash('ok', 'Copié.'); } catch { flash('err', 'La copie n’a pas fonctionné. Sélectionnez le texte à la main.'); }
   }, 'btn');
 }
 
@@ -595,15 +595,15 @@ function viewMfaEnroll() {
   const uri = f && /^otpauth:\/\//.test(f.totp.uri || '') ? f.totp.uri : null;
   const store = AUTH_APP[platform()];
   return card(brand(), h('h1', {}, 'Sécuriser votre compte'),
-    h('p', {}, 'C’est à faire une seule fois et ça prend environ 2 minutes. Ensuite, vous restez connecté sur ce téléphone.'),
-    h('p', { class: 'muted' }, 'Pourquoi ? Pour que personne ne puisse se connecter à votre place, même avec l’accès à votre boîte mail : il faut aussi un code qui ne s’affiche que sur votre téléphone.'),
+    h('p', {}, 'Cette étape prend environ 2 minutes et ne se fait qu’une fois. Ensuite, vous restez connecté sur ce téléphone.'),
+    h('p', { class: 'muted' }, 'Ainsi, personne ne peut se connecter à votre place, même en ayant accès à votre boîte mail : il faut aussi un code qui ne s’affiche que sur votre téléphone.'),
     h('ol', { class: 'steps big-steps' },
       h('li', {}, h('strong', {}, 'Installez Google Authenticator'), ' (gratuit). ',
         store ? h('a', { href: store, target: '_blank', rel: 'noopener' }, 'L’installer') : null,
         h('span', { class: 'hint block' }, 'Vous avez déjà une application de ce type (Microsoft Authenticator, 2FAS…) ? Elle convient aussi.')),
       h('li', {}, h('strong', {}, MOBILE ? 'Appuyez sur le bouton ci-dessous' : 'Scannez ce QR code avec l’application'),
         MOBILE ? '. L’application s’ouvre et enregistre le compte.' : ' (bouton « + », puis « Scanner un QR code »).'),
-      h('li', {}, h('strong', {}, 'Revenez ici'), ' et tapez le code à 6 chiffres que l’application affiche.')),
+      h('li', {}, h('strong', {}, 'Revenez ici'), ' et saisissez le code à 6 chiffres affiché par l’application.')),
     !f ? h('p', { class: 'muted' }, 'Préparation…')
       : MOBILE
         ? [uri ? h('a', { class: 'btn primary', href: uri }, 'Ouvrir mon application de codes') : null,
@@ -627,14 +627,14 @@ function viewMfaEnroll() {
           await route();
         });
       },
-    }, field('Code à 6 chiffres affiché par l’application', h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,8}', required: true }), 'Le code change toutes les 30 secondes : tapez celui affiché en ce moment.'),
+    }, field('Code à 6 chiffres affiché par l’application', h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,8}', required: true }), 'Le code change toutes les 30 secondes : saisissez celui qui s’affiche en ce moment.'),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Activer'),
     c.returnTo ? h('button', { type: 'button', class: 'btn link', onclick: () => { forgetPendingFactor(); S.sb.auth.mfa.unenroll({ factorId: f.id }); show('main'); } }, 'Annuler') : null) : null);
 }
 
 function viewMfaChallenge() {
   return card(brand(), h('h1', {}, 'Code de sécurité'),
-    h('p', {}, 'Tapez le code à 6 chiffres affiché en ce moment dans votre application de codes (Google Authenticator…).'),
+    h('p', {}, 'Saisissez le code à 6 chiffres qui s’affiche en ce moment dans votre application de codes (Google Authenticator…).'),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -656,8 +656,8 @@ function viewMfaChallenge() {
 
 function viewCreate() {
   return card(brand(), h('h1', {}, 'Créer votre espace partagé'),
-    h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’autre parent : ce sera la seule personne à pouvoir rejoindre l’espace, après avoir confirmé cette adresse par un code. L’espace restera limité à vous deux.'),
-    h('p', { class: 'muted' }, 'Vous pouvez commencer tout de suite. L’autre parent validera vos dépenses en arrivant.'),
+    h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’autre parent : lui seul pourra rejoindre l’espace, après avoir confirmé son adresse avec un code. Personne d’autre n’y aura accès.'),
+    h('p', { class: 'muted' }, 'Vous pouvez commencer tout de suite. L’autre parent validera vos dépenses quand il vous aura rejoint.'),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -680,11 +680,11 @@ function viewCreate() {
     },
     field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name' })),
     field('Nom de l’espace', h('input', { name: 'hname', required: true, maxlength: 80, value: 'Frais des enfants' })),
-    field('Prénom de l’autre parent', h('input', { name: 'pname', required: true, maxlength: 40 }), 'Provisoire : l’autre parent pourra le changer en arrivant.'),
-    field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : elle ne peut être corrigée que tant que l’autre parent n’a pas rejoint.'),
+    field('Prénom de l’autre parent', h('input', { name: 'pname', required: true, maxlength: 40 }), 'L’autre parent pourra le modifier en rejoignant l’espace.'),
+    field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : vous ne pourrez plus la corriger une fois que l’autre parent aura rejoint l’espace.'),
     field('Si l’autre parent ne répond pas', h('select', { name: 'auto' },
-      h('option', { value: 0 }, 'Tout se valide à la main'), [7, 15, 30].map((d) => h('option', { value: d }, `Validée d’office après ${d} jours`))),
-      'C’est une proposition, que l’autre parent devra accepter. Vous pourrez la changer plus tard, ensemble, dans Réglages.'),
+      h('option', { value: 0 }, 'Tout valider à la main'), [7, 15, 30].map((d) => h('option', { value: d }, `Valider d’office après ${d} jours`))),
+      'L’autre parent devra accepter cette proposition. Vous pourrez changer de règle ensemble plus tard, dans les Réglages.'),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Créer l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
@@ -694,7 +694,7 @@ function viewJoin() {
   return card(brand(), h('h1', {}, 'Rejoindre l’espace'),
     h('div', { class: 'callout' },
       h('p', {}, h('strong', {}, inv.inviter_name), ' (', h('strong', {}, inv.inviter_email), ') vous invite à rejoindre « ', inv.household_name, ' ».'),
-      h('p', { class: 'muted' }, 'Vérifiez que cette adresse est bien celle de l’autre parent avant de continuer. En cas de doute, ne rejoignez pas l’espace et contactez cette personne autrement.')),
+      h('p', { class: 'muted' }, 'Vérifiez que cette adresse est bien celle de l’autre parent avant de continuer. En cas de doute, ne rejoignez pas l’espace et contactez cette personne par un autre moyen.')),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -708,30 +708,30 @@ function viewJoin() {
       },
     },
     field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name', value: inv.suggested_name || '' }),
-      inv.suggested_name ? `Proposé par ${inv.inviter_name} : modifiez-le si besoin.` : null),
+      inv.suggested_name ? `C’est le prénom indiqué par ${inv.inviter_name}. Modifiez-le si besoin.` : null),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Rejoindre l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
 }
 
 function inviteMessage(email, started) {
   const url = location.href.split('#')[0];
-  return `Bonjour, je t’invite sur Les Bons Comptes pour qu’on note les frais des enfants au même endroit. Chacun note ce qu’il a payé, l’autre valide d’un clic.${started ? ' J’ai déjà commencé, tu n’auras qu’à vérifier et valider.' : ''}
+  return `Bonjour, je t’invite sur Les Bons Comptes pour qu’on note les frais des enfants au même endroit. Chacun note ce qu’il a payé et l’autre valide en un clic.${started ? ' J’ai déjà commencé, tu n’auras qu’à vérifier et valider.' : ''}
 
-Ça prend environ 3 minutes, une seule fois :
+L’inscription prend environ 3 minutes et ne se fait qu’une fois :
 1. Ouvre ce lien sur ton téléphone : ${url}
-2. Tape ton adresse${email ? ` (${email})` : ''} et le code reçu par e-mail.
+2. Saisis ton adresse${email ? ` (${email})` : ''} et le code reçu par e-mail.
 3. Installe Google Authenticator si on te le demande, puis appuie sur « Ouvrir mon application de codes ».
-4. Reviens sur la page, tape le code à 6 chiffres puis ton prénom.
+4. Reviens sur la page et saisis le code à 6 chiffres, puis ton prénom.
 
-Ensuite, tu restes connecté et tu n’as plus de code à taper.`;
+Ensuite, tu restes connecté et tu n’as plus de code à saisir.`;
 }
 const invitationExpired = () => !!S.invitation && new Date(S.invitation.expires_at) <= new Date();
 
 // Validation automatique : proposition de l'autre parent, à accepter ou refuser.
 function ruleExplain(days) {
   return days
-    ? `Une dépense ou un remboursement resté sans aucune réponse ${days} jours après sa saisie sera validé d’office. On peut toujours répondre « Pas d’accord » ensuite. Pour ce qui attend déjà, le délai part du jour de l’acceptation.`
-    : 'Plus rien ne sera validé d’office : tout devra être validé à la main.';
+    ? `Une dépense ou un remboursement resté sans réponse pendant ${days} jours sera validé d’office. Il sera toujours possible de répondre « Pas d’accord » ensuite. Pour ce qui est déjà en attente, le délai commence le jour où la règle est acceptée.`
+    : 'Plus rien ne sera validé d’office. Il faudra tout valider à la main.';
 }
 function answerRule(accept) {
   const mineP = ruleProposal()?.by === S.user.id;
@@ -747,7 +747,7 @@ function ruleProposalCard() {
   const who = nameOf(p.by);
   return h('section', { class: 'callout rule-callout' },
     h('p', {}, h('strong', {}, p.days
-      ? `${who} propose : sans réponse sous ${p.days} jours, une dépense est validée d’office.`
+      ? `${who} propose qu’une dépense restée sans réponse pendant ${p.days} jours soit validée d’office.`
       : `${who} propose de désactiver la validation automatique.`)),
     h('p', {}, ruleExplain(p.days)),
     h('div', { class: 'row' },
@@ -764,19 +764,19 @@ function rulePanel() {
     const me = e.actor === S.user.id;
     const who = me ? 'Vous' : nameOf(e.actor);
     const what = {
-      auto_accept_proposed: e.days ? `proposé ${e.days} jours` : 'proposé de désactiver',
-      auto_accept_accepted: e.days ? `accepté ${e.days} jours` : 'accepté de désactiver',
+      auto_accept_proposed: e.days ? `proposé un délai de ${e.days} jours` : 'proposé de désactiver la règle',
+      auto_accept_accepted: e.days ? `accepté un délai de ${e.days} jours` : 'accepté de désactiver la règle',
       auto_accept_refused: 'refusé la proposition', auto_accept_withdrawn: 'retiré sa proposition' }[e.kind];
     return h('li', {}, `${fmtStamp(e.created_at)} · ${who} ${me ? 'avez' : 'a'} ${me ? what.replace('sa proposition', 'votre proposition') : what}`);
   };
   return h('section', { class: 'panel rule-panel' }, h('h2', {}, 'Validation automatique'),
     h('p', {}, h('strong', {}, hh?.auto_accept_days
-      ? `En vigueur : validée d’office après ${hh.auto_accept_days} jours sans réponse.`
-      : 'Désactivée : tout se valide à la main.')),
-    h('p', { class: 'muted small' }, 'Pour qu’une dépense ne reste pas bloquée quand l’autre ne répond pas. La règle ne s’applique que si vous l’acceptez tous les deux, et elle ne change que d’un commun accord.'),
+      ? `Une dépense est validée d’office après ${hh.auto_accept_days} jours sans réponse.`
+      : 'Elle est désactivée : vous validez tout à la main.')),
+    h('p', { class: 'muted small' }, 'Cette règle évite qu’une dépense reste bloquée si l’autre parent ne répond pas. Elle ne s’applique que si vous l’acceptez tous les deux, et ne peut être modifiée que d’un commun accord.'),
     p ? h('div', { class: 'callout' },
       p.by === S.user.id
-        ? [h('p', {}, `Vous avez proposé : ${daysLabel(p.days)}. ${isInviteePending() ? `${o.display_name} pourra accepter ou refuser en arrivant.` : `En attente de la réponse de ${o.display_name}.`}`),
+        ? [h('p', {}, `Vous avez proposé : ${daysLabel(p.days)}. ${isInviteePending() ? `${o.display_name} pourra accepter ou refuser en rejoignant l’espace.` : `En attente de la réponse ${deName(o.display_name)}.`}`),
           btn('Retirer ma proposition', () => answerRule(false), 'btn')]
         : [h('p', {}, `${nameOf(p.by)} propose : ${daysLabel(p.days)}.`), h('p', { class: 'muted small' }, ruleExplain(p.days)),
           h('div', { class: 'row' }, btn('Accepter', () => answerRule(true), 'ok'), btn('Refuser', () => answerRule(false), 'btn'))]) : null,
@@ -793,7 +793,7 @@ function rulePanel() {
         });
       },
     },
-    h('label', { class: 'muted small', for: 'rule-days' }, hh?.auto_accept_days ? 'Changer la règle :' : 'Proposer la règle :'),
+    h('label', { class: 'muted small', for: 'rule-days' }, hh?.auto_accept_days ? 'Changer le délai :' : 'Délai à proposer :'),
     h('select', { id: 'rule-days', name: 'days' }, RULE_CHOICES.filter(([d]) => d !== (hh?.auto_accept_days || 0)).map(([d, l]) => h('option', { value: d }, l))),
     h('button', { class: 'btn', disabled: S.busy }, p?.by === S.user.id ? 'Changer ma proposition' : `Proposer à ${o.display_name}`)),
     S.hevents.length ? h('details', {}, h('summary', {}, `Historique (${S.hevents.length})`), h('ul', { class: 'plain small' }, S.hevents.map(event))) : null);
@@ -812,20 +812,20 @@ function recurrencesPanel() {
       h('div', { class: 'item-main' },
         h('span', { class: 'item-title' }, r.description),
         h('span', { class: 'item-sub' }, `${recKind(r)} · le ${r.day_of_month} de chaque mois · ${r.category} · part ${r.author_share_pct} %`
-          + (edit ? ` · prochaine fois : ${fmtDay(r.next_on)}` : '') + (r.ends_on ? ` · jusqu’au ${fmtDay(r.ends_on)}` : ''))),
+          + (edit ? ` · prochaine date : ${fmtDay(r.next_on)}` : '') + (r.ends_on ? ` · jusqu’au ${fmtDay(r.ends_on)}` : ''))),
       h('div', { class: 'item-side' }, h('span', { class: 'amount' }, formatEuros(r.amount_cents)))));
-  return h('section', { class: 'panel rec-panel' }, h('h2', {}, 'Chaque mois'),
+  return h('section', { class: 'panel rec-panel' }, h('h2', {}, 'Opérations mensuelles'),
     mine.length ? h('ul', { class: 'list' }, mine.map((r) => row(r, true)))
-      : h('p', { class: 'muted' }, 'Aucun pour l’instant.'),
-    theirs.length ? [h('h3', {}, `Ceux de ${o.display_name}`), h('ul', { class: 'list' }, theirs.map((r) => row(r, false)))] : null,
-    h('p', { class: 'muted small' }, 'Pour en ajouter un, enregistrez une dépense ou un revenu (cantine, assurance, allocation CAF…) en cochant « Me le reproposer chaque mois ». '
-      + 'Il vous sera proposé chaque mois sur l’accueil, et l’autre parent le validera comme d’habitude.'));
+      : h('p', { class: 'muted' }, 'Vous n’en avez pas pour l’instant.'),
+    theirs.length ? [h('h3', {}, `Celles ${deName(o.display_name)}`), h('ul', { class: 'list' }, theirs.map((r) => row(r, false)))] : null,
+    h('p', { class: 'muted small' }, 'Pour en ajouter une, enregistrez une dépense ou un revenu (cantine, assurance, allocation CAF…) en cochant « Me le reproposer chaque mois ». '
+      + 'Vous la retrouverez chaque mois sur l’accueil, prête à enregistrer, et l’autre parent la validera comme d’habitude.'));
 }
 function recurrenceSheet() {
   const r = S.recurrences.find((x) => x.id === S.sheet.id);
   if (!r || r.author !== S.user.id) { S.sheet = null; return null; }
   const pad = (n) => String(n).padStart(2, '0');
-  return sheetWrap(h('h2', {}, `${recKind(r)} de chaque mois`),
+  return sheetWrap(h('h2', {}, `${recKind(r)} mensuel${r.kind === 'income' ? '' : 'le'}`),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -841,13 +841,13 @@ function recurrenceSheet() {
         };
         busy(async () => {
           try { await updateRecurrence(r.id, patch); } catch (e) { return flash('err', e.message || errText(e)); }
-          S.sheet = null; flash('ok', 'Modifié. Les mois déjà enregistrés ne changent pas.');
+          S.sheet = null; flash('ok', 'C’est modifié. Les mois déjà enregistrés ne changent pas.');
         });
       },
     },
     field('Description', h('input', { name: 'desc', required: true, maxlength: 200, value: r.description })),
     field('Montant habituel', h('input', { name: 'amount', inputmode: 'decimal', required: true, value: String(r.amount_cents / 100).replace('.', ',') }),
-      'Proposé chaque mois. Vous pourrez toujours le corriger au moment de l’enregistrer.'),
+      'C’est le montant proposé chaque mois. Vous pourrez toujours le corriger au moment d’enregistrer.'),
     field('Catégorie', h('select', { name: 'cat' }, CATEGORIES.map((c) => h('option', { value: c, selected: c === r.category }, c)))),
     field(r.kind === 'income' ? 'Part que vous gardez, en %' : 'Votre part, en %', h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, value: r.author_share_pct })),
     h('div', { class: 'two-cols' },
@@ -855,8 +855,8 @@ function recurrenceSheet() {
       field('Jusqu’au (facultatif)', h('input', { name: 'ends', type: 'date', value: r.ends_on || '' }))),
     h('p', { class: 'hint' }, `Prochaine proposition : ${fmtDay(r.next_on)}. Les mois déjà enregistrés ne changent pas.`),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Enregistrer')),
-    btn('Arrêter ce mouvement', () => {
-      if (!confirm(`Ne plus proposer « ${r.description} » chaque mois ? Ce qui a déjà été enregistré reste.`)) return;
+    btn('Arrêter cette opération', () => {
+      if (!confirm(`Ne plus proposer « ${r.description} » chaque mois ? Ce qui a déjà été enregistré sera conservé.`)) return;
       busy(async () => {
         try { await updateRecurrence(r.id, { active: false }); } catch (e) { return flash('err', e.message || errText(e)); }
         S.sheet = null; flash('ok', `« ${r.description} » ne sera plus proposé.`);
@@ -870,12 +870,12 @@ function remindersPanel() {
     const { error } = await S.sb.rpc('set_email_reminders', { p_on: v });
     if (error) return flash('err', errText(error));
     S.me.email_reminders = v;
-    flash('ok', v ? 'Rappels par e-mail activés.' : 'Rappels par e-mail coupés.');
+    flash('ok', v ? 'Rappels par e-mail activés.' : 'Rappels par e-mail désactivés.');
   });
   return h('section', { class: 'panel reminders-panel' }, h('h2', { id: 'remind-h' }, 'Rappels par e-mail'),
-    h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'remind-h' }, [[true, 'Activés'], [false, 'Coupés']].map(([v, label]) =>
+    h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'remind-h' }, [[true, 'Activés'], [false, 'Désactivés']].map(([v, label]) =>
       h('button', { type: 'button', class: on === v ? 'on' : '', 'aria-pressed': String(on === v), disabled: S.busy, onclick: () => { if (on !== v) set(v); } }, label))),
-    h('p', { class: 'muted small' }, `Vous recevez un e-mail à ${S.me.email} quand quelque chose attend votre réponse depuis plus d’un jour, puis tous les 3 jours au plus tant que rien ne bouge, et 2 jours avant une validation d’office. Il indique les libellés et les montants concernés.`));
+    h('p', { class: 'muted small' }, `Vous recevez un e-mail à ${S.me.email} quand quelque chose attend votre réponse depuis plus d’un jour. Tant que vous n’avez pas répondu, un rappel suit au maximum tous les 3 jours, ainsi que 2 jours avant une validation d’office. L’e-mail indique les libellés et les montants concernés.`));
 }
 
 // Clôture (migration 006) : arrêter les comptes à une date, d'un commun accord.
@@ -888,8 +888,8 @@ function closureSentence(net, past = false) {
     ? `vous ${v} ${formatEuros(d.cents)} à ${d.creditor.display_name}`
     : `${d.debtor.display_name} vous ${v3} ${formatEuros(d.cents)}`;
 }
-const closureEffect = (contested) => 'Ensuite, plus rien ne pourra être ajouté, corrigé, annulé ou contesté jusqu’à cette date.'
-  + (contested ? ` ${contested === 1 ? 'Une dépense avec un « Pas d’accord » restera' : `${contested} dépenses avec un « Pas d’accord » resteront`} définitivement hors des comptes.` : '');
+const closureEffect = (contested) => 'Ensuite, il ne sera plus possible d’ajouter, de corriger, d’annuler ou de contester quoi que ce soit jusqu’à cette date incluse.'
+  + (contested ? ` ${contested === 1 ? 'Une dépense marquée « Pas d’accord » restera' : `${contested} dépenses marquées « Pas d’accord » resteront`} définitivement exclue${contested > 1 ? 's' : ''} des comptes.` : '');
 function answerClosure(accept) {
   const mineP = closureProposal()?.by === S.user.id;
   busy(async () => {
@@ -909,7 +909,7 @@ function closureProposalCard() {
     h('p', {}, h('strong', {}, `${nameOf(p.by)} propose d’arrêter les comptes au ${fmtDay(p.through)}.`)),
     h('p', {}, `À cette date, ${closureSentence(p.net)}.`),
     h('p', { class: 'muted small' }, closureEffect(now.contested)),
-    changed ? h('p', { class: 'warn' }, 'Les comptes ont changé depuis cette proposition : refusez-la, puis proposez-en une nouvelle.') : null,
+    changed ? h('p', { class: 'warn' }, 'Les comptes ont changé depuis cette proposition. Refusez-la, puis faites-en une nouvelle.') : null,
     h('div', { class: 'row' },
       changed ? null : btn('Accepter', () => answerClosure(true), 'ok'),
       btn('Refuser', () => answerClosure(false), 'btn')));
@@ -929,16 +929,16 @@ function closurePanel() {
     return h('li', {}, `${fmtStamp(e.created_at)} · ${me ? 'Vous avez' : `${nameOf(e.actor)} a`} ${what} l’arrêt au ${fmtDay(e.through)} (${formatEuros(Math.abs(Number(e.net_cents)))})`);
   };
   return h('section', { class: 'panel closure-panel' }, h('h2', {}, 'Arrêter les comptes'),
-    h('p', {}, h('strong', {}, ct ? `Comptes arrêtés au ${fmtDay(ct)} : ${closureSentence(Number(hh.closed_net), true)}.` : 'Aucun arrêt des comptes pour l’instant.')),
-    h('p', { class: 'muted small' }, 'Par exemple chaque mois, vous arrêtez ensemble les comptes à une date. Tout ce qui précède est alors figé : plus rien ne peut y être ajouté, corrigé ou contesté.'),
-    isInviteePending() ? h('p', { class: 'muted small' }, `Possible quand ${o.display_name} aura rejoint l’espace.`)
+    h('p', {}, h('strong', {}, ct ? `Comptes arrêtés au ${fmtDay(ct)} : ${closureSentence(Number(hh.closed_net), true)}.` : 'Les comptes n’ont pas encore été arrêtés.')),
+    h('p', { class: 'muted small' }, 'Vous pouvez arrêter les comptes ensemble à une date donnée, par exemple à la fin de chaque mois. Tout ce qui précède est alors figé : il n’est plus possible d’y ajouter, d’y corriger ou d’y contester quoi que ce soit.'),
+    isInviteePending() ? h('p', { class: 'muted small' }, `Ce sera possible quand ${o.display_name} aura rejoint l’espace.`)
     : p ? h('div', { class: 'callout' },
       p.by === S.user.id
-        ? [h('p', {}, `Vous avez proposé d’arrêter les comptes au ${fmtDay(p.through)} (${closureSentence(p.net)}). En attente de la réponse de ${o.display_name}.`),
+        ? [h('p', {}, `Vous avez proposé d’arrêter les comptes au ${fmtDay(p.through)} (${closureSentence(p.net)}). En attente de la réponse ${deName(o.display_name)}.`),
           btn('Retirer ma proposition', () => answerClosure(false), 'btn')]
         : [h('p', {}, `${nameOf(p.by)} propose d’arrêter les comptes au ${fmtDay(p.through)} : ${closureSentence(p.net)}.`),
           h('div', { class: 'row' }, btn('Accepter', () => answerClosure(true), 'ok'), btn('Refuser', () => answerClosure(false), 'btn'))])
-    : !choices.length ? h('p', { class: 'muted small' }, 'Rien à arrêter pour l’instant. Un mois peut être arrêté une fois qu’il est terminé.')
+    : !choices.length ? h('p', { class: 'muted small' }, 'Il n’y a rien à arrêter pour l’instant : il faut attendre la fin du mois.')
     : h('form', {
       class: 'closure-form stack',
       onsubmit: (ev) => {
@@ -955,7 +955,7 @@ function closurePanel() {
     h('select', { id: 'closure-through', name: 'through', onchange: (ev) => { S.closureSel = ev.target.value; render(); } },
       choices.map((d) => h('option', { value: d, selected: d === S.closureSel }, fmtDay(d)))),
     pre.pending
-      ? h('p', { class: 'warn' }, `${pre.pending === 1 ? 'Une dépense attend' : `${pre.pending} dépenses attendent`} encore une réponse jusqu’à cette date : il faut d’abord la valider ou répondre « Pas d’accord ».`)
+      ? h('p', { class: 'warn' }, `${pre.pending === 1 ? 'Une dépense attend' : `${pre.pending} dépenses attendent`} encore une réponse avant cette date. Il faut d’abord ${pre.pending === 1 ? 'la' : 'les'} valider ou répondre « Pas d’accord ».`)
       : [h('p', {}, `À cette date, ${closureSentence(pre.net)}.`), h('p', { class: 'muted small' }, closureEffect(pre.contested))],
     h('button', { class: 'btn', disabled: S.busy || pre.pending > 0 }, `Proposer à ${o.display_name}`)),
     S.cevents.length ? h('details', {}, h('summary', {}, `Historique (${S.cevents.length})`), h('ul', { class: 'plain small' }, S.cevents.map(event))) : null);
@@ -966,7 +966,7 @@ function inviteCallout() {
   const o = other();
   return h('section', { class: 'callout invite-callout' },
     h('p', {}, h('strong', {}, `${o.display_name} n’a pas encore rejoint l’espace.`)),
-    h('p', {}, `Vous pouvez déjà tout enregistrer : rien n’est pris en compte tant que ${o.display_name} n’a pas validé.`),
+    h('p', {}, `Vous pouvez déjà tout enregistrer, mais rien ne sera pris en compte avant la validation ${deName(o.display_name)}.`),
     invitationExpired() ? h('p', { class: 'warn' }, 'L’invitation a expiré : renouvelez-la ci-dessous.') : null,
     btn(`Inviter ${o.display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn'));
 }
@@ -978,8 +978,8 @@ function inviteSheet() {
   const msg = inviteMessage(inv?.email, S.entries.length > 0);
   return sheetWrap(h('h2', {}, `Inviter ${o.display_name}`),
     inv ? h('p', {}, 'Invitation pour ', h('strong', {}, inv.email), invitationExpired()
-      ? ' : expirée. Renouvelez-la ci-dessous.'
-      : ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')}, prolongée à chaque fois que vous enregistrez quelque chose).`) : null,
+      ? ' (elle a expiré, renouvelez-la ci-dessous).'
+      : ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')}, et prolongée chaque fois que vous enregistrez quelque chose).`) : null,
     h('p', {}, 'Envoyez-lui ce message par SMS, WhatsApp ou e-mail. Il explique chaque étape.'),
     h('pre', { class: 'secret invite-msg' }, msg),
     navigator.share
@@ -1000,7 +1000,7 @@ function inviteSheet() {
           flash('ok', 'Invitation mise à jour et prolongée de 7 jours.');
         });
       },
-    }, h('details', { open: invitationExpired() }, h('summary', {}, invitationExpired() ? 'Renouveler l’invitation' : 'Corriger l’adresse ou le prénom / prolonger'),
+    }, h('details', { open: invitationExpired() }, h('summary', {}, invitationExpired() ? 'Renouveler l’invitation' : 'Corriger l’adresse ou le prénom, ou prolonger l’invitation'),
       field('Prénom de l’autre parent', h('input', { name: 'pname', required: true, maxlength: 40, value: inv?.partner_name || '' })),
       field('Adresse e-mail de l’autre parent', h('input', { name: 'email', type: 'email', required: true, value: inv?.email || '' })),
       h('button', { class: 'btn', disabled: S.busy }, invitationExpired() ? 'Renouveler' : 'Mettre à jour'))));
@@ -1038,9 +1038,9 @@ function welcomeSheet() {
       set.length ? h('li', {}, h('span', {}, plural(set.length, 'remboursement à vous', 'remboursements à vous')), h('span', { class: 'amount' }, formatEuros(sum(set)))) : null,
       inc.length ? h('li', {}, h('span', {}, plural(inc.length, 'revenu reçu (allocation…)', 'revenus reçus (allocations…)')), h('span', { class: 'amount' }, formatEuros(sum(inc)))) : null,
       pen.length ? h('li', {}, h('span', {}, plural(pen.length, 'versement de pension', 'versements de pension')), h('span', { class: 'amount' }, formatEuros(sum(pen)))) : null,
-      asked ? h('li', {}, h('span', {}, plural(asked, 'question ou tâche pour vous', 'questions ou tâches pour vous'))) : null),
+      asked ? h('li', {}, h('span', {}, plural(asked, 'question ou tâche qui vous attend', 'questions ou tâches qui vous attendent'))) : null),
     exp.length ? h('p', {}, 'Votre part de ces dépenses : ', h('strong', {}, formatEuros(part)), '.') : null,
-    h('p', { class: 'hint' }, 'Rien n’est pris en compte tant que vous n’avez pas validé. Vous pouvez tout vérifier ligne par ligne et répondre « Pas d’accord » à ce qui ne va pas, ou tout valider d’un coup.'),
+    h('p', { class: 'hint' }, 'Rien n’est pris en compte tant que vous n’avez pas validé. Vous pouvez tout vérifier ligne par ligne et répondre « Pas d’accord » si quelque chose ne va pas, ou tout valider en une fois.'),
     btn('Voir le détail', () => { S.sheet = null; S.tab = 'journal'; S.filter = 'todo'; render(); }),
     btn(`Tout valider (${items.length})`, () => { S.sheet = { type: 'review-all', ids: items.map((i) => i.id) }; render(); }, 'btn'));
 }
@@ -1091,7 +1091,7 @@ function statusChip(it, short = false) {
   if (it.status === 'contested') return chip('bad', 'cross', 'Pas d’accord');
   if (!isMine(it)) return chip('todo', 'alert', 'À valider');
   const o = other().display_name;
-  return chip('wait', 'clock', short ? `Chez ${o}` : `En attente de ${o}`, `En attente de la validation de ${o}`);
+  return chip('wait', 'clock', short ? 'En attente' : `En attente ${deName(o)}`, `En attente de la validation ${deName(o)}`);
 }
 // « 3 dépenses, 1 remboursement » : plus parlant qu'un terme générique.
 function countLabel(items) {
@@ -1107,14 +1107,14 @@ const whoLabel = (it) => (isMine(it) ? 'Vous' : nameOf(it.author));
 // dont l'autre confirme la réception (pas de catégorie ni de partage).
 const isTransfer = (it) => it.kind === 'settlement' || it.kind === 'pension';
 function itemTitle(it) {
-  if (it.kind === 'pension') return `Pension de ${monthFr(it.pension_month)}`;
+  if (it.kind === 'pension') return `Pension ${deName(monthFr(it.pension_month))}`;
   return it.kind === 'settlement'
-    ? (isMine(it) ? `Remboursement à ${other().display_name}` : `Remboursement de ${nameOf(it.author)}`)
+    ? (isMine(it) ? `Remboursement à ${other().display_name}` : `Remboursement ${deName(nameOf(it.author))}`)
     : it.description;
 }
 function itemRow(it) {
   const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
-  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.kind === 'pension' ? `Pension alimentaire · ${isMine(it) ? `versée à ${other().display_name}` : `de ${nameOf(it.author)}`}`
+  const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.kind === 'pension' ? `Pension alimentaire · ${isMine(it) ? `versée à ${other().display_name}` : `${deName(nameOf(it.author))}`}`
     : it.kind === 'income' ? `${it.refund_of ? 'Remboursement reçu' : 'Revenu'} · ${it.category}`
     : it.refundedCents ? `${it.category} · remboursé ${formatEuros(it.refundedCents)}` : it.category)
     + (talks ? ` · ${talks} question${talks > 1 ? 's' : ''} en cours` : '');
@@ -1155,9 +1155,9 @@ function balanceCard() {
   return h('section', { class: `balance${d.settled ? ' even' : ''}` },
     h('p', { class: 'bal-label' }, label),
     h('p', { class: 'bal-amount' }, formatEuros(d.cents)),
-    h('p', { class: 'bal-cap' }, icon('check', 14), isInviteePending() ? `Validé par vous deux (rien tant que ${other().display_name} n’a pas rejoint)` : 'Validé par vous deux'),
+    h('p', { class: 'bal-cap' }, icon('check', 14), isInviteePending() ? `Validé par vous deux (rien pour l’instant, ${other().display_name} n’a pas encore rejoint l’espace)` : 'Validé par vous deux'),
     pending && v.projectedNet !== v.confirmedNet
-      ? h('p', { class: 'bal-next' }, `En comptant ce qui attend une validation : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
+      ? h('p', { class: 'bal-next' }, `En comptant ce qui est encore à valider : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
       : null,
     closedThrough() ? h('p', { class: 'bal-next bal-closed' }, icon('check', 13), `Comptes arrêtés au ${fmtDay(closedThrough())}`) : null);
 }
@@ -1175,7 +1175,7 @@ function todoCard(it) {
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
         settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))}`))),
-    it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), `Sans réponse, validé${it.kind === 'expense' ? 'e' : ''} d’office le ${fmtStamp(it.autoAcceptAt)}`) : null,
+    it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), `Sans réponse de votre part, validé${it.kind === 'expense' ? 'e' : ''} d’office le ${fmtStamp(it.autoAcceptAt)}`) : null,
     // « Valider » envoie directement (un geste) ; contester demande toujours un motif.
     h('div', { class: 'todo-actions' },
       btn(settlement ? '✓ Bien reçu' : '✓ Valider', () => quickAccept(it), 'ok'),
@@ -1218,8 +1218,8 @@ function categoryChart() {
         h('span', {}, h('i', { class: 'sw c1' }), p1.display_name),
         h('span', {}, h('i', { class: 'sw c2' }), p2.display_name)),
       h('ul', { class: 'cats' }, rows),
-      h('p', { class: 'muted small' }, 'Les dépenses validées ou en attente, selon qui les a payées. Celles marquées « Pas d’accord » n’y figurent pas. Touchez une catégorie pour voir le détail.'),
-      h('details', { class: 'table-view', open: S.openChart.has('#table'), ontoggle: keepOpen('#table') }, h('summary', {}, 'Voir en tableau'),
+      h('p', { class: 'muted small' }, 'Ce graphique montre qui a payé les dépenses validées ou en attente. Celles marquées « Pas d’accord » n’y figurent pas. Touchez une catégorie pour voir le détail.'),
+      h('details', { class: 'table-view', open: S.openChart.has('#table'), ontoggle: keepOpen('#table') }, h('summary', {}, 'Voir sous forme de tableau'),
         h('table', {},
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Catégorie'), h('th', { scope: 'col' }, p1.display_name), h('th', { scope: 'col' }, p2.display_name), h('th', { scope: 'col' }, 'Total'))),
           h('tbody', {}, data.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.category),
@@ -1267,11 +1267,11 @@ function viewHome() {
     asks.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'Accords demandés', h('span', { class: 'count' }, String(asks.length))),
       h('ul', { class: 'cards' }, asks.map(agreementCard))) : null,
-    turns.length ? h('section', {}, h('h2', {}, `Questions et tâches : à vous (${turns.length})`),
+    turns.length ? h('section', {}, h('h2', {}, `Questions et tâches qui vous attendent (${turns.length})`),
       h('ul', { class: 'list' }, turns.map(threadRow))) : null,
     h('section', {}, h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
-        : h('p', { class: 'muted' }, v.items.length ? 'Tout le reste est à valider ci-dessus.' : 'Rien pour l’instant. Appuyez sur + pour noter ce que vous avez payé, et l’autre parent le validera.')),
+        : h('p', { class: 'muted' }, v.items.length ? 'Les dernières saisies sont à valider ci-dessus.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour noter ce que vous avez payé : l’autre parent n’aura plus qu’à valider.')),
     installCard());
 }
 
@@ -1295,10 +1295,10 @@ function recurrenceCard() {
       h('div', { class: 'todo-actions' },
         btn('✓ Enregistrer', () => recordOccurrence(rec, on), 'ok'),
         btn('Pas ce mois-ci', () => skipOccurrence(rec), 'btn'))))),
-    h('p', { class: 'hint' }, `Touchez une ligne pour changer le montant ou la date de ce mois-ci. ${other().display_name} validera, comme pour tout ajout.`));
+    h('p', { class: 'hint' }, `Touchez une ligne pour changer le montant ou la date de ce mois-ci. ${other().display_name} devra valider, comme d’habitude.`));
 }
 function recordOccurrence(rec, on) {
-  if (closedThrough() && on <= closedThrough()) return flash('err', `Les comptes sont arrêtés au ${fmtDay(closedThrough())} : touchez la ligne pour choisir une date après, ou « Pas ce mois-ci ».`);
+  if (closedThrough() && on <= closedThrough()) return flash('err', `Les comptes sont arrêtés au ${fmtDay(closedThrough())} : touchez la ligne pour choisir une date ultérieure, ou appuyez sur « Pas ce mois-ci ».`);
   busy(async () => {
     const row = {
       id: uuid(), household_id: rec.household_id, kind: rec.kind, amount_cents: rec.amount_cents, spent_on: on,
@@ -1319,7 +1319,7 @@ function skipOccurrence(rec) {
   busy(async () => {
     try { await updateRecurrence(rec.id, { next_on: nextMonthDay(rec.next_on, rec.day_of_month) }); }
     catch (e) { return flash('err', e.message || errText(e)); }
-    flash('ok', `Pas de « ${rec.description} » ce mois-ci. Il vous sera reproposé le mois prochain.`);
+    flash('ok', `« ${rec.description} » ne sera pas enregistré ce mois-ci. Vous le retrouverez le mois prochain.`);
   });
 }
 
@@ -1377,19 +1377,19 @@ function pensionCard() {
     h('div', { class: 'row' },
       next ? btn(`Verser ${monthFr(next.month).split(' ')[0]}`, () => { S.sheet = { type: 'pension-pay', month: next.month }; render(); }, 'ok') : null,
       btn('Tous les mois', () => { S.sheet = { type: 'pension-months' }; render(); }, 'btn')),
-    !iPay && months.some((m) => m.waiting) ? h('p', { class: 'hint' }, 'Un versement à confirmer ? Il est dans « À vous de valider ».') : null);
+    !iPay && months.some((m) => m.waiting) ? h('p', { class: 'hint' }, 'Si un versement est à confirmer, vous le trouverez dans « À vous de valider ».') : null);
 }
 function pensionPaySheet() {
   const amend = S.sheet.amend ? S.view.items.find((x) => x.id === S.sheet.amend) : null;
   const { months } = pensionMonths(S.pensionTerms, S.view.items, todayLocal());
   const mineMonths = months.filter((m) => m.payer === S.user.id && m.due > 0);
   const month = amend?.pension_month || S.sheet.month || mineMonths.find((m) => m.missing)?.month || mineMonths[0]?.month;
-  if (!month) { S.sheet = null; flash('err', 'Aucune pension à verser par vous pour l’instant.'); return null; }
+  if (!month) { S.sheet = null; flash('err', 'Vous n’avez pas de pension à verser pour l’instant.'); return null; }
   const m = months.find((x) => x.month === month);
   const pad = (c) => (c / 100).toFixed(2).replace('.', ',').replace(',00', '');
   const o = other();
   return sheetWrap(h('h2', {}, amend ? 'Corriger le versement' : 'Pension versée'),
-    h('p', { class: 'muted' }, `${o.display_name} confirmera la réception. Ce versement ne change pas le solde des frais.`),
+    h('p', { class: 'muted' }, `${o.display_name} confirmera la réception. Ce versement ne modifie pas le solde des frais.`),
     h('form', {
       class: 'stack',
       onsubmit: (ev) => {
@@ -1413,7 +1413,7 @@ function pensionPaySheet() {
     field('Pour le mois de', h('select', { name: 'month' }, (amend ? months.filter((x) => x.month === month) : mineMonths).map((x) =>
       h('option', { value: x.month, selected: x.month === month }, `${cap(monthFr(x.month))}${x.missing ? ` (reste ${formatEuros(x.missing)})` : ''}`)))),
     field('Montant versé', h('input', { name: 'amount', inputmode: 'decimal', required: true, autofocus: true,
-      value: pad(amend ? amend.amount_cents : (m?.missing || m?.due || 0)) }), 'En plusieurs fois ? Enregistrez chaque virement séparément.'),
+      value: pad(amend ? amend.amount_cents : (m?.missing || m?.due || 0)) }), 'Si vous payez en plusieurs fois, enregistrez chaque virement séparément.'),
     field('Date du virement', h('input', { name: 'date', type: 'date', required: true, max: todayLocal(), value: amend?.spent_on || todayLocal() })),
     field('Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: amend?.note || '' })),
     h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : `Enregistrer et envoyer à ${o.display_name}`)));
@@ -1426,7 +1426,7 @@ function pensionMonthsSheet() {
     h('ul', { class: 'list' }, months.map(pensionMonthLine)),
     h('h3', {}, 'Accords successifs'),
     h('ul', { class: 'plain small' }, terms.map((t) => h('li', {},
-      `À partir de ${monthFr(t.from_month)} : ${pensionSentence(t.payer, t.amount_cents, t.due_day)} (accepté le ${fmtStamp(t.created_at)})`))));
+      `À partir ${deName(monthFr(t.from_month))} : ${pensionSentence(t.payer, t.amount_cents, t.due_day)} (accepté le ${fmtStamp(t.created_at)})`))));
 }
 function answerPension(accept) {
   const mineP = pensionProposal()?.by === S.user.id;
@@ -1440,8 +1440,8 @@ function answerPension(accept) {
 function pensionProposalCard() {
   const p = pensionProposal();
   return h('section', { class: 'callout pension-callout' },
-    h('p', {}, h('strong', {}, `${nameOf(p.by)} propose, pour la pension alimentaire, à partir de ${monthFr(p.from)} : ${pensionSentence(p.payer, p.amount, p.dueDay)}.`)),
-    h('p', { class: 'muted small' }, 'Le montant fixé par le jugement ou par votre convention. La pension est suivie à part et ne change pas le solde des frais.'),
+    h('p', {}, h('strong', {}, `${nameOf(p.by)} propose, pour la pension alimentaire, à partir ${deName(monthFr(p.from))} : ${pensionSentence(p.payer, p.amount, p.dueDay)}.`)),
+    h('p', { class: 'muted small' }, 'Il s’agit du montant fixé par le jugement ou par votre convention. La pension est suivie à part et ne modifie pas le solde des frais.'),
     h('div', { class: 'row' }, btn('Accepter', () => answerPension(true), 'ok'), btn('Refuser', () => answerPension(false), 'btn')));
 }
 function pensionPanel() {
@@ -1451,16 +1451,16 @@ function pensionPanel() {
   const cur = pensionTermsAt(S.pensionTerms, monthStart(todayLocal()));
   const f = S.pensionForm ||= { payer: cur?.payer ?? S.user.id, amount: cur ? String(cur.amount_cents / 100).replace('.', ',') : '', from: todayLocal().slice(0, 7), due: cur?.due_day ?? 5 };
   return h('section', { class: 'panel pension-panel' }, h('h2', {}, 'Pension alimentaire'),
-    h('p', {}, h('strong', {}, cur?.amount_cents ? `${cap(pensionSentence(cur.payer, cur.amount_cents, cur.due_day))}.` : 'Aucune pension enregistrée.')),
+    h('p', {}, h('strong', {}, cur?.amount_cents ? `${cap(pensionSentence(cur.payer, cur.amount_cents, cur.due_day))}.` : 'Aucune pension n’est enregistrée.')),
     h('p', { class: 'muted small' }, 'Elle est suivie à part du solde des frais. Chaque mois, le parent qui la verse enregistre le versement et l’autre confirme l’avoir reçu. Les retards apparaissent sur l’accueil et dans le relevé.'),
-    isInviteePending() ? h('p', { class: 'muted small' }, `Possible quand ${o.display_name} aura rejoint l’espace.`)
+    isInviteePending() ? h('p', { class: 'muted small' }, `Ce sera possible quand ${o.display_name} aura rejoint l’espace.`)
     : p ? h('div', { class: 'callout' },
       p.by === S.user.id
-        ? [h('p', {}, `Vous avez proposé, à partir de ${monthFr(p.from)} : ${pensionSentence(p.payer, p.amount, p.dueDay)}. En attente de la réponse de ${o.display_name}.`),
+        ? [h('p', {}, `Vous avez proposé, à partir ${deName(monthFr(p.from))} : ${pensionSentence(p.payer, p.amount, p.dueDay)}. En attente de la réponse ${deName(o.display_name)}.`),
           btn('Retirer ma proposition', () => answerPension(false), 'btn')]
-        : [h('p', {}, `${nameOf(p.by)} propose, à partir de ${monthFr(p.from)} : ${pensionSentence(p.payer, p.amount, p.dueDay)}.`),
+        : [h('p', {}, `${nameOf(p.by)} propose, à partir ${deName(monthFr(p.from))} : ${pensionSentence(p.payer, p.amount, p.dueDay)}.`),
           h('div', { class: 'row' }, btn('Accepter', () => answerPension(true), 'ok'), btn('Refuser', () => answerPension(false), 'btn'))])
-    : h('details', { class: 'pension-form' }, h('summary', {}, cur ? 'Changer le montant (révision, indexation…) ou arrêter' : 'Indiquer la pension'),
+    : h('details', { class: 'pension-form' }, h('summary', {}, cur ? 'Modifier le montant (révision, indexation…) ou arrêter la pension' : 'Indiquer la pension'),
       h('form', {
         class: 'stack',
         oninput: (ev) => { f[ev.target.name] = ev.target.value; },
@@ -1480,11 +1480,11 @@ function pensionPanel() {
       field('Qui la verse ?', h('select', { name: 'payer' },
         h('option', { value: S.user.id, selected: f.payer === S.user.id }, 'Moi'),
         h('option', { value: o.user_id, selected: f.payer === o.user_id }, o.display_name))),
-      field('Montant par mois', h('input', { name: 'amount', inputmode: 'decimal', required: true, value: f.amount, placeholder: 'ex. 300' }), '0 pour arrêter à partir du mois choisi.'),
+      field('Montant par mois', h('input', { name: 'amount', inputmode: 'decimal', required: true, value: f.amount, placeholder: 'ex. 300' }), 'Indiquez 0 pour arrêter la pension à partir du mois choisi.'),
       h('div', { class: 'two-cols' },
         field('À partir de', h('input', { name: 'from', type: 'month', required: true, value: f.from })),
-        field('Avant le (jour)', h('input', { name: 'due', type: 'number', min: 1, max: 28, step: 1, required: true, value: f.due }))),
-      h('p', { class: 'hint' }, `${o.display_name} devra accepter. Les mois d’avant gardent leur montant.`),
+        field('Jour limite de versement', h('input', { name: 'due', type: 'number', min: 1, max: 28, step: 1, required: true, value: f.due }))),
+      h('p', { class: 'hint' }, `${o.display_name} devra accepter. Le montant des mois précédents ne change pas.`),
       h('button', { class: 'btn', disabled: S.busy }, `Proposer à ${o.display_name}`))),
     S.pensionTerms.length ? btn('Mois par mois', () => { S.sheet = { type: 'pension-months' }; render(); }, 'btn') : null);
 }
@@ -1546,7 +1546,7 @@ function viewJournal() {
     groups.length ? groups.map((g) => h('section', { class: 'month-group' },
       h('h2', { class: 'month-head' }, h('span', {}, g.label), h('span', {}, countLabel(g.items))),
       h('ul', { class: 'list' }, g.items.map(itemRow))))
-      : h('p', { class: 'muted' }, f === 'todo' ? 'Rien à traiter : tout est validé.' : 'Rien ici pour l’instant. Appuyez sur + pour ajouter une dépense.'),
+      : h('p', { class: 'muted' }, f === 'todo' ? 'Vous n’avez rien à traiter, tout est validé.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour ajouter une dépense.'),
     v.voided.length ? h('details', {}, h('summary', {}, `Annulées (${v.voided.length})`),
       h('ul', { class: 'list' }, v.voided.map((it) => h('li', { class: 'item voided' },
         h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Remboursement' : it.kind === 'pension' ? itemTitle(it) : it.description),
@@ -1617,7 +1617,7 @@ function viewAdd() {
       const fd = new FormData(ev.target);
       const cents = parseEuros(fd.get('amount'));
       if (!cents) return flash('err', 'Montant invalide (ex. 42,50).');
-      if (closedThrough() && String(fd.get('date')) <= closedThrough()) return flash('err', `Les comptes sont arrêtés au ${fmtDay(closedThrough())} : choisissez une date après.`);
+      if (closedThrough() && String(fd.get('date')) <= closedThrough()) return flash('err', `Les comptes sont arrêtés au ${fmtDay(closedThrough())} : choisissez une date ultérieure.`);
       const row = {
         id: uuid(), household_id: S.members[0].household_id, kind, amount_cents: cents,
         spent_on: String(fd.get('date')), supersedes: amend || null,
@@ -1645,15 +1645,15 @@ function viewAdd() {
       busy(async () => {
         const file = fd.get('receipt');
         if (shared && file && file.size) {
-          if (S.offline) return flash('err', 'Hors ligne : ajoutez la photo plus tard, ou enregistrez sans.');
+          if (S.offline) return flash('err', 'Vous êtes hors ligne. Ajoutez la photo plus tard ou enregistrez sans photo.');
           try { row.receipt_path = await uploadReceipt(file, row.household_id); } catch (e) { return flash('err', e.message || errText(e)); }
         } else if (amend && d.receipt_path && shared) row.receipt_path = d.receipt_path;
         if (rec) S.queue.push({ t: 'rec', row: rec });          // envoyé juste avant l'écriture (même file d'attente)
         const sent = await submitRow('entry', row);
         if (sent && fromRec) await advanceRecurrence(fromRec, row.spent_on);
         leaveAdd();
-        if (sent) flash('ok', amend ? 'Correction enregistrée : l’autre parent doit la valider à nouveau.'
-          : `Enregistré. L’autre parent doit maintenant le valider.${rec ? ` Il vous sera reproposé le ${rec.day_of_month} de chaque mois.` : ''}`);
+        if (sent) flash('ok', amend ? 'Votre correction est enregistrée. L’autre parent doit maintenant la valider.'
+          : `C’est enregistré. L’autre parent doit maintenant valider.${rec ? ` Il vous sera reproposé le ${rec.day_of_month} de chaque mois.` : ''}`);
       });
     },
   },
@@ -1661,12 +1661,12 @@ function viewAdd() {
     h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon('back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
     h('h1', {}, amend ? { expense: 'Corriger la dépense', income: 'Corriger le revenu', settlement: 'Corriger le remboursement' }[kind]
       : fromRec ? 'Enregistrer ce mois-ci' : d.refund_of ? 'Remboursement reçu' : agreementFor ? 'Dépense de l’accord' : 'Ajouter')),
-  amend ? h('div', { class: 'callout' }, `L’ancienne version reste visible, et ${o.display_name} devra valider la nouvelle.`) : null,
-  fromRec ? h('div', { class: 'callout' }, `Mouvement de chaque mois « ${fromRec.description} » : modifiez ce qui change ce mois-ci.`) : null,
+  amend ? h('div', { class: 'callout' }, `L’ancienne version restera visible, et ${o.display_name} devra valider la nouvelle.`) : null,
+  fromRec ? h('div', { class: 'callout' }, `Opération mensuelle « ${fromRec.description} » : modifiez seulement ce qui change ce mois-ci.`) : null,
   refundFor && !amend ? h('div', { class: 'callout refund-callout' },
     h('p', {}, `Pour « ${refundFor.description} » : ${formatEuros(refundFor.amount_cents)}, payé${isMine(refundFor) ? 's par vous' : `s par ${nameOf(refundFor.author)}`}`
       + `${refundFor.refundedCents ? `, déjà ${formatEuros(refundFor.refundedCents)} remboursés` : ''}.`),
-    h('p', { class: 'muted small' }, `Indiquez ce que vous avez reçu vous-même (mutuelle, CAF, comité d’entreprise…). Il se partage comme la dépense, si bien qu’au final seul le reste à charge est partagé.`)) : null,
+    h('p', { class: 'muted small' }, `Indiquez ce que vous avez reçu vous-même (mutuelle, CAF, comité d’entreprise…). Ce remboursement est partagé comme la dépense : au final, vous ne partagez que le reste à charge.`)) : null,
   agreementFor && !amend ? h('div', { class: 'callout' },
     h('p', {}, `Rattachée à l’accord « ${agreementFor.title} », donné par ${agreementFor.mine ? nameOf(agreementFor.decision.author) : 'vous'} le ${fmtDay(dayKey(agreementFor.decision.created_at))} pour ≈\u00a0${formatEuros(agreementFor.amount_cents)}.`),
     (() => { const sp = agreementSpend(agreementFor, S.view.items); return sp.items.length ? h('p', { class: 'muted small' }, `Déjà rattaché : ${formatEuros(sp.spentCents)}.`) : null; })()) : null,
@@ -1679,18 +1679,18 @@ function viewAdd() {
       h('input', { id: 'add-amount', name: 'amount', inputmode: 'decimal', required: true, autocomplete: 'off', placeholder: '0,00', value: v('amount', d.amount_cents ? String(d.amount_cents / 100).replace('.', ',') : '') }),
       h('span', { 'aria-hidden': 'true' }, '€')),
     h('span', { class: 'hint' }, {
-      expense: 'Seulement ce que vous avez payé vous-même. L’autre parent note ses propres dépenses.',
+      expense: 'Notez seulement ce que vous avez payé vous-même. L’autre parent note ses propres dépenses.',
       income: d.refund_of ? `Le montant que vous avez reçu vous-même. ${o.display_name} en recevra sa part, selon le partage de la dépense.`
         : `Une somme que vous avez reçue pour les enfants, comme une allocation CAF. ${o.display_name} en recevra sa part.`,
       settlement: `Un remboursement que vous avez fait à ${o.display_name}, par virement, en espèces…`,
     }[kind])),
   shared || amend ? h('section', { class: 'panel add-fields' },
-    shared ? field(income ? 'Quoi ?' : 'Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''),
+    shared ? field(income ? 'De quoi s’agit-il ?' : 'Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''),
       placeholder: income ? 'ex. Allocation de rentrée scolaire' : 'ex. Cantine novembre' })) : null,
     agreements.length ? field('Accord (facultatif)', h('select', { name: 'agreement' },
       h('option', { value: '', selected: !v('agreement', d.agreement_id || '') }, 'Aucun'),
       agreements.map((t) => h('option', { value: t.id, selected: v('agreement', d.agreement_id || '') === t.id }, `${t.title} (≈\u00a0${formatEuros(t.amount_cents)})`))),
-    'Pour une dépense décidée ensemble. L’écart avec le montant prévu sera visible.') : null,
+    'À choisir si vous avez décidé cette dépense ensemble. L’écart avec le montant prévu sera affiché.') : null,
     amend ? field('Motif de la correction (visible par l’autre parent)', h('input', { name: 'note', maxlength: 500, value: v('note', '') })) : null) : null,
   result,
   // Le reste a des valeurs par défaut raisonnables (aujourd'hui, « Autre », moitié-moitié) :
@@ -1700,7 +1700,7 @@ function viewAdd() {
     ontoggle: (ev) => { S.draft = { ...(S.draft || {}), kind, supersedes: amend, _more: ev.target.open }; },
   },
   h('summary', {}, 'Plus d’options', h('span', { class: 'hint block' }, shared
-    ? `Date, chaque mois, catégorie, partage (moitié-moitié par défaut), ${income ? 'justificatif' : 'photo du ticket'}, note`
+    ? `Date, répétition mensuelle, catégorie, partage (moitié-moitié par défaut), ${income ? 'justificatif' : 'photo du ticket'}, note`
     : 'Date, libellé, note')),
   h('section', { class: 'panel add-fields' },
     shared ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
@@ -1708,7 +1708,7 @@ function viewAdd() {
     shared && !amend && !d.recurrence_id && !d.refund_of && S.recurrencesAvailable ? h('label', { class: 'check-row' },
       h('input', { type: 'checkbox', name: 'repeat', value: '1', checked: v('repeat', '') === '1' }),
       h('span', {}, h('strong', {}, 'Me le reproposer chaque mois'),
-        h('span', { class: 'hint block' }, 'Le même jour chaque mois (le 28 au plus), sur l’accueil. Un clic suffira pour l’enregistrer ou pour corriger le montant.'))) : null,
+        h('span', { class: 'hint block' }, 'Vous le retrouverez sur l’accueil le même jour chaque mois (le 28 au plus tard). Il suffira d’un clic pour l’enregistrer ou pour corriger le montant.'))) : null,
     amend ? null : field('Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', d.note || '') }))),
   shared ? [
     h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
@@ -1717,11 +1717,11 @@ function viewAdd() {
       h('div', { class: 'share-row' }, PRESETS.map((p) => pick('sharep', p, `${p} %`, preset0 === p)), pick('sharep', 'autre', 'Autre', preset0 === 'autre')),
       h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, income ? 'Part que vous gardez, en %' : 'Votre part, en %'),
         h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 })),
-      h('span', { class: 'hint' }, income ? '50 %, c’est moitié-moitié. À 0 %, tout revient à l’autre parent. Il ou elle validera ce partage.'
-        : '50 %, c’est moitié-moitié. À 0 %, l’autre parent rembourse tout. Il ou elle validera ce partage.')),
+      h('span', { class: 'hint' }, income ? 'À 50 %, vous partagez moitié-moitié. À 0 %, tout revient à l’autre parent, qui devra valider ce partage.'
+        : 'À 50 %, vous partagez moitié-moitié. À 0 %, l’autre parent vous rembourse tout. C’est lui qui validera ce partage.')),
     h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
       h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })),
-    h('p', { class: 'hint' }, 'Les photos sont réduites et leurs métadonnées (GPS…) supprimées avant envoi.'),
+    h('p', { class: 'hint' }, 'Avant l’envoi, les photos sont réduites et leurs métadonnées (position GPS…) sont supprimées.'),
   ] : null),
   h('div', { class: 'add-foot' },
     h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : `Enregistrer et envoyer à ${o.display_name}`)));
@@ -1743,9 +1743,9 @@ async function uploadReceipt(file, householdId) {
       c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
       blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('compression'))), 'image/jpeg', 0.82));
       type = 'image/jpeg'; ext = 'jpg';
-    } catch { throw new Error('Image illisible. Utilisez une photo JPEG/PNG ou un PDF.'); }
+    } catch { throw new Error('Cette image est illisible. Utilisez une photo JPEG ou PNG, ou un PDF.'); }
   }
-  if (blob.size > 5 * 1024 * 1024) throw new Error('Fichier trop volumineux (5 Mo maximum).');
+  if (blob.size > 5 * 1024 * 1024) throw new Error('Ce fichier est trop volumineux (5 Mo maximum).');
   const path = `${householdId}/${uuid()}.${ext}`;
   const { error } = await S.sb.storage.from('receipts').upload(path, blob, { contentType: type, upsert: false });
   if (error) throw error;
@@ -1786,7 +1786,7 @@ function printStatement(from, to) {
 }
 // Sauvegarde complète : CSV + relevé (HTML autonome) + tous les justificatifs.
 async function backupZip() {
-  if (S.offline) return flash('err', 'Hors ligne : la sauvegarde a besoin de la connexion pour récupérer les justificatifs.');
+  if (S.offline) return flash('err', 'Vous êtes hors ligne. Il faut une connexion pour récupérer les justificatifs de la sauvegarde.');
   await busy(async () => {
     const names = receiptNames(S.entries);
     const files = [];
@@ -1861,9 +1861,9 @@ function viewSettings() {
     const file = ev.target.files?.[0];
     ev.target.value = '';
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) return flash('err', 'Fichier trop volumineux (2 Mo maximum).');
+    if (file.size > 2 * 1024 * 1024) return flash('err', 'Ce fichier est trop volumineux (2 Mo maximum).');
     let text;
-    try { text = await file.text(); } catch { return flash('err', 'Fichier illisible.'); }
+    try { text = await file.text(); } catch { return flash('err', 'Ce fichier est illisible.'); }
     const result = importCsv(text, {
       closedThrough: closedThrough(),
       myName: S.me.display_name, otherName: o.display_name, today: todayLocal(),
@@ -1879,7 +1879,7 @@ function viewSettings() {
       h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email,
         m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
       isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
-      h('p', { class: 'muted' }, 'Ce sont les adresses vérifiées à la connexion. Si l’une d’elles ne correspond pas à la bonne personne, arrêtez d’utiliser l’espace et parlez-en.')),
+      h('p', { class: 'muted' }, 'Ces adresses ont été vérifiées à la connexion. Si l’une d’elles n’est pas celle de la bonne personne, cessez d’utiliser l’espace et parlez-en ensemble.')),
     rulePanel(),
     closurePanel(),
     pensionPanel(),
@@ -1891,30 +1891,30 @@ function viewSettings() {
         const on = (document.documentElement.dataset.theme || 'auto') === k;
         return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => setTheme(k) }, label);
       })),
-      h('p', { class: 'muted small' }, '« Automatique » suit le réglage du téléphone ou de l’ordinateur. Ce choix ne vaut que pour cet appareil.')),
+      h('p', { class: 'muted small' }, '« Automatique » suit le réglage du téléphone ou de l’ordinateur. Ce choix ne s’applique qu’à cet appareil.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
       h('div', { class: 'stack' },
         btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn'),
         btn('Sauvegarde complète (ZIP, avec les justificatifs)', backupZip, 'btn'),
-        btn('Exporter en CSV seul', csv, 'btn'),
+        btn('Exporter seulement le CSV', csv, 'btn'),
         h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
           h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
-        h('p', { class: 'muted small' }, `La sauvegarde ZIP contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. Le mieux est que chacun en garde une copie chaque mois. L’import relit ce même format. Vous n’importez que ce que vous avez payé ou écrit, les lignes de ${o.display_name} sont ignorées, et tout arrive « en attente » de sa validation.`),
+        h('p', { class: 'muted small' }, `La sauvegarde ZIP contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois. Vous pouvez aussi importer un CSV au même format. Seul ce que vous avez payé ou écrit est importé : les lignes ${deName(o.display_name)} sont ignorées. Tout reste ensuite « en attente » de sa validation.`),
         btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
         btn('Revoir la visite guidée', startTour, 'btn'),
         btn('Se déconnecter', () => {
-          if (S.queue.length && !confirm(`${S.queue.length} envoi(s) non transmis seront perdus. Se déconnecter quand même ?`)) return;
+          if (S.queue.length && !confirm(`${S.queue.length > 1 ? `${S.queue.length} ajouts n’ont pas encore été envoyés et seront perdus` : 'Un ajout n’a pas encore été envoyé et sera perdu'}. Voulez-vous vraiment vous déconnecter ?`)) return;
           LS.del('cache'); S.queue = []; saveQueue(); S.sb.auth.signOut();
         }, 'btn danger'))),
     // Pour les plus méfiants : deux codes à comparer de temps en temps entre parents.
     h('details', { class: 'panel verify', open: S.verifyOpen, ontoggle: (ev) => { S.verifyOpen = ev.target.open; } }, h('summary', {}, 'Vérifier que rien n’a été modifié (avancé)'),
-      h('p', { class: 'muted' }, `Comparez ces codes avec ${o.display_name} de temps en temps, par exemple à chaque remboursement. S’ils sont identiques, vous avez exactement le même historique. Si quelqu’un modifiait le passé, ils changeraient.`),
+      h('p', { class: 'muted' }, `Comparez ces codes avec ${o.display_name} de temps en temps, par exemple à chaque remboursement. S’ils sont identiques, vous avez exactement le même historique. Si quelqu’un modifiait une ancienne saisie, ils seraient différents.`),
       h('h3', {}, 'Dépenses et remboursements'),
       h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
       h('p', { class: 'muted small' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''} pris en compte.`),
       S.threadsAvailable ? [h('h3', {}, 'Questions et discussions'),
         h('p', { class: 'digest ddigest' }, S.ddigest ? S.ddigest.short : '—'),
-        h('p', { class: 'muted small' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, clôtures). Ce code est à part, pour que les discussions ne changent pas le premier.`)] : null),
+        h('p', { class: 'muted small' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, changements de statut). Ce code est séparé, pour que les discussions ne modifient pas celui des dépenses.`)] : null),
     h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')));
 }
 
@@ -1951,14 +1951,14 @@ function importSheet(wrap) {
     S.sheet = null;
     if (n) { S.tab = 'journal'; S.filter = 'mine'; } else S.tab = 'questions';
     flash('ok', S.queue.length
-      ? `Import enregistré sur cet appareil : ${S.queue.length} envoi(s) partiront au retour de la connexion.`
+      ? `L’import est enregistré sur cet appareil. Il sera envoyé dès que la connexion sera rétablie.`
       : `Importé : ${what.join(', ')}.${n ? ` ${o.display_name} doit maintenant les valider.` : ''}`);
   });
   return wrap(h('h2', {}, 'Importer un CSV'),
     h('p', { class: 'muted' }, fileName),
     what.length ? h('p', {}, h('strong', {}, `Prêt à importer : ${what.join(', ')}.`),
-      n ? ` ${formatEuros(total)} au total, « en attente » jusqu’à validation par ${o.display_name}.` : '')
-      : h('p', {}, 'Rien à importer.'),
+      n ? ` ${formatEuros(total)} au total, « en attente » jusqu’à la validation ${deName(o.display_name)}.` : '')
+      : h('p', {}, 'Il n’y a rien à importer.'),
     n ? h('ul', { class: 'list' }, r.entries.slice(0, 5).map(({ entry: e }) => h('li', { class: 'item preview' },
       h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, e.kind === 'settlement' ? `Remboursement à ${o.display_name}` : e.description),
         h('span', { class: 'item-sub' }, `${fmtDay(e.spent_on)} · ${e.kind === 'settlement' ? (e.description || 'Remboursement') : `${e.category} · votre part ${e.author_share_pct} %`}`)),
@@ -1968,10 +1968,10 @@ function importSheet(wrap) {
       h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, t.title),
         h('span', { class: 'item-sub' }, t.kind === 'task' ? `Tâche${t.due_on ? ` pour le ${fmtDay(t.due_on)}` : ''}` : 'Question'))))) : null,
     nt > 5 ? h('p', { class: 'muted small' }, `… et ${nt - 5} autre(s) question(s) ou tâche(s).`) : null,
-    listOf('Erreurs : lignes non importées', r.errors, 'bad'),
-    listOf('Ignorées', r.skipped),
+    listOf('Lignes non importées à cause d’une erreur', r.errors, 'bad'),
+    listOf('Lignes ignorées', r.skipped),
     listOf('Avertissements', r.warnings),
-    what.length ? h('p', { class: 'muted small' }, 'Attention, rien ne s’efface. Une dépense importée par erreur devra être annulée à la main, et restera visible dans « Annulées ». Une question pourra être retirée.') : null,
+    what.length ? h('p', { class: 'muted small' }, 'Attention : ce qui est importé ne peut pas être effacé. Une dépense importée par erreur devra être annulée à la main et restera visible dans « Annulées ». Une question pourra être retirée.') : null,
     what.length ? btn('Importer', go) : null);
 }
 
@@ -1991,14 +1991,14 @@ function reviewAllSheet() {
   return sheetWrap(h('h2', {}, `Tout valider (${items.length})`),
     h('ul', { class: 'plain recap' }, items.map((it) => h('li', {}, h('span', {}, `${fmtDay(it.spent_on)} · ${itemTitle(it)}`), h('span', { class: 'amount' }, formatEuros(it.amount_cents))))),
     owed ? h('p', {}, `Votre part de ces dépenses : `, h('strong', {}, formatEuros(owed)), '.') : null,
-    h('p', { class: 'hint' }, 'Si une ligne ne vous convient pas, fermez cette fenêtre et répondez d’abord « Pas d’accord » sur celle-ci.'),
+    h('p', { class: 'hint' }, 'Si une ligne ne vous convient pas, fermez cette fenêtre et répondez d’abord « Pas d’accord » pour cette ligne.'),
     btn(`Valider les ${items.length}`, () => busy(async () => {
       for (const it of items) S.queue.push({ t: 'review', row: { id: uuid(), entry_id: it.id, household_id: it.household_id, decision: 'accepted', comment: null } });
       saveQueue();
       await flushQueue();
       await refreshData();
       S.sheet = null;
-      flash('ok', S.queue.length ? 'Enregistré sur cet appareil. Ce sera envoyé dès le retour de la connexion.' : `${items.length} validations envoyées.`);
+      flash('ok', S.queue.length ? 'C’est enregistré sur cet appareil et sera envoyé dès que la connexion sera rétablie.' : `${items.length} validations envoyées.`);
     })));
 }
 
@@ -2084,7 +2084,7 @@ function sheetView() {
     }
     const counted = `Pris${e} en compte`;
     steps.push(it.status === 'accepted' ? { s: 'done', t: counted }
-      : it.status === 'contested' ? { s: 'off', t: `Pas ${counted.toLowerCase()} pour l’instant`, sub: mine ? 'À corriger ou à annuler par vous' : `En attente d’une correction de ${author}` }
+      : it.status === 'contested' ? { s: 'off', t: `Pas ${counted.toLowerCase()} pour l’instant`, sub: mine ? 'À vous de corriger ou d’annuler' : `En attente d’une correction ${deName(author)}` }
         : { s: 'todo', t: counted, sub: settle ? 'Une fois la réception confirmée' : `Une fois validé${e}` });
   }
   const DOT = { done: 'check', bad: 'cross', off: 'cross' };
@@ -2100,10 +2100,10 @@ function sheetView() {
     it.kind === 'pension' ? ['Mois', monthFr(it.pension_month)] : null,
     settle ? null : ['Catégorie', it.category],
     settle ? null : ['Partage', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
-    settle ? null : [mine ? `Part de ${o.display_name}` : 'Votre part', formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))],
+    settle ? null : [mine ? `Part ${deName(o.display_name)}` : 'Votre part', formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))],
     it.refundedCents ? ['Remboursé par un tiers', formatEuros(it.refundedCents)] : null,
     it.refundedCents ? ['Reste à charge, à partager', formatEuros(Math.max(0, it.amount_cents - it.refundedCents))] : null,
-    it.refundedCents ? [mine ? `Part de ${o.display_name}, après remboursement` : 'Votre part, après remboursement',
+    it.refundedCents ? [mine ? `Part ${deName(o.display_name)}, après remboursement` : 'Votre part, après remboursement',
       formatEuros(Math.round(Math.max(0, it.amount_cents - it.refundedCents) * (100 - pct) / 100))] : null,
     it.note ? ['Note', it.note] : null,
     live ? null : ['Annulée le', fmtStamp(it.voided_at)],
@@ -2165,7 +2165,7 @@ function sheetView() {
     S.threadsAvailable ? h('button', { type: 'button', class: 'ask-row', onclick: () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); } },
       icon('chat', 20),
       h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Poser une question'),
-        h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Sans refuser : la dépense reste en attente de votre validation.' : `${o.display_name} vous répondra dans le fil.`))) : null,
+        h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Vous pouvez demander une précision sans refuser : la dépense reste en attente de votre validation.' : `${o.display_name} vous répondra dans la discussion.`))) : null,
     actions);
 }
 
@@ -2176,7 +2176,6 @@ const KIND = { question: { one: 'Question', done: 'Répondue', doneVerb: 'Marque
   agreement: { one: 'Demande d’accord', done: 'Terminée', doneVerb: 'Marquer comme terminée' } };
 const NOUN = { question: 'question', task: 'tâche', agreement: 'demande' };
 // « de Bob », « d’Alice » (élision devant une voyelle ou un h).
-const deName = (n) => (/^[aeiouyhàâäéèêëîïôöûüÿ]/i.test(n) ? `d’${n}` : `de ${n}`);
 const draftOf = (key) => S.compose[key] ?? '';
 const keep = (key) => ({ 'data-keep': key, oninput: (e) => { S.compose[key] = e.target.value; } });
 
@@ -2187,13 +2186,13 @@ function threadChip(t) {
     if (st === 'done') return h('span', { class: 'chip ok' }, 'Terminée');
     if (st === 'declined') return h('span', { class: 'chip bad' }, 'Pas d’accord');
     if (st === 'withdrawn') return h('span', { class: 'chip' }, 'Retirée');
-    if (t.myTurn) return h('span', { class: 'chip wait' }, t.mine ? 'Question à voir' : 'Votre accord ?');
+    if (t.myTurn) return h('span', { class: 'chip wait' }, t.mine ? 'Question à régler' : 'Votre accord ?');
     return h('span', { class: 'chip' }, `En attente ${deName(t.mine ? other().display_name : nameOf(t.author))}`);
   }
   if (t.status === 'resolved') return h('span', { class: 'chip ok' }, KIND[t.kind].done);
   if (t.status === 'withdrawn') return h('span', { class: 'chip' }, 'Retirée');
-  if (t.mine) return t.askerTurn ? h('span', { class: 'chip wait' }, 'Réponse à valider') : h('span', { class: 'chip' }, `En attente de ${other().display_name}`);
-  return t.myTurn ? h('span', { class: 'chip wait' }, t.kind === 'task' ? 'À faire' : 'À vous de répondre') : h('span', { class: 'chip' }, `En attente de ${nameOf(t.author)}`);
+  if (t.mine) return t.askerTurn ? h('span', { class: 'chip wait' }, 'Réponse à valider') : h('span', { class: 'chip' }, `En attente ${deName(other().display_name)}`);
+  return t.myTurn ? h('span', { class: 'chip wait' }, t.kind === 'task' ? 'À faire' : 'À vous de répondre') : h('span', { class: 'chip' }, `En attente ${deName(nameOf(t.author))}`);
 }
 function linkedEntry(t) {
   return t.entryHead ? (S.view.items.find((x) => x.id === t.entryHead) || S.view.voided.find((x) => x.id === t.entryHead)) : null;
@@ -2201,7 +2200,7 @@ function linkedEntry(t) {
 // Aperçu du dernier message, comme dans une boîte de réception.
 function threadPreview(t) {
   const last = t.posts.at(-1);
-  if (!last) return t.body ? `${t.mine ? 'Vous' : nameOf(t.author)} : ${t.body}` : (t.mine ? 'Pas encore de réponse' : `${KIND[t.kind].one} de ${nameOf(t.author)}`);
+  if (!last) return t.body ? `${t.mine ? 'Vous' : nameOf(t.author)} : ${t.body}` : (t.mine ? 'Pas encore de réponse' : `${KIND[t.kind].one} ${deName(nameOf(t.author))}`);
   const who = last.author === S.user.id ? 'Vous' : nameOf(last.author);
   if (last.kind === 'reply') return `${who} : ${last.body}`;
   if (last.kind === 'approved') return who === 'Vous' ? 'Vous avez donné votre accord' : `${who} a donné son accord`;
@@ -2231,7 +2230,7 @@ const GROUPED = '*groupes';   // valeur du menu Catégorie : toutes, regroupées
 function viewQuestions() {
   if (!S.threadsAvailable) {
     return h('section', { class: 'panel' }, h('h2', {}, 'Questions et tâches'),
-      h('p', {}, 'Cette fonctionnalité n’est pas encore activée sur la base de données.'),
+      h('p', {}, 'Cette fonctionnalité n’est pas encore activée dans la base de données.'),
       h('p', { class: 'muted' }, 'La personne qui administre le projet Supabase doit exécuter une fois le fichier supabase/migrations/002_questions.sql (voir le README).'));
   }
   const tv = S.tview;
@@ -2247,7 +2246,7 @@ function viewQuestions() {
   return h('div', { class: 'stack' },
     btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); }),
     h('div', { class: 'seg', role: 'tablist' },
-      [['open', `En cours (${tv.openCount})`], ['closed', 'Closes']].map(([k, label]) =>
+      [['open', `En cours (${tv.openCount})`], ['closed', 'Terminées']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.qfilter = k; render(); } }, label))),
     present.length > 1 ? h('label', { class: 'field cat-filter' }, h('span', { class: 'lbl' }, 'Catégorie'),
       h('select', { name: 'qcat', onchange: (ev) => { S.qcat = ev.target.value; LS.set('qcat', S.qcat); render(); } },
@@ -2260,10 +2259,10 @@ function viewQuestions() {
         h('ul', { class: 'list' }, g.items.map((t) => threadRow(t, { hideCategory: true })))))
       : h('ul', { class: 'list' }, list.map(threadRow)),
     list.length ? null
-      : cat ? h('p', { class: 'muted' }, `Rien en « ${cat} » ici.`)
+      : cat ? h('p', { class: 'muted' }, `Il n’y a rien dans la catégorie « ${cat} ».`)
       : h('p', { class: 'muted' }, f === 'open'
-        ? 'Aucune question en cours. Par exemple : « As-tu pris rendez-vous chez le médecin ? » Seule la personne qui pose la question peut ensuite la marquer comme répondue.'
-        : 'Aucune question close.'));
+        ? 'Aucune question en cours. Vous pouvez par exemple demander : « As-tu pris rendez-vous chez le médecin ? » Seule la personne qui pose une question peut ensuite la marquer comme répondue.'
+        : 'Aucune question terminée.'));
 }
 
 function newThreadSheet() {
@@ -2288,7 +2287,7 @@ function newThreadSheet() {
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
     h('div', { class: 'seg' }, kinds.map(([k, l]) =>
       h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': String(kind === k), onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
-    agree ? h('p', { class: 'muted small' }, `Pour une dépense exceptionnelle, avant de l’engager. Le solde ne change pas tant que les dépenses réelles ne sont pas saisies.`) : null,
+    agree ? h('p', { class: 'muted small' }, `À utiliser avant d’engager une dépense exceptionnelle. Le solde ne change pas tant que la dépense réelle n’est pas enregistrée.`) : null,
     h('form', {
       class: 'stack',
       oninput: upd,
@@ -2332,8 +2331,8 @@ function newThreadSheet() {
     h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
       CATEGORIES.map((c) => pick('t_cat', c, c, cat === c, { onchange: () => { S.compose['new:cat'] = c; } }))),
     h('p', { class: 'hint' }, agree
-      ? `${o.display_name} répondra « D’accord » ou « Pas d’accord » en disant pourquoi. Si c’est d’accord, vous pourrez y rattacher une ou plusieurs dépenses, qui se valideront comme les autres.`
-      : `${o.display_name} pourra répondre. Vous seul(e) pourrez ensuite la marquer comme ${kind === 'task' ? 'faite' : 'répondue'}, si la réponse vous convient.`),
+      ? `${o.display_name} pourra répondre « D’accord », ou « Pas d’accord » en expliquant pourquoi. Une fois l’accord donné, vous pourrez y rattacher une ou plusieurs dépenses, à valider comme les autres.`
+      : `${o.display_name} pourra répondre. Ensuite, c’est à vous de la marquer comme ${kind === 'task' ? 'faite' : 'répondue'}, si la réponse vous convient.`),
     h('button', { class: 'btn primary', disabled: S.busy }, agree ? `Demander l’accord ${deName(o.display_name)}` : 'Envoyer')));
 }
 
@@ -2356,7 +2355,7 @@ function threadSheet() {
       delete S.compose[key];
       S.sheet = { type: 'thread', id: t.id, toBottom: true };   // revient en bas du fil
       if (ok && kind !== 'reply') flash('ok', { resolved: `${K.one} marquée comme ${K.done.toLowerCase()}.`, withdrawn: `${K.one} retirée.`, reopened: `${K.one} rouverte.`,
-        approved: `C’est noté. ${nameOf(t.author)} peut maintenant y rattacher les dépenses.`, declined: `Réponse envoyée à ${nameOf(t.author)}.` }[kind]);
+        approved: `C’est noté. ${nameOf(t.author)} peut maintenant y rattacher des dépenses.`, declined: `Réponse envoyée à ${nameOf(t.author)}.` }[kind]);
     });
   };
 
@@ -2403,7 +2402,7 @@ function threadSheet() {
         ? [h('button', { type: 'button', class: `pill${t.askerTurn ? ' on' : ''}`, disabled: S.busy, onclick: () => send('resolved') }, `✓ ${K.doneVerb}`),
           h('button', { type: 'button', class: 'pill', disabled: S.busy, onclick: () => send('withdrawn'), 'aria-label': `Retirer la ${noun}` }, 'Retirer')]
         : h('button', { type: 'button', class: 'pill', disabled: S.busy, onclick: () => send('reopened') }, `Rouvrir la ${noun}`))
-    : (t.status === 'open' ? h('p', { class: 'chat-note' }, `Seul(e) ${nameOf(t.author)} peut marquer cette ${t.kind === 'task' ? 'tâche comme faite' : 'question comme répondue'}.`) : null);
+    : (t.status === 'open' ? h('p', { class: 'chat-note' }, `C’est à ${nameOf(t.author)} de marquer cette ${t.kind === 'task' ? 'tâche comme faite' : 'question comme répondue'}.`) : null);
 
   const ta = h('textarea', { name: 'reply', rows: 1, maxlength: 2000, placeholder: 'Message', 'aria-label': t.mine ? 'Votre message' : 'Votre réponse',
     value: draftOf(key), ...keep(key),
@@ -2443,17 +2442,17 @@ function agreementTerms(t) {
 }
 // Écart entre les dépenses rattachées et le montant prévu, en mots.
 function agreementGap(sp) {
-  if (!sp.items.length) return 'Aucune dépense rattachée pour l’instant';
+  if (!sp.items.length) return 'Aucune dépense n’y est rattachée pour l’instant';
   if (sp.overCents > 0) return `${formatEuros(sp.overCents)} au-dessus de l’accord`;
   if (sp.overCents < 0) return `Dans l’accord (${formatEuros(-sp.overCents)} de moins que prévu)`;
-  return 'Pile le montant prévu';
+  return 'Exactement le montant prévu';
 }
 function agreementSpendPanel(t, st) {
   const sp = agreementSpend(t, S.view.items);
   return h('section', { class: 'agreement-panel' },
     h('div', { class: 'agreement-sum' },
       h('span', {}, `Dépensé : ${formatEuros(sp.spentCents)} sur ≈\u00a0${formatEuros(t.amount_cents)}`),
-      h('span', { class: `chip ${sp.overCents > 0 ? 'wait' : sp.items.length ? 'ok' : ''}` }, sp.overCents > 0 ? `${formatEuros(sp.overCents)} au-dessus` : sp.items.length ? 'Dans l’accord' : 'Rien encore')),
+      h('span', { class: `chip ${sp.overCents > 0 ? 'wait' : sp.items.length ? 'ok' : ''}` }, sp.overCents > 0 ? `${formatEuros(sp.overCents)} au-dessus` : sp.items.length ? 'Dans l’accord' : 'Rien pour l’instant')),
     sp.items.length ? h('ul', { class: 'plain agreement-items' }, sp.items.map((it) => h('li', {},
       h('button', { type: 'button', class: 'link-like', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
         `${fmtDay(it.spent_on)} · ${it.description} · ${formatEuros(it.amount_cents)} (${isMine(it) ? 'vous' : nameOf(it.author)}${it.status === 'pending' ? ', à valider' : it.status === 'contested' ? ', pas d’accord' : ''})`)))) : null,
@@ -2474,13 +2473,13 @@ function agreementBar(t, st, send) {
   if (!t.mine) {
     if (st === 'waiting' && t.status === 'open') {
       return h('div', {}, h('div', { class: 'chat-actions' }, pill('✓ D’accord', 'approved', true), pill('Pas d’accord', 'declined')),
-        h('p', { class: 'chat-note' }, 'Pour « Pas d’accord », écrivez d’abord pourquoi dans le message. Pour une question, répondez simplement.'));
+        h('p', { class: 'chat-note' }, 'Si vous n’êtes pas d’accord, expliquez d’abord pourquoi dans le message. Si vous avez une question, écrivez-la simplement.'));
     }
-    return st === 'approved' ? h('p', { class: 'chat-note' }, `Vous avez donné votre accord. ${nameOf(t.author)} comme vous pouvez maintenant y rattacher les dépenses.`) : null;
+    return st === 'approved' ? h('p', { class: 'chat-note' }, `Vous avez donné votre accord. Vous et ${nameOf(t.author)} pouvez maintenant y rattacher des dépenses.`) : null;
   }
   if (st === 'waiting') return h('div', { class: 'chat-actions' }, pill('Retirer la demande', 'withdrawn'));
   if (st === 'approved') return h('div', { class: 'chat-actions' }, pill(`✓ ${KIND.agreement.doneVerb}`, 'resolved'), pill('Annuler', 'withdrawn'));
-  if (st === 'declined') return h('p', { class: 'chat-note' }, 'Demande refusée. Si les choses changent, une nouvelle demande reste possible.');
+  if (st === 'declined') return h('p', { class: 'chat-note' }, 'Cette demande a été refusée. Vous pourrez toujours en faire une nouvelle si la situation change.');
   return h('div', { class: 'chat-actions' }, pill('Rouvrir la demande', 'reopened'));
 }
 // Accueil : une demande d'accord qui attend MA réponse, avec le montant et ma part.
@@ -2496,9 +2495,9 @@ function agreementCard(t) {
     h('div', { class: 'todo-actions' },
       btn('D’accord', () => busy(async () => {
         const ok = await submitRow('post', { id: uuid(), thread_id: t.id, household_id: t.household_id, kind: 'approved', body: null });
-        if (ok) flash('ok', `C’est noté. ${nameOf(t.author)} peut maintenant y rattacher les dépenses.`);
+        if (ok) flash('ok', `C’est noté. ${nameOf(t.author)} peut maintenant y rattacher des dépenses.`);
       }), 'ok'),
-      btn('Pas d’accord ou question', () => { S.sheet = { type: 'thread', id: t.id }; render(); }, 'btn')));
+      btn('Refuser ou poser une question', () => { S.sheet = { type: 'thread', id: t.id }; render(); }, 'btn')));
 }
 
 function viewMain() {
@@ -2524,14 +2523,14 @@ function tourSteps() {
   const o = other();
   const pending = isInviteePending();
   return [
-    { title: `Bienvenue, ${S.me.display_name} !`, text: 'Petit tour de l’application en 5 étapes. Vous pouvez le passer et le revoir plus tard dans Réglages.' },
-    { sel: '.balance', title: 'Qui doit combien', text: `Seul ce que vous avez validé tous les deux compte ici. Ce qui attend une validation est indiqué juste en dessous.` },
-    { sel: '.tab-add', title: 'Noter une dépense', text: `Avec le bouton +, indiquez le montant et ce que c’était. ${o.display_name} n’a plus qu’à valider. Un remboursement se note au même endroit.` },
-    { sel: '.tabbar button:nth-child(2)', title: 'Les dépenses', text: `Tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
-    { sel: '.tabbar button:nth-child(4)', title: 'Questions et tâches', text: 'Pour demander une précision sans contester (« Remboursée par la mutuelle ? ») ou confier une tâche (« Peux-tu prendre rendez-vous ? »), puis suivre la réponse.' },
+    { title: `Bienvenue, ${S.me.display_name} !`, text: 'Voici une courte visite de l’application, en 5 étapes. Vous pouvez la passer et la revoir plus tard dans les Réglages.' },
+    { sel: '.balance', title: 'Qui doit combien', text: `Ce montant ne tient compte que de ce que vous avez validé tous les deux. Ce qui est encore à valider est indiqué juste en dessous.` },
+    { sel: '.tab-add', title: 'Noter une dépense', text: `Appuyez sur +, puis indiquez le montant et à quoi il correspond. ${o.display_name} n’aura plus qu’à valider. C’est aussi là que vous notez un remboursement.` },
+    { sel: '.tabbar button:nth-child(2)', title: 'Les dépenses', text: `Vous retrouvez ici tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
+    { sel: '.tabbar button:nth-child(4)', title: 'Questions et tâches', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? ») ou confier une tâche (« Peux-tu prendre rendez-vous ? »), puis suivre la réponse.' },
     { sel: '.tabbar button:nth-child(5)', title: 'Réglages', text: pending
-      ? `Pour exporter une sauvegarde chaque mois. Pensez aussi à inviter ${o.display_name}, le bouton est sur l’accueil.`
-      : 'Pour exporter une sauvegarde chaque mois, et revoir ce petit tour.' },
+      ? `Vous pouvez y télécharger une sauvegarde chaque mois. Pensez aussi à inviter ${o.display_name} : le bouton est sur l’accueil.`
+      : 'Vous pouvez y télécharger une sauvegarde chaque mois et revoir cette visite.' },
   ];
 }
 // ---------------------------------------------------------------- installation sur l'écran d'accueil
@@ -2555,7 +2554,7 @@ async function promptInstall() {
   const e = installPrompt;
   if (!e) return;
   installPrompt = null;                       // une invitation ne sert qu'une fois
-  try { await e.prompt(); const { outcome } = await e.userChoice; if (outcome === 'accepted') flash('ok', 'Application installée : ouvrez-la depuis son icône.'); }
+  try { await e.prompt(); const { outcome } = await e.userChoice; if (outcome === 'accepted') flash('ok', 'L’application est installée. Ouvrez-la depuis son icône.'); }
   catch { /* refusée par le navigateur */ }
   render();
 }
@@ -2581,7 +2580,7 @@ function installBody(how) {
     how.note ? h('p', { class: 'muted small' }, how.note) : null,
   ];
 }
-const INSTALL_WHY = 'Elle s’ouvre depuis une icône, en plein écran, et reste consultable sans réseau.';
+const INSTALL_WHY = 'L’application s’ouvre alors depuis une icône, en plein écran, et reste consultable sans connexion.';
 // Accueil : une carte, tant qu'elle n'a pas été masquée sur cet appareil.
 function installCard() {
   if (isStandalone() || LS.get('installHidden', false)) return null;
@@ -2590,7 +2589,7 @@ function installCard() {
   // Un conseil de l'application, pas un élément des comptes : style à part, et en bas de l'accueil.
   return h('section', { class: 'install-card', 'aria-labelledby': 'install-h' },
     h('button', { type: 'button', class: 'install-close', 'aria-label': 'Plus tard', title: 'Plus tard',
-      onclick: () => { LS.set('installHidden', true); flash('ok', 'C’est noté. Vous retrouverez la marche à suivre dans Réglages.'); render(); } }, icon('cross', 16)),
+      onclick: () => { LS.set('installHidden', true); flash('ok', 'C’est noté. Vous retrouverez la marche à suivre dans les Réglages.'); render(); } }, icon('cross', 16)),
     h('p', { class: 'install-tag' }, 'Conseil'),
     h('h2', { id: 'install-h' }, icon('install', 20), 'Gardez l’application à portée de main'),
     h('p', { class: 'small' }, INSTALL_WHY),
@@ -2603,7 +2602,7 @@ function installPanel() {
   return h('section', { class: 'panel install-panel' }, h('h2', {}, 'Installer l’application'),
     h('p', { class: 'muted small' }, INSTALL_WHY),
     how ? installBody(how)
-      : h('p', {}, 'Sur ordinateur, Chrome et Edge proposent l’installation par une icône dans la barre d’adresse. Si elle n’y est pas, l’application est peut-être déjà installée. Firefox ne sait pas installer d’application, utilisez plutôt un favori. Sur téléphone, ouvrez cette page dans le navigateur principal : Safari sur iPhone, Chrome sur Android.'));
+      : h('p', {}, 'Sur ordinateur, Chrome et Edge proposent l’installation par une icône dans la barre d’adresse. Si elle n’y est pas, l’application est peut-être déjà installée. Firefox ne permet pas d’installer l’application : ajoutez plutôt la page à vos favoris. Sur téléphone, ouvrez cette page dans le navigateur principal : Safari sur iPhone, Chrome sur Android.'));
 }
 
 function startTour() { S.tourPending = false; S.sheet = null; S.tab = 'home'; S.tour = { i: 0 }; scrollTo(0, 0); render(); }
@@ -2642,8 +2641,8 @@ addEventListener('resize', () => { if (S.tour) render(); });
 // ---------------------------------------------------------------- rendu
 function banner() {
   const kids = [];
-  if (S.offline) kids.push(h('div', { class: 'banner warn', role: 'status' }, 'Hors ligne. Vous voyez les dernières données, et vos ajouts partiront dès le retour de la connexion.'));
-  if (S.queue.length) kids.push(h('div', { class: 'banner', role: 'status' }, `${S.queue.length} envoi(s) en attente de transmission.`));
+  if (S.offline) kids.push(h('div', { class: 'banner warn', role: 'status' }, 'Vous êtes hors ligne. Vous voyez les dernières données reçues, et vos ajouts seront envoyés dès que la connexion sera rétablie.'));
+  if (S.queue.length) kids.push(h('div', { class: 'banner', role: 'status' }, `${S.queue.length > 1 ? `${S.queue.length} ajouts en attente d’envoi` : 'Un ajout en attente d’envoi'}.`));
   if (S.flash) kids.push(h('div', { class: `banner ${S.flash.type === 'err' ? 'bad' : 'ok'}`, role: S.flash.type === 'err' ? 'alert' : 'status' }, S.flash.text));
   return h('div', { class: 'banners' }, kids);
 }
