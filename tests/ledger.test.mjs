@@ -356,10 +356,11 @@ test('jeux de démo : parent 1, parent 2, puis parent 1 à nouveau importent tou
     const tids = r.threads.map(({ thread }) => { const id = `t${threads.length}`; threads.push({ id, author, title: thread.title, entry_id: thread.entryId ?? ids[thread.entryIndex] ?? null, posts: [] }); return id; });
     for (const { post } of r.posts) threads.find((t) => t.id === (post.threadId ?? tids[post.threadIndex])).posts.push({ author, kind: 'reply', body: post.body });
   };
-  const run = (f, who) => importCsv(read(f), { ...OPTS, ...who, existing: items.filter((e) => e.author === who.myId), items, threads });
+  const run = (f, who) => importCsv(read(f), { ...OPTS, ...who, existing: items.filter((e) => e.author === who.myId), items, threads, children: ['Léa', 'Tom'] });
 
   const r1 = run('demo-parent-1.csv', PA);
   assert.deepEqual([r1.errors, r1.warnings], [[], []]);
+  assert.deepEqual(r1.entries.find((x) => x.entry.description === 'Cantine septembre').entry.children, ['Léa', 'Tom']);
   assert.deepEqual([r1.entries.length, r1.threads.length, r1.posts.length, r1.skipped.length], [20, 3, 0, 3]);   // réponses : questions de Bob pas encore là
   apply(r1, 'A');
 
@@ -706,4 +707,57 @@ test('accord : export CSV (montant, partage, statut, dépense rattachée) ; impo
   assert.equal(dep[head.indexOf('À propos de')], 'Accord « Stage de ski »');
   const imp = importCsv(csv, { myName: 'Alice', otherName: 'Bob', today: '2027-12-31', threads: [] });
   assert.ok(imp.skipped.some((x) => /Demande d’accord/.test(x.reason)));
+});
+
+// ---------------------------------------------------------------- enfants
+import { childrenLabel, knownChildren, forChild, NO_CHILD, statement as statementOf } from '../ledger.js';
+
+test('enfants : libellé, prénoms connus (liste puis dépenses passées), filtre', () => {
+  assert.deepEqual([null, ['Léa'], ['Léa', 'Tom'], ['Léa', 'Tom', 'Zoé']].map(childrenLabel), ['', 'Léa', 'Léa et Tom', 'Léa, Tom et Zoé']);
+  const items = buildState([
+    exp('Judo', A, 1000, 50, { children: ['Tom'] }), exp('Manteaux', B, 9000, 50, { children: ['Zoé', 'Tom'] }), exp('Essence', A, 500),
+    { id: 's', author: A, kind: 'settlement', supersedes: null, amount_cents: 100, spent_on: '2026-12-01', description: null, created_at: ts() },
+  ], [], members).items;
+  assert.deepEqual(knownChildren(['Léa', 'Tom'], items), ['Léa', 'Tom', 'Zoé']);
+  const ids = (c) => forChild(items, c).map((i) => i.id).sort();
+  assert.deepEqual(ids('Tom'), ['Judo', 'Manteaux']);
+  assert.deepEqual(ids('Léa'), []);
+  assert.deepEqual(ids(NO_CHILD), ['Essence']);                       // jamais un remboursement entre parents
+  assert.equal(ids('').length, 4);
+});
+
+test('enfants : relevé d’un seul enfant, sans solde, dépenses communes en entier', () => {
+  const entries = [exp('Judo', A, 1000, 50, { children: ['Tom'] }), exp('Manteaux', B, 9000, 50, { children: ['Léa', 'Tom'] }), exp('Essence', A, 500)];
+  const reviews = [rev('k1', 'Judo', B, 'accepted'), rev('k2', 'Manteaux', A, 'accepted'), rev('k3', 'Essence', B, 'accepted')];
+  const { items, voided } = buildState(entries, reviews, members);
+  const st = statementOf(items, voided, { from: '2026-12-01', to: '2026-12-31', child: 'Tom' });
+  assert.deepEqual([st.accepted.length, st.paid, st.borne], [2, { 1: 1000, 2: 9000 }, { 1: 5000, 2: 5000 }]);
+  assert.deepEqual([st.openingNet, st.closingNet, st.unassigned], [null, null, 1]);
+  const all = statementOf(items, voided, { from: null, to: '2026-12-31' });
+  assert.deepEqual([all.accepted.length, all.closingNet, all.unassigned], [3, -3750, 0]);
+});
+
+test('enfants : aller-retour CSV, prénom inconnu signalé, base pas à jour', () => {
+  const items = buildState([exp('Manteaux', A, 9000, 50, { children: ['Léa', 'Tom'] })], [], members).items;
+  const text = exportCsv({ items, nameOf: nameOfTest });
+  assert.equal(parseCsv(text)[1][CSV_COLUMNS.indexOf('Enfants')], 'Léa, Tom');
+  const r = importCsv(text, { ...OPTS, children: ['Léa', 'Tom'] });
+  assert.deepEqual([r.warnings, r.entries[0].entry.children], [[], ['Léa', 'Tom']]);
+  const csv = 'Date;Montant;Description;Enfant\n2026-12-01;5;X;lea, Max,LÉA\n2026-12-01;6;Y;';
+  const u = importCsv(csv, { ...OPTS, children: ['Léa', 'Tom'] });
+  assert.deepEqual(u.entries[0].entry.children, ['Léa']);
+  assert.match(u.warnings[0].reason, /« Max »/);
+  assert.ok(!('children' in u.entries[1].entry));
+  const off = importCsv(csv, OPTS);
+  assert.ok(!('children' in off.entries[0].entry));
+  assert.match(off.warnings[0].reason, /pas encore activés/);
+});
+
+test('enfants : le code de vérification les couvre, sans changer pour les dépenses qui n’en ont pas', async () => {
+  const e = exp('Judo', A, 1000);
+  const plain = (await journalDigest([e], [])).hex;
+  assert.equal((await journalDigest([{ ...e, children: null }], [])).hex, plain);
+  const tom = (await journalDigest([{ ...e, children: ['Tom'] }], [])).hex;
+  assert.notEqual(tom, plain);
+  assert.notEqual((await journalDigest([{ ...e, children: ['Léa'] }], [])).hex, tom);
 });

@@ -387,6 +387,14 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .picks { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .picks legend { padding: 0 .25rem; margin-bottom: .45rem; font-weight: 700; font-size: .92rem; }
 .cats-pick { display: flex; flex-wrap: wrap; gap: .4rem; }
+.kids-pick .hint { flex-basis: 100%; }
+.kids-pick .pick, .kids-pick .pick span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.kids-list li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.kids-list li > span { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.kids-list .btn { width: auto; min-height: 2.6rem; }
+.kids-form { display: flex; gap: .5rem; margin-top: .4rem; }
+.kids-form input { flex: 1; min-width: 0; }
+.kids-form .btn { width: auto; }
 .share-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; }
 .pick { cursor: pointer; }
 .pick span { display: flex; align-items: center; justify-content: center; min-height: 2.6rem; padding: 0 .9rem; border-radius: 99px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; white-space: nowrap; }

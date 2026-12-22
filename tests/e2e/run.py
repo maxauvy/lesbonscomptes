@@ -560,6 +560,70 @@ with sync_playwright() as p:
     print('Démarrer seul OK')
     s2.close()
 
+    # --- Enfants : liste à la création, un ou plusieurs par dépense, fiche, filtre, relevé, opération mensuelle
+    kc = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, locale='fr-FR', timezone_id='Europe/Paris')
+    kc.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
+    kc.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
+    kp = kc.new_page(); kp.on('pageerror', lambda e: errors.append(('pageerror', str(e)))); kp.on('dialog', lambda d: d.accept())
+    kp.set_default_timeout(8000)
+    ktxt = lambda sel='#app': kp.inner_text(sel).replace('\u202f', ' ').replace('\xa0', ' ')
+    kentries = lambda: kp.evaluate("JSON.parse(localStorage.fake_db).entries")
+    kp.goto(BASE); kp.fill('input[name=email]', 'k@ex.fr'); kp.click('button:has-text("Recevoir un code")')
+    kp.fill('input[name=code]', '123456'); kp.click('button:has-text("Se connecter")')
+    kp.wait_for_selector('text=Sécuriser votre compte'); kp.fill('input[name=code]', '654321'); kp.click('button:has-text("Activer")')
+    kp.wait_for_selector('text=Créer votre espace partagé')
+    kp.fill('input[name=me]', 'Karim'); kp.fill('input[name=pname]', 'Lise'); kp.fill('input[name=partner]', 'l@ex.fr'); kp.fill('input[name=kids]', 'Léa')
+    kp.click('button:has-text("Créer l’espace")'); kp.wait_for_selector('.tour'); kp.keyboard.press('Escape')
+    def kadd(amount, desc, kids=()):
+        kp.click('nav .tab-add'); kp.fill('input[name=amount]', amount); kp.fill('input[name=desc]', desc)
+        for k in kids: kp.click(f'.kids-pick label:has-text("{k}")')
+    def ksave(): kp.click('.add-foot button.primary'); kp.wait_for_selector('nav.tabbar'); kp.wait_for_selector('.banner.ok')
+    # Un seul enfant : rien à choisir, le prénom est noté tout seul.
+    kadd('10', 'Judo'); assert kp.locator('.kids-pick').count() == 0; ksave()
+    assert kentries()[-1]['children'] == ['Léa'], kentries()[-1]
+    kp.click('nav button:has-text("Réglages")'); assert 'Léa' in ktxt('.kids-panel')
+    kp.fill('.kids-form input', 'a;b'); kp.click('.kids-form button'); kp.wait_for_selector('.banner.bad:has-text("Prénom invalide")')
+    kp.fill('.kids-form input', 'Tom'); kp.click('.kids-form button'); kp.wait_for_selector('.kids-list li:has-text("Tom")')
+    kp.locator('.kids-panel').screenshot(path=f'{OUT}/60-enfants-reglages.png')
+    # Deux enfants : un, deux ou aucun.
+    kp.click('nav button:has-text("Dépenses")')
+    kadd('60', 'Manteaux', ('Léa', 'Tom')); kp.screenshot(path=f'{OUT}/61-enfants-ajout.png'); ksave()
+    assert kentries()[-1]['children'] == ['Léa', 'Tom']
+    kadd('25', 'Piscine', ('Tom',)); kp.click('summary:has-text("Plus d’options")'); kp.check('input[name=repeat]', force=True); ksave()
+    assert kentries()[-1]['children'] == ['Tom'] and kp.evaluate("JSON.parse(localStorage.fake_db).recurrences")[-1]['children'] == ['Tom']
+    kadd('7', 'Essence'); ksave(); assert 'children' not in kentries()[-1]
+    kp.click('nav button:has-text("Dépenses")')
+    assert 'Léa et Tom' in ktxt('.item:has-text("Manteaux")'), ktxt()
+    # Filtre : liste, résumé du mois et graphique.
+    kp.select_option('select[name=child]', 'Tom'); t = ktxt()
+    assert 'Manteaux' in t and 'Piscine' in t and 'Judo' not in t and 'Essence' not in t and '85,00 €' in ktxt('.month') and 'Tom' in ktxt('.chart h2'), t
+    kp.screenshot(path=f'{OUT}/62-enfants-filtre.png')
+    kp.select_option('select[name=child]', label='Non précisé'); t = ktxt(); assert 'Essence' in t and 'Piscine' not in t, t
+    kp.select_option('select[name=child]', '')
+    # Fiche, puis correction : le choix est repris et modifiable.
+    kp.click('.item-btn:has-text("Manteaux")'); assert 'Enfants\nLéa et Tom' in ktxt('.kv-card'), ktxt('.kv-card')
+    kp.click('.sheet button:has-text("Corriger")'); kp.wait_for_selector('.kids-pick'); assert kp.locator('.kids-pick input:checked').count() == 2
+    kp.click('.kids-pick label:has-text("Tom")'); ksave(); assert kentries()[-1]['children'] == ['Léa'] and kentries()[-1]['supersedes']
+    kp.click('nav button:has-text("Dépenses")'); kp.click('.item-btn:has-text("Manteaux")')
+    kp.click('.sheet summary:has-text("Modifications précédentes")'); assert 'Léa et Tom' in ktxt('.sheet .history')
+    kp.click('.sheet button:has-text("Fermer")')
+    # Opération mensuelle : les enfants se modifient aussi.
+    kp.click('nav button:has-text("Réglages")'); kp.click('.rec-panel .item-btn:has-text("Piscine")'); kp.wait_for_selector('.sheet .kids-pick')
+    kp.click('.sheet .kids-pick label:has-text("Léa")'); kp.click('.sheet button:has-text("Enregistrer")'); kp.wait_for_selector('.banner.ok')
+    assert kp.evaluate("JSON.parse(localStorage.fake_db).recurrences")[-1]['children'] == ['Léa', 'Tom']
+    # Relevé d'un seul enfant : pas de solde.
+    kp.click('button:has-text("Relevé imprimable (PDF)")'); assert 'Solde au' in ktxt('.st-preview')
+    kp.select_option('select[name=st_child]', 'Tom'); t = ktxt('.st-preview'); assert 'Solde' not in t and '1 en attente' in t and ': 1.' in t, t
+    kp.evaluate("window.print = () => {}"); kp.click('.sheet button:has-text("Imprimer")'); kp.wait_for_selector('#print-root .releve', state='attached')
+    t = kp.evaluate("document.querySelector('#print-root').textContent"); assert 'Dépenses et revenus pour Tom' in t and 'Piscine' in t and 'Judo' not in t and 'Solde au' not in t, t
+    kp.emulate_media(media='print'); kp.screenshot(path=f'{OUT}/63-enfants-releve.png', full_page=True); kp.emulate_media(media='screen')
+    kp.click('.sheet button:has-text("Fermer")')
+    # Retirer un prénom : plus proposé, mais les dépenses passées le gardent (et le filtre aussi).
+    kp.click('.kids-list li:has-text("Tom") button'); kp.wait_for_selector('.kids-list li:has-text("Tom")', state='detached')
+    kp.click('nav button:has-text("Dépenses")'); assert 'Tom' in ktxt('.item:has-text("Piscine")') and kp.locator('select[name=child] option[value=Tom]').count() == 1
+    kc.close()
+    print('Enfants OK')
+
     # --- Téléphone : lien vers l'application d'authentification, même facteur après rechargement
     m = b.new_context(**p.devices['iPhone 13'], locale='fr-FR')
     m.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))

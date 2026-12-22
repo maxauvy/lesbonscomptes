@@ -1,27 +1,27 @@
-Date;Type;Description;Catégorie;Montant (€);Part du payeur (%);Note;Échéance;À propos de
-2026-09-01;Dépense;Fournitures scolaires (liste de rentrée);Scolarité;87,40;50;Cahiers, trousse, calculatrice;;
-2026-09-03;Dépense;Cartable;Scolarité;54,90;50;;;
-2026-09-05;Dépense;Baskets de sport;Vêtements;49,99;50;;;
-2026-09-10;Dépense;Licence judo 2026-2027;Activités;185,00;50;Licence + cotisation club;;
-2026-09-15;Dépense;Kimono judo;Activités;32,00;50;;;
-2026-09-30;Dépense;Cantine septembre;Scolarité;68,25;50;;;
-2026-10-02;Dépense;Pédiatre (vaccin rappel);Santé;30,00;50;Reste à charge après mutuelle;;
-2026-10-04;Dépense;Pharmacie (sirop + doliprane);Santé;14,60;50;;;
-2026-10-12;Dépense;Anniversaire de Léa (cadeau);Loisirs;25,00;100;Cadeau offert de mon côté;;
-2026-10-18;Dépense;Manteau d’hiver;Vêtements;69,95;50;;;
-2026-10-31;Dépense;Cantine octobre;Scolarité;61,10;50;;;
-2026-11-05;Dépense;Photo de classe;Scolarité;18,00;50;;;
-2026-11-08;Dépense;Pass transport jeune (trimestre);Transport;37,50;50;;;
-2026-11-14;Dépense;Orthodontiste (1re consultation);Santé;45,00;50;;;
-2026-11-22;Dépense;Livres de lecture;Scolarité;23,80;50;;;
-2026-11-30;Dépense;Cantine novembre;Scolarité;72,80;50;;;
-2026-12-04;Remboursement;Virement : solde d’octobre;;120,00;;;;
-2026-12-06;Dépense;Spectacle de Noël de l’école;Loisirs;12,00;50;;;
-2026-12-10;Dépense;Bonnet et gants;Vêtements;21,50;50;;;
-2026-12-15;Dépense;Courses goûters semaine;Alimentation;28,40;70;Semaine de garde chez moi;;
-;Question;Tu peux récupérer le manteau à l’école ?;Vêtements;;;Il est resté au portemanteau de la classe.;;
-;Tâche;Inscrire au stage de février;Activités;;;Les inscriptions ouvrent le 5 janvier.;2027-01-15;
-;Question;Orthodontiste : la mutuelle rembourse combien ?;;;;J’ai envoyé la feuille de soins.;;Orthodontiste (1re consultation)
-;Réponse;Licence judo : tu as le reçu pour le CE ?;;;;Oui, je te le scanne ce soir.;;
-;Réponse;Garde périscolaire : on garde le forfait ?;;;;Oui, ça nous arrange tous les deux.;;
-;Réponse;Prendre rendez-vous chez le dentiste;;;;Je peux l’emmener si c’est un mercredi.;;
+Date;Type;Description;Catégorie;Enfants;Montant (€);Part du payeur (%);Note;Échéance;À propos de
+2026-09-01;Dépense;Fournitures scolaires (liste de rentrée);Scolarité;Léa, Tom;87,40;50;Cahiers, trousse, calculatrice;;
+2026-09-03;Dépense;Cartable;Scolarité;Léa;54,90;50;;;
+2026-09-05;Dépense;Baskets de sport;Vêtements;Tom;49,99;50;;;
+2026-09-10;Dépense;Licence judo 2026-2027;Activités;Tom;185,00;50;Licence + cotisation club;;
+2026-09-15;Dépense;Kimono judo;Activités;Tom;32,00;50;;;
+2026-09-30;Dépense;Cantine septembre;Scolarité;Léa, Tom;68,25;50;;;
+2026-10-02;Dépense;Pédiatre (vaccin rappel);Santé;Tom;30,00;50;Reste à charge après mutuelle;;
+2026-10-04;Dépense;Pharmacie (sirop + doliprane);Santé;Tom;14,60;50;;;
+2026-10-12;Dépense;Anniversaire de Léa (cadeau);Loisirs;Léa;25,00;100;Cadeau offert de mon côté;;
+2026-10-18;Dépense;Manteau d’hiver;Vêtements;Tom;69,95;50;;;
+2026-10-31;Dépense;Cantine octobre;Scolarité;Léa, Tom;61,10;50;;;
+2026-11-05;Dépense;Photo de classe;Scolarité;Léa;18,00;50;;;
+2026-11-08;Dépense;Pass transport jeune (trimestre);Transport;Léa;37,50;50;;;
+2026-11-14;Dépense;Orthodontiste (1re consultation);Santé;Léa;45,00;50;;;
+2026-11-22;Dépense;Livres de lecture;Scolarité;Léa;23,80;50;;;
+2026-11-30;Dépense;Cantine novembre;Scolarité;Léa, Tom;72,80;50;;;
+2026-12-04;Remboursement;Virement : solde d’octobre;;;120,00;;;;
+2026-12-06;Dépense;Spectacle de Noël de l’école;Loisirs;Léa, Tom;12,00;50;;;
+2026-12-10;Dépense;Bonnet et gants;Vêtements;Tom;21,50;50;;;
+2026-12-15;Dépense;Courses goûters semaine;Alimentation;;28,40;70;Semaine de garde chez moi;;
+;Question;Tu peux récupérer le manteau à l’école ?;Vêtements;;;;Il est resté au portemanteau de la classe.;;
+;Tâche;Inscrire au stage de février;Activités;;;;Les inscriptions ouvrent le 5 janvier.;2027-01-15;
+;Question;Orthodontiste : la mutuelle rembourse combien ?;;;;;J’ai envoyé la feuille de soins.;;Orthodontiste (1re consultation)
+;Réponse;Licence judo : tu as le reçu pour le CE ?;;;;;Oui, je te le scanne ce soir.;;
+;Réponse;Garde périscolaire : on garde le forfait ?;;;;;Oui, ça nous arrange tous les deux.;;
+;Réponse;Prendre rendez-vous chez le dentiste;;;;;Je peux l’emmener si c’est un mercredi.;;
