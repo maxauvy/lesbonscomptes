@@ -143,7 +143,7 @@ const LS = {
 };
 const S = {
   sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
-  view: null, digest: null, tab: 'home', filter: 'all', period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
+  view: null, digest: null, tab: 'home', filter: 'all', fcat: '', paneClosed: false, period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
   threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
@@ -158,6 +158,19 @@ const S = {
 };
 let channel = null;
 let pollTimer = null;
+
+// Version large (ordinateur) : menu à gauche, et un volet à droite à la place des feuilles
+// (fiche, « Pas d'accord », conversation, ajout). En dessous de cette largeur, rien ne change.
+// Même seuil dans styles.css.
+const WIDE = matchMedia('(min-width: 1080px)');
+const isWide = () => WIDE.matches;
+WIDE.addEventListener('change', () => {
+  if (S.sheet?.auto) S.sheet = null;            // fiche ouverte d'office dans le volet : pas de fenêtre en rétrécissant
+  if (S.screen !== 'main') return;
+  const form = root.querySelector('.add-form');
+  render();
+  if (form) root.querySelector('.add-form')?.replaceWith(form);     // saisie en cours gardée, photo comprise
+});
 
 function flash(type, text) {
   S.flash = { type, text };
@@ -1199,7 +1212,9 @@ function itemRow(it) {
 function quickAccept(it) {
   busy(async () => {
     const ok = await submitRow('review', { id: uuid(), entry_id: it.id, household_id: it.household_id, decision: 'accepted', comment: null });
-    if (ok) flash('ok', `Validé : ${itemTitle(it)} (${formatEuros(it.amount_cents)}).`);
+    if (!ok) return;
+    if (isWide() && nextTodo()) S.sheet = null;            // le volet passe à la suivante
+    flash('ok', `Validé : ${itemTitle(it)} (${formatEuros(it.amount_cents)}).`);
   });
 }
 
@@ -1273,7 +1288,8 @@ function categoryChart(items = S.view.items, child = '') {
         h('span', { class: 'bar', role: 'img', 'aria-label': `${r.category} : ${p1.display_name} ${formatEuros(r.bySlot[1])}, ${p2.display_name} ${formatEuros(r.bySlot[2])}` },
           seg(1, r.bySlot[1]), seg(2, r.bySlot[2]))),
       h('p', { class: 'cat-split' },
-        `${p1.display_name} ${formatEuros(r.bySlot[1])} (${pct(r.bySlot[1], r.total)}\u00a0%) · ${p2.display_name} ${formatEuros(r.bySlot[2])} (${pct(r.bySlot[2], r.total)}\u00a0%)`))));
+        `${p1.display_name} ${formatEuros(r.bySlot[1])} (${pct(r.bySlot[1], r.total)}\u00a0%) · ${p2.display_name} ${formatEuros(r.bySlot[2])} (${pct(r.bySlot[2], r.total)}\u00a0%)`),
+      isWide() ? h('button', { type: 'button', class: 'btn link cat-go', onclick: () => { S.tab = 'journal'; S.sheet = null; S.paneClosed = false; S.filter = 'all'; S.fcat = r.category; clearSearch(); render(); } }, 'Voir ces dépenses') : null)));
   const node = h('section', { class: 'panel chart' },
     h('h2', {}, `Dépenses par catégorie${child}`),
     h('div', { class: 'seg small-seg', role: 'tablist' }, PERIODS.map(([k, label]) =>
@@ -1303,6 +1319,7 @@ function categoryChart(items = S.view.items, child = '') {
 // et on y revient après enregistrement ou abandon.
 function openAdd(kind) {
   clearSearch();                                   // la nouvelle dépense doit être visible au retour
+  S.fcat = ''; S.sheet = null;
   S.draft = null; S.ctx.kind = kind;
   S.addFrom = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
   S.tab = 'add'; render();
@@ -1319,28 +1336,33 @@ function viewHome() {
   const mineToAnswer = (t) => t.kind === 'agreement' && !t.mine && t.myTurn && agreementState(t) === 'waiting' && !t.posts.length;
   const asks = (S.tview?.list || []).filter(mineToAnswer);
   const turns = (S.tview?.list || []).filter((t) => t.myTurn && !mineToAnswer(t));
-  return h('div', { class: 'stack' },
+  const proposals = [
     isInviteePending() ? inviteCallout() : null,
     ruleProposal() && ruleProposal().by !== S.user.id && !isInviteePending() ? ruleProposalCard() : null,
     closureProposal() && closureProposal().by !== S.user.id ? closureProposalCard() : null,
     pensionProposal() && pensionProposal().by !== S.user.id ? pensionProposalCard() : null,
-    balanceCard(),
-    todo.length ? h('section', { class: 'todo' },
+  ];
+  const toReview = todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
       h('ul', { class: 'cards' }, todo.slice(0, 3).map(todoCard)),
       todo.length > 3 ? btn(`Voir les ${todo.length}`, () => { S.tab = 'journal'; S.filter = 'todo'; clearSearch(); render(); }, 'btn') : null,
-      todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null,
-    recurrenceCard(),
-    pensionCard(),
-    asks.length ? h('section', { class: 'todo' },
+      todo.length > 1 ? btn(`Tout valider (${todo.length})`, () => { S.sheet = { type: 'review-all', ids: todo.map((i) => i.id) }; render(); }, 'btn all-ok') : null) : null;
+  const agreements = asks.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'Accords demandés', h('span', { class: 'count' }, String(asks.length))),
-      h('ul', { class: 'cards' }, asks.map(agreementCard))) : null,
-    turns.length ? h('section', {}, h('h2', {}, `Questions et tâches qui vous attendent (${turns.length})`),
-      h('ul', { class: 'list' }, turns.map(threadRow))) : null,
-    h('section', {}, h('h2', {}, 'Derniers ajouts'),
+      h('ul', { class: 'cards' }, asks.map(agreementCard))) : null;
+  const questions = turns.length ? h('section', {}, h('h2', {}, `Questions et tâches qui vous attendent (${turns.length})`),
+      h('ul', { class: 'list' }, turns.map(threadRow))) : null;
+  const latest = h('section', {}, isWide() && recent.length ? h('div', { class: 'latest-head' }, h('h2', {}, 'Derniers ajouts'), btn('Toutes les dépenses', () => goTab('journal'), 'btn link')) : h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
-        : h('p', { class: 'muted' }, v.items.length ? 'Les dernières saisies sont à valider ci-dessus.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour noter ce que vous avez payé : l’autre parent n’aura plus qu’à valider.')),
-    installCard());
+        : h('p', { class: 'muted' }, v.items.length ? 'Les dernières saisies sont à valider ci-dessus.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour noter ce que vous avez payé : l’autre parent n’aura plus qu’à valider.'));
+  if (isWide()) {
+    return h('div', { class: 'stack home-wide' }, h('h1', { class: 'page-title' }, 'Accueil'), proposals,
+      h('div', { class: 'home-top' }, balanceCard(), monthSummary()),
+      h('div', { class: 'home-cols' },
+        h('div', { class: 'stack' }, toReview, recurrenceCard(), agreements, latest),
+        h('div', { class: 'stack' }, questions, pensionCard(), v.items.some((i) => i.kind === 'expense') ? categoryChart() : null, installCard())));
+  }
+  return h('div', { class: 'stack' }, proposals, balanceCard(), toReview, recurrenceCard(), pensionCard(), agreements, questions, latest, installCard());
 }
 
 // -- mouvements de chaque mois
@@ -1594,18 +1616,27 @@ const monthLabel = (ymd) => {
 // champ lui-même casserait la saisie des accents et les claviers Android.
 function viewJournal() {
   const results = h('div', { class: 'stack' });
-  const update = () => results.replaceChildren(...journalResults());
+  const filters = h('div', { class: 'j-filters' });
+  const wide = isWide();
+  const update = () => {
+    const d = journalData();
+    if (wide) filters.replaceChildren(...[childFilter(d), categoryFilter(d), statusFilter(d)].filter(Boolean));
+    results.replaceChildren(...(wide ? journalTable(d) : journalResults(d)));
+  };
   update();
+  const search = S.view.items.length || S.view.voided.length ? h('input', { type: 'search', name: 'search', class: 'search', maxlength: 100, autocomplete: 'off', enterkeyhint: 'search',
+    placeholder: 'Rechercher : cantine, 72,80…', 'aria-label': 'Rechercher dans les dépenses', value: searchText(), 'data-keep': 'search',
+    oninput: (ev) => { S.compose.search = ev.target.value; update(); },
+    onkeydown: (ev) => { if (ev.key === 'Enter') ev.target.blur(); } }) : null;          // referme le clavier du téléphone
+  if (!wide) return h('div', { class: 'stack' }, search, results);
   return h('div', { class: 'stack' },
-    S.view.items.length || S.view.voided.length ? h('input', { type: 'search', name: 'search', class: 'search', maxlength: 100, autocomplete: 'off', enterkeyhint: 'search',
-      placeholder: 'Rechercher : cantine, 72,80…', 'aria-label': 'Rechercher dans les dépenses', value: searchText(), 'data-keep': 'search',
-      oninput: (ev) => { S.compose.search = ev.target.value; update(); },
-      onkeydown: (ev) => { if (ev.key === 'Enter') ev.target.blur(); } }) : null,          // referme le clavier du téléphone
-    results);
+    h('div', { class: 'page-head' }, h('h1', { class: 'page-title' }, 'Dépenses'), h('p', { class: 'page-net' }, netSentence(S.view.confirmedNet))),
+    h('div', { class: 'j-bar' }, search, filters), results);
 }
 const searchText = () => S.compose.search || '';
 const clearSearch = () => { S.compose.search = ''; };
-function journalResults() {
+// Ce qui est affiché dans Dépenses, une fois appliqués la recherche et les filtres.
+function journalData() {
   const v = S.view;
   const q = searchText().trim();
   const f = S.filter;
@@ -1614,15 +1645,19 @@ function journalResults() {
   const noChild = v.items.some((i) => isShared(i) && !i.children?.length);
   const child = kids.length > 1 && (kids.includes(S.child) || (S.child === NO_CHILD && noChild)) ? S.child : '';
   const childSuffix = !child ? '' : child === NO_CHILD ? ' · enfant non précisé' : ` · ${child}`;
-  const items = searchItems(forChild(v.items, child), q, nameOf);
-  const voided = searchItems(forChild(v.voided, child), q, nameOf);
+  const forKid = forChild(v.items, child);
+  // Filtre par catégorie : version large seulement (ailleurs, la recherche trouve aussi les catégories).
+  const cats = CATEGORIES.filter((c) => v.items.some((i) => isShared(i) && i.category === c));
+  const cat = isWide() && cats.includes(S.fcat) ? S.fcat : '';
+  const inCat = (l) => (cat ? l.filter((i) => isShared(i) && i.category === cat) : l);
+  const items = searchItems(inCat(forKid), q, nameOf);
+  const voided = searchItems(inCat(forChild(v.voided, child)), q, nameOf);
   const filters = {
     all: () => true,
     todo: (i) => i.status === 'pending' || i.status === 'contested',
     mine: (i) => isMine(i),
   };
   const list = items.filter(filters[f] || filters.all);
-  const todoCount = items.filter(filters.todo).length;
   // Regroupement par mois (les écritures sont déjà triées de la plus récente à la plus ancienne).
   const groups = [];
   for (const it of list) {
@@ -1630,31 +1665,90 @@ function journalResults() {
     if (groups.at(-1)?.key !== key) groups.push({ key, label: monthLabel(it.spent_on), items: [] });
     groups.at(-1).items.push(it);
   }
+  return { q, f, kids, noChild, child, childSuffix, forKid, cats, cat, items, voided, list, groups, todoCount: items.filter(filters.todo).length };
+}
+function childFilter({ kids, child, noChild }) {
+  return kids.length > 1 ? h('label', { class: 'field cat-filter child-filter' }, h('span', { class: 'lbl' }, 'Enfant'),
+    h('select', { name: 'child', 'data-keep': 'child', onchange: (ev) => { S.child = ev.target.value; LS.set('child', S.child); render(); } },
+      h('option', { value: '', selected: !child }, 'Tous'),
+      kids.map((k) => h('option', { value: k, selected: child === k }, k)),
+      noChild ? h('option', { value: NO_CHILD, selected: child === NO_CHILD }, 'Non précisé') : null)) : null;
+}
+function categoryFilter({ cats, cat }) {
+  return cats.length > 1 ? h('label', { class: 'field cat-filter' }, h('span', { class: 'lbl' }, 'Catégorie'),
+    h('select', { name: 'fcat', 'data-keep': 'fcat', onchange: (ev) => { S.fcat = ev.target.value; render(); } },
+      h('option', { value: '', selected: !cat }, 'Toutes'),
+      cats.map((c) => h('option', { value: c, selected: cat === c }, c)))) : null;
+}
+function statusFilter({ f, todoCount }) {
+  return h('div', { class: 'seg', role: 'tablist' },
+    [['all', 'Tout'], ['todo', `À traiter${todoCount ? ` (${todoCount})` : ''}`], ['mine', 'Les miennes']].map(([k, label]) =>
+      h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.filter = k; render(); } }, label)));
+}
+const childHint = ({ child }) => (child && child !== NO_CHILD ? h('p', { class: 'hint' }, 'Une dépense pour plusieurs enfants est comptée en entier pour chacun.') : null);
+const searchSummary = ({ q, list }) => h('p', { class: 'search-sum', role: 'status' }, list.length ? `${countLabel(list)} · dépensé ${formatEuros(spendByCategory(list).total)}` : q ? `Aucun résultat pour « ${q} ».` : 'Aucun résultat.');
+function voidedList({ voided, q }) {
+  return voided.length ? h('details', { open: !!q }, h('summary', {}, `Annulées (${voided.length})`),
+    h('ul', { class: 'list' }, voided.map((it) => h('li', { class: 'item voided' },
+      h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Remboursement' : it.kind === 'pension' ? itemTitle(it) : it.description),
+        h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · annulée par ${nameOf(it.author)} le ${fmtStamp(it.voided_at)}${it.voided_note ? ` : ${it.voided_note}` : ''}`)),
+      h('span', { class: 'amount' }, formatEuros(it.amount_cents)))))) : null;
+}
+function journalEmpty({ q, f, child, cat }) {
+  if (q) return f !== 'all' || child || cat ? h('p', { class: 'muted' }, 'Essayez avec « Tout »' + (child ? ' et tous les enfants' : '') + (cat ? `${child ? ',' : ''} et toutes les catégories` : '') + '.') : null;
+  return h('p', { class: 'muted' }, f === 'todo' ? 'Vous n’avez rien à traiter, tout est validé.' : child || cat ? 'Il n’y a rien pour ce choix.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour ajouter une dépense.');
+}
+function journalResults(d) {
+  const { q, items, groups, childSuffix } = d;
   return [
-    kids.length > 1 ? h('label', { class: 'field cat-filter child-filter' }, h('span', { class: 'lbl' }, 'Enfant'),
-      h('select', { name: 'child', onchange: (ev) => { S.child = ev.target.value; LS.set('child', S.child); render(); } },
-        h('option', { value: '', selected: !child }, 'Tous'),
-        kids.map((k) => h('option', { value: k, selected: child === k }, k)),
-        noChild ? h('option', { value: NO_CHILD, selected: child === NO_CHILD }, 'Non précisé') : null)) : null,
-    child && child !== NO_CHILD ? h('p', { class: 'hint' }, 'Une dépense pour plusieurs enfants est comptée en entier pour chacun.') : null,
+    childFilter(d),
+    childHint(d),
     // Pendant une recherche : le nombre de résultats et leur total, à la place du mois et du graphique.
-    q ? h('p', { class: 'search-sum', role: 'status' }, list.length ? `${countLabel(list)} · dépensé ${formatEuros(spendByCategory(list).total)}` : `Aucun résultat pour « ${q} ».`)
-      : monthSummary(items, childSuffix),
-    h('div', { class: 'seg', role: 'tablist' },
-      [['all', 'Tout'], ['todo', `À traiter${todoCount ? ` (${todoCount})` : ''}`], ['mine', 'Les miennes']].map(([k, label]) =>
-        h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.filter = k; render(); } }, label))),
+    q ? searchSummary(d) : monthSummary(items, childSuffix),
+    statusFilter(d),
     groups.length ? groups.map((g) => h('section', { class: 'month-group' },
       h('h2', { class: 'month-head' }, h('span', {}, g.label), h('span', {}, countLabel(g.items))),
-      h('ul', { class: 'list' }, g.items.map(itemRow))))
-      : q ? (f !== 'all' || child ? h('p', { class: 'muted' }, 'Essayez avec « Tout »' + (child ? ' et tous les enfants.' : '.')) : null)
-      : h('p', { class: 'muted' }, f === 'todo' ? 'Vous n’avez rien à traiter, tout est validé.' : child ? 'Il n’y a rien pour ce choix.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour ajouter une dépense.'),
-    voided.length ? h('details', { open: !!q }, h('summary', {}, `Annulées (${voided.length})`),
-      h('ul', { class: 'list' }, voided.map((it) => h('li', { class: 'item voided' },
-        h('div', { class: 'item-main' }, h('span', { class: 'item-title' }, it.kind === 'settlement' ? 'Remboursement' : it.kind === 'pension' ? itemTitle(it) : it.description),
-          h('span', { class: 'item-sub' }, `${fmtDay(it.spent_on)} · annulée par ${nameOf(it.author)} le ${fmtStamp(it.voided_at)}${it.voided_note ? ` : ${it.voided_note}` : ''}`)),
-        h('span', { class: 'amount' }, formatEuros(it.amount_cents)))))) : null,
+      h('ul', { class: 'list' }, g.items.map(itemRow)))) : journalEmpty(d),
+    voidedList(d),
     !q && items.some((i) => i.kind === 'expense') ? categoryChart(items, childSuffix) : null,
   ].flat().filter(Boolean);
+}
+// Version large : un tableau, un groupe de lignes par mois. Le résumé du mois et le graphique
+// sont sur l'accueil, et dans le volet quand aucune fiche n'est ouverte.
+const fmtDayShort = (ymd) => { const [y, m, d] = String(ymd).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); };
+function journalTable(d) {
+  const kidsCol = showChildren();
+  const cols = [['Date', ''], ['Dépense', ''], ['Catégorie', ''], kidsCol ? ['Enfants', 'c-more'] : null, ['Montant', 'num'], ['Votre part', 'num c-more'], ['Statut', '']].filter(Boolean);
+  const row = (it) => {
+    const open = S.sheet?.id === it.id && paneTab(S.sheet) === 'journal';
+    const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
+    const sub = [isTransfer(it) && it.kind === 'settlement' ? it.description : null, it.refundedCents ? `remboursé ${formatEuros(it.refundedCents)}` : null,
+      talks ? `${talks} question${talks > 1 ? 's' : ''} en cours` : null].filter(Boolean).join(' · ');
+    const owed = Math.abs(otherOwesCents(it));
+    const cat = it.kind === 'settlement' ? 'Remboursement' : it.kind === 'pension' ? 'Pension'
+      : it.kind === 'income' ? `${it.refund_of ? 'Remboursement reçu' : 'Revenu'} · ${it.category}` : it.category;
+    // Toute la ligne se clique ; au clavier, c'est le bouton du titre (son clic remonte à la ligne).
+    return h('tr', { class: `${it.status}${open ? ' on' : ''}`, onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
+      h('td', { class: 'c-date' }, fmtDayShort(it.spent_on)),
+      h('th', { scope: 'row' }, h('button', { type: 'button', class: 'row-btn', 'data-keep': `row:${it.id}`, 'aria-current': open ? 'true' : null },
+        avatar(memberOf(it.author), `row-av${isTransfer(it) ? ' transfer' : ''}`), h('span', { class: 'visually-hidden' }, `${whoLabel(it)} : `),
+        h('span', { class: 'item-main' }, h('span', { class: 'item-title' }, itemTitle(it)), sub ? h('span', { class: 'item-sub' }, sub) : null))),
+      h('td', {}, cat),
+      kidsCol ? h('td', { class: 'c-more' }, childrenLabel(it.children) || '—') : null,
+      h('td', { class: 'num amount' }, formatEuros(it.amount_cents)),
+      h('td', { class: 'num c-more muted' }, isTransfer(it) ? '—' : formatEuros(isMine(it) ? it.amount_cents - owed : owed)),
+      h('td', {}, statusChip(it, true)));
+  };
+  return [
+    childHint(d),
+    d.q || d.cat ? searchSummary(d) : null,
+    d.groups.length ? h('div', { class: 'list table-wrap' }, h('table', { class: 'journal' },
+      h('thead', {}, h('tr', {}, cols.map(([l, c]) => h('th', { scope: 'col', class: c || null }, l)))),
+      d.groups.map((g) => h('tbody', {},
+        h('tr', { class: 'month-row' }, h('th', { scope: 'rowgroup', colspan: cols.length }, h('span', {}, g.label), h('span', {}, countLabel(g.items)))),
+        g.items.map(row))))) : journalEmpty(d),
+    voidedList(d),
+  ].filter(Boolean);
 }
 
 // -- ajout / correction
@@ -1758,13 +1852,14 @@ function viewAdd() {
         const sent = await submitRow('entry', row);
         if (sent && fromRec) await advanceRecurrence(fromRec, row.spent_on);
         leaveAdd();
+        if (isWide()) { S.tab = 'journal'; S.sheet = sent ? { type: 'detail', id: row.id } : null; }   // la nouvelle ligne, dans le volet
         if (sent) flash('ok', amend ? 'Votre correction est enregistrée. L’autre parent doit maintenant la valider.'
           : `C’est enregistré. L’autre parent doit maintenant valider.${rec ? ` Il vous sera reproposé le ${rec.day_of_month} de chaque mois.` : ''}`);
       });
     },
   },
   h('header', { class: 'add-head' },
-    h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon('back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
+    h('button', { type: 'button', class: 'round-btn', onclick: () => { leaveAdd(); render(); } }, icon(isWide() ? 'cross' : 'back', 20), h('span', { class: 'visually-hidden' }, 'Retour')),
     h('h1', {}, amend ? { expense: 'Corriger la dépense', income: 'Corriger le revenu', settlement: 'Corriger le remboursement' }[kind]
       : fromRec ? 'Enregistrer ce mois-ci' : d.refund_of ? 'Remboursement reçu' : agreementFor ? 'Dépense de l’accord' : 'Ajouter')),
   amend ? h('div', { class: 'callout' }, `L’ancienne version restera visible, et ${o.display_name} devra valider la nouvelle.`) : null,
@@ -1988,7 +2083,7 @@ function viewSettings() {
     });
     S.sheet = { type: 'import', result, fileName: file.name }; render();
   };
-  return h('div', { class: 'stack' },
+  return h('div', { class: 'stack settings' }, isWide() ? h('h1', { class: 'page-title' }, 'Réglages') : null,
     h('section', { class: 'panel' }, h('h2', {}, 'Les deux parents'),
       h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email,
         m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
@@ -2090,8 +2185,10 @@ function importSheet(wrap) {
     what.length ? btn('Importer', go) : null);
 }
 
+// Fermée à la main : le volet montre alors le résumé, sans rouvrir une fiche d'office.
+function closeSheet() { S.sheet = null; S.paneClosed = true; render(); }
 function sheetWrap(...kids) {
-  const close = () => { S.sheet = null; render(); };
+  const close = closeSheet;
   return h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, ...kids, h('button', { type: 'button', class: 'btn link', onclick: close }, 'Fermer')));
 }
@@ -2263,7 +2360,7 @@ function sheetView() {
         }, 'btn'),
         btn('Annuler', () => { S.sheet = { type: 'void', id: it.id }; render(); }, 'btn danger'))
       : h('div', { class: 'row actions detail-actions' },
-        it.status === 'accepted' ? null : btn(settle ? 'Confirmer la réception' : 'Valider', () => { S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
+        it.status === 'accepted' ? null : btn(settle ? 'Confirmer la réception' : 'Valider', () => { if (isWide()) return quickAccept(it); S.sheet = { type: 'review', id: it.id, decision: 'accepted' }; render(); }, 'ok'),
         btn('Pas d’accord', () => { S.sheet = { type: 'review', id: it.id, decision: 'contested' }; render(); }, 'btn'));
   return wrap(
     h('section', { class: 'detail-hero' },
@@ -2330,8 +2427,8 @@ function threadRow(t, { hideCategory = false } = {}) {
   const tags = [t.kind === 'task' ? 'Tâche' : t.kind === 'agreement' ? `Accord · ≈\u00a0${formatEuros(t.amount_cents)}` : null, hideCategory ? null : t.category,
     t.due_on && t.status === 'open' && (t.kind === 'task' || waiting) ? `${waiting ? 'réponse avant le' : 'pour le'} ${fmtDay(t.due_on)}` : null,
     e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.kind === 'pension' ? itemTitle(e) : e.description} »` : null].filter(Boolean).join(' · ');
-  return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}` },
-    h('button', { class: 'item-btn', type: 'button', 'aria-label': `${t.title}${t.myTurn ? ' (à vous)' : ''}`, onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
+  return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}${isWide() && S.tab === 'questions' && S.sheet?.type === 'thread' && S.sheet.id === t.id ? ' on' : ''}` },
+    h('button', { class: 'item-btn', type: 'button', 'data-keep': `thread:${t.id}`, 'aria-label': `${t.title}${t.myTurn ? ' (à vous)' : ''}`, onclick: () => { S.sheet = { type: 'thread', id: t.id }; render(); } },
       avatar(memberOf(t.author)),
       h('div', { class: 'item-main' },
         h('span', { class: 'item-title' }, t.title),
@@ -2360,7 +2457,8 @@ function viewQuestions() {
   const list = cat ? byStatus.filter((t) => t.category === cat) : byStatus;
   const groups = grouped ? present.map((c) => ({ c, items: list.filter((t) => t.category === c) })).filter((g) => g.items.length) : [];
   return h('div', { class: 'stack' },
-    btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); }),
+    h('div', { class: 'page-head' }, isWide() ? h('h1', { class: 'page-title' }, 'Questions') : null,
+      btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); })),
     h('div', { class: 'seg', role: 'tablist' },
       [['open', `En cours (${tv.openCount})`], ['closed', 'Terminées']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.qfilter = k; render(); } }, label))),
@@ -2461,7 +2559,7 @@ function threadSheet() {
   const noun = NOUN[t.kind];
   const agree = t.kind === 'agreement';
   const st = agree ? agreementState(t) : null;
-  const close = () => { S.sheet = null; render(); };
+  const close = closeSheet;
   const send = (kind) => {
     const body = draftOf(key).trim() || null;
     if (kind === 'reply' && !body) return flash('err', ERR.thread_posts_reply_needs_body);
@@ -2619,17 +2717,72 @@ function agreementCard(t) {
 function viewMain() {
   const todo = S.view.items.filter((i) => i.status === 'pending' && !isMine(i)).length;
   const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Questions', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']];
-  const current = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
-  const body = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings }[S.tab]();
-  // L'ajout s'affiche en plein écran : ni en-tête ni barre du bas, le bouton d'envoi est fixé en bas.
   const adding = S.tab === 'add';
+  const wide = isWide();
+  // Pendant un ajout, la version large garde les dépenses à côté du formulaire.
+  const current = !adding ? S.tab : wide ? 'journal' : S.addFrom || 'journal';
+  const VIEWS = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings };
+  const nav = () => h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
+    ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une dépense ou un remboursement', onclick: () => openAdd('expense') }, icon('plus', 24), wide ? h('span', {}, 'Ajouter') : null)
+    : h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => goTab(k) },
+      h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label))));
+  if (wide) {
+    const pane = PANE_LABEL[current];
+    // Formulaire ouvert : la liste reste lisible mais inactive, pour ne pas perdre la saisie d'un clic.
+    return h('div', { class: `shell wide${pane ? ' with-pane' : ''}` },
+      h('div', { class: 'rail' }, logoMark(44), nav(), h('span', { class: 'who' }, avatar(S.me), S.me.display_name)),
+      h('main', { class: `content tab-${current}`, inert: adding }, VIEWS[current]()),
+      pane ? h('aside', { class: 'pane', 'aria-label': adding ? 'Ajouter' : pane }, adding ? h('div', { class: 'pane-scroll', 'data-key': 'add' }, viewAdd()) : null) : null);
+  }
+  // L'ajout s'affiche en plein écran : ni en-tête ni barre du bas, le bouton d'envoi est fixé en bas.
   return h('div', { class: `shell${adding ? ' adding' : ''}` },
     adding ? null : h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
-    h('main', { class: 'content' }, body),
-    adding ? null : h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
-      ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une dépense ou un remboursement', onclick: () => openAdd('expense') }, icon('plus', 24))
-      : h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => { S.draft = null; if (S.tab !== k) clearSearch(); S.tab = k; render(); } },
-        h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label)))));
+    h('main', { class: 'content' }, VIEWS[S.tab]()),
+    adding ? null : nav());
+}
+function goTab(k) {
+  S.draft = null; S.sheet = null; S.paneClosed = false;
+  if (S.tab !== k) { clearSearch(); S.fcat = ''; }
+  S.tab = k; render();
+}
+
+// ---------------------------------------------------------------- volet de la version large
+const PANE_LABEL = { journal: 'Détail', questions: 'Conversation' };
+// L'onglet dont le volet accueille cette feuille ; null : elle reste une fenêtre (relevé, import, pension…).
+function paneTab(sheet) {
+  if (['detail', 'review', 'void'].includes(sheet.type)) return 'journal';
+  if (sheet.type === 'thread') return 'questions';
+  if (sheet.type === 'new-thread') return sheet.entryId ? 'journal' : 'questions';
+  return null;
+}
+const nextTodo = (list = S.view.items) => list.find((i) => i.status === 'pending' && !isMine(i));
+// Avant l'affichage : une fiche demandée depuis l'accueil ouvre Dépenses ; sinon le volet montre
+// d'office ce qui vous attend, ou la première ligne.
+function settlePane() {
+  if (S.screen !== 'main' || !isWide()) return;
+  if (S.sheet) {
+    const tab = paneTab(S.sheet);
+    if (tab) { S.tab = tab; S.paneClosed = false; }
+    return;
+  }
+  if (S.paneClosed || S.tour) return;
+  if (S.tab === 'journal') {
+    const { list } = journalData();
+    const it = nextTodo(list) || list[0];
+    if (it) S.sheet = { type: 'detail', id: it.id, auto: true };
+  } else if (S.tab === 'questions' && S.threadsAvailable && S.tview) {
+    const list = S.tview.list.filter((t) => (t.status === 'open') === (S.qfilter === 'open') && (!S.tview.list.some((x) => x.category === S.qcat) || t.category === S.qcat));
+    const t = list.find((x) => x.myTurn) || list[0];
+    if (t) S.sheet = { type: 'thread', id: t.id, auto: true };
+  }
+}
+// Rien d'ouvert : le mois et les catégories pour Dépenses, une invitation à choisir pour Questions.
+function paneDefault() {
+  if (S.tab !== 'journal') return h('p', { class: 'muted' }, 'Choisissez une question pour lire la conversation.');
+  const { items, childSuffix, q } = journalData();
+  return h('div', { class: 'stack' }, q ? null : monthSummary(items, childSuffix),
+    !q && items.some((i) => i.kind === 'expense') ? categoryChart(items, childSuffix) : null,
+    h('p', { class: 'muted' }, 'Choisissez une ligne pour voir le détail.'));
 }
 
 // ---------------------------------------------------------------- visite guidée
@@ -2739,6 +2892,10 @@ function tourView() {
   // Bulle sous la cible si elle est en haut de l'écran, au-dessus sinon.
   if (r && r.top + r.height / 2 < innerHeight / 2) bubble.style.top = `${r.bottom + pad + 12}px`;
   else if (r) bubble.style.bottom = `${innerHeight - r.top + pad + 12}px`;
+  if (r && target.closest('.rail')) {           // version large : à droite du menu
+    bubble.classList.add('beside');
+    Object.assign(bubble.style, { top: `${r.top}px`, bottom: 'auto', left: `${r.right + pad + 14}px` });
+  }
   return h('div', { class: `tour${r ? '' : ' no-target'}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tour-t' },
     hole || h('div', { class: 'tour-dim' }),
     withKids(bubble,
@@ -2778,12 +2935,19 @@ function render() {
   const oldSheet = root.querySelector('.sheet');
   const sheetKey = oldSheet?.dataset.key;
   const sheetTop = oldSheet?.scrollTop ?? 0;
+  const oldPane = root.querySelector('.pane-scroll');
+  const paneWas = oldPane ? [oldPane.dataset.key, oldPane.scrollTop] : [];
+  settlePane();
   root.replaceChildren(banner(), (SCREENS[S.screen] || SCREENS.boot)());
   if (S.screen === 'main' && S.sheet) {
     const node = sheetView();
     if (node) {
-      root.append(node);
       const sheet = node.querySelector('.sheet');
+      const pane = paneTab(S.sheet) ? root.querySelector('.pane') : null;
+      if (pane) {                                   // version large : dans le volet, plus une fenêtre
+        sheet.removeAttribute('role'); sheet.removeAttribute('aria-modal');
+        pane.append(sheet);
+      } else root.append(node);
       const key = `${S.sheet.type}:${S.sheet.id ?? S.sheet.entryId ?? ''}`;
       sheet.dataset.key = key;
       if (key === sheetKey) sheet.classList.add('no-anim');   // pas d'animation d'ouverture à chaque rafraîchissement
@@ -2792,6 +2956,10 @@ function render() {
       delete S.sheet.toBottom;
     }
   }
+  const emptyPane = root.querySelector('.pane:empty');
+  if (emptyPane) emptyPane.append(h('div', { class: 'pane-scroll', 'data-key': `default:${S.tab}` }, paneDefault()));
+  const paneNow = root.querySelector('.pane-scroll');
+  if (paneNow && paneNow.dataset.key === paneWas[0]) paneNow.scrollTop = paneWas[1];
   if (S.screen === 'main' && S.tourPending && !S.sheet && !S.tour && S.tab === 'home') { S.tourPending = false; S.tour = { i: 0 }; }
   if (S.screen === 'main' && S.tour) {
     window.scrollTo(0, 0);
@@ -2803,10 +2971,12 @@ function render() {
     const n = [...root.querySelectorAll('[data-keep]')].find((x) => x.getAttribute('data-keep') === focusKey);
     if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(...sel); } catch { /* type sans sélection */ } }
   }
-  window.scrollTo(0, y);
+  // Version large : une fiche ouverte depuis l'accueil change d'onglet, on repart alors du haut.
+  window.scrollTo(0, isWide() && S.shownTab && S.shownTab !== S.tab ? 0 : y);
+  S.shownTab = S.tab;
 }
 // Évite d'effacer un formulaire en cours de saisie quand des données arrivent.
-function rerender() { if (S.screen === 'main' && S.tab === 'add' && !S.sheet) { root.firstChild?.replaceWith(banner()); return; } render(); }
+function rerender() { if (S.screen === 'main' && (S.sheet ? ['review', 'void'].includes(S.sheet.type) : S.tab === 'add')) { root.firstChild?.replaceWith(banner()); return; } render(); }
 
 // Anti-clickjacking : GitHub Pages ne permet pas d'envoyer l'en-tête
 // `frame-ancestors` / `X-Frame-Options` (et la CSP en <meta> l'ignore). On refuse

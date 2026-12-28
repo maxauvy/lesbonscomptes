@@ -633,6 +633,67 @@ with sync_playwright() as p:
     kc.close()
     print('Enfants et recherche OK')
 
+    # --- Version large (ordinateur) : menu à gauche, tableau, volet à la place des feuilles
+    w = b.new_context(viewport={'width': 1440, 'height': 900}, locale='fr-FR', timezone_id='Europe/Paris')
+    w.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
+    w.route('**/config.js', lambda r: r.fulfill(body=CFG, content_type='application/javascript'))
+    wp = w.new_page(); wp.on('pageerror', lambda e: errors.append(('pageerror', str(e))))
+    wp.on('console', lambda m: errors.append(('console', m.text)) if m.type == 'error' else None)
+    wp.on('dialog', lambda d: d.accept())
+    wtxt = lambda s='#app': wp.inner_text(s).replace('\u202f', ' ').replace('\xa0', ' ')
+    wnav = lambda name: wp.click(f'.rail nav button:has-text("{name}")')
+    def wlogin(email, mfa):
+        wp.goto(BASE); wp.fill('input[name=email]', email); wp.click('button:has-text("Recevoir un code")')
+        wp.fill('input[name=code]', '123456'); wp.click('button:has-text("Se connecter")')
+        wp.wait_for_selector(f'button:has-text("{mfa}")'); wp.fill('input[name=code]', '654321'); wp.click(f'button:has-text("{mfa}")')
+    def wadd(amount, desc):
+        wp.click('.tab-add'); wp.wait_for_selector('.pane .add-form'); assert wp.locator('main[inert] table.journal').count() == (1 if wentries() else 0)
+        wp.fill('input[name=amount]', amount); wp.fill('input[name=desc]', desc)
+    def wsave(desc): wp.click('.pane .add-form button.primary'); wp.wait_for_selector(f'.pane .sheet:has-text("{desc}")')
+    wentries = lambda: wp.evaluate("JSON.parse(localStorage.fake_db).entries || []")
+    wlogin('w@ex.fr', 'Activer'); wp.fill('input[name=me]', 'Wanda'); wp.fill('input[name=pname]', 'Yann'); wp.fill('input[name=partner]', 'y@ex.fr'); wp.click('button:has-text("Créer l’espace")')
+    wp.wait_for_selector('.tour'); wp.click('.tour-next'); wp.click('.tour-next')
+    bub, rail = wp.locator('.tour-bubble').bounding_box(), wp.locator('.rail').bounding_box(); assert bub['x'] >= rail['width'] and bub['y'] >= 0, (bub, rail)
+    wp.keyboard.press('Escape')
+    # Ajout dans le volet ; la nouvelle ligne s'y affiche ensuite. Une saisie en cours survit au changement de largeur.
+    wadd('40', 'Cantine'); wp.set_viewport_size({'width': 390, 'height': 844}); wp.wait_for_selector('.shell.adding'); assert wp.input_value('input[name=desc]') == 'Cantine' and wp.locator('.rail').count() == 0
+    wp.set_viewport_size({'width': 1440, 'height': 900}); wp.wait_for_selector('.pane .add-form'); assert wp.input_value('input[name=amount]') == '40'
+    wsave('Cantine'); wadd('20', 'Judo'); wsave('Judo'); wadd('9', 'Piscine'); wsave('Piscine')
+    assert wp.locator('.overlay').count() == 0 and wp.locator('table.journal tr.on').count() == 1 and 'Piscine' in wtxt('table.journal tr.on')
+    wp.screenshot(path=f'{OUT}/65-large-depenses.png')
+    wnav('Réglages'); wp.click('button:has-text("Se déconnecter")'); wp.wait_for_selector('input[name=email]')
+    # L'autre parent : validation sur l'accueil, puis dans le volet, qui passe à la suivante.
+    wlogin('y@ex.fr', 'Activer'); wp.wait_for_selector('.rail, .tour, button:has-text("Rejoindre")')
+    if wp.locator('button:has-text("Rejoindre")').count(): wp.click('button:has-text("Rejoindre")')
+    wp.wait_for_selector('.sheet h2:has-text("Bienvenue")')
+    if wp.locator('.tour').count(): wp.keyboard.press('Escape')
+    wp.click('.sheet button:has-text("Fermer")'); wp.wait_for_timeout(300)
+    if wp.locator('.tour').count(): wp.keyboard.press('Escape')
+    wp.screenshot(path=f'{OUT}/66-large-accueil.png')
+    wp.click('.todo-card:has-text("Cantine") button:has-text("Valider")'); wp.wait_for_selector('.todo-card:has-text("Cantine")', state='detached'); assert wp.locator('.todo-card').count() == 2
+    wnav('Dépenses'); wp.wait_for_selector('.pane .detail-actions'); first = wtxt('tr.on .item-title')
+    wp.click('.pane button:has-text("Valider")'); wp.wait_for_function("(t) => { const n = document.querySelector('tr.on .item-title'); return n && n.textContent !== t; }", arg=first)
+    # « Pas d'accord » dans le volet : la liste reste là, et le texte survit à la disparition du message.
+    wp.click('.pane button:has-text("Pas d’accord")'); wp.fill('.pane textarea[name=comment]', 'Trop cher'); wp.wait_for_timeout(4300)
+    assert wp.input_value('.pane textarea[name=comment]') == 'Trop cher' and wp.locator('table.journal').count() == 1
+    wp.click('.pane button:has-text("Envoyer")'); wp.wait_for_selector('table.journal tr.contested')
+    # Tableau : recherche, clavier, retour à l'affichage du téléphone sans fenêtre ouverte d'office.
+    wp.fill('input[name=search]', 'cantine'); assert wp.locator('.row-btn').count() == 1 and '1 dépense' in wtxt('.search-sum')
+    wp.focus('.row-btn'); wp.keyboard.press('Enter'); assert 'Cantine' in wtxt('.pane') and wp.evaluate("document.activeElement.className") == 'row-btn'
+    wp.fill('input[name=search]', ''); wp.click('.pane button:has-text("Fermer")'); assert 'Dépenses par catégorie' in wtxt('.pane')
+    # Question sur une dépense, puis conversation dans le volet.
+    wp.click('.row-btn:has-text("Cantine")'); wp.click('.pane button:has-text("Poser une question")'); wp.wait_for_selector('.pane [name=t_title]')
+    wp.fill('.pane [name=t_title]', 'Quel mois ?'); wp.click('.pane form button.primary'); wp.wait_for_selector('.rail nav button.on:has-text("Questions")')
+    wp.wait_for_selector('.pane .chat-sheet'); assert wp.locator('.overlay').count() == 0 and wp.locator('.item.thread.on').count() == 1
+    wp.screenshot(path=f'{OUT}/67-large-questions.png')
+    for width in (1080, 1440):
+        wp.set_viewport_size({'width': width, 'height': 800})
+        for tab in ('Accueil', 'Dépenses', 'Questions', 'Réglages'):
+            wnav(tab); assert wp.evaluate("document.documentElement.scrollWidth <= innerWidth"), (tab, width)
+    wnav('Dépenses'); wp.set_viewport_size({'width': 1079, 'height': 800}); wp.wait_for_selector('.top'); assert wp.locator('.sheet, .rail, table.journal').count() == 0
+    w.close()
+    print('Version large OK')
+
     # --- Téléphone : lien vers l'application d'authentification, même facteur après rechargement
     m = b.new_context(**p.devices['iPhone 13'], locale='fr-FR')
     m.route('**/vendor/supabase.js', lambda r: r.fulfill(body=FAKE, content_type='application/javascript'))
