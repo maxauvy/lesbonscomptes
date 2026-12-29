@@ -6,7 +6,7 @@
 
 Les Bons Comptes aide deux parents séparés à partager les frais des enfants. Chacun note ce qu'il a payé, l'autre valide, et tous les deux voient le même solde, à jour. C'est une application web qui s'installe sur le téléphone comme une vraie application. Elle est gratuite, sans publicité, et les données restent entre vous deux.
 
-- **Noter une dépense prend quelques secondes** : le montant, ce que c'était, et une photo du ticket si vous voulez.
+- **Noter une dépense prend quelques secondes** : le montant, ce que c'était, la catégorie, et une photo du ticket si vous voulez.
 - **Rien ne compte sans l'accord de l'autre.** Il valide d'un clic, ou répond « Pas d'accord » en expliquant pourquoi.
 - **On peut poser une question sans contester** (« Remboursée par la mutuelle ? ») et se répartir des tâches.
 - **L'historique ne s'efface pas.** Une correction garde l'ancienne version, et les deux parents voient exactement la même chose.

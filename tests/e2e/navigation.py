@@ -120,6 +120,24 @@ with sync_playwright() as p:
     g.set_viewport_size({'width': 390, 'height': 844}); g.keyboard.press('Escape')
     print('Échanges OK')
 
+    # --- Listes : seul ce qui sort de l'ordinaire porte une pastille ; ajout : tient sans déborder
+    go(g, 'Dépenses'); g.click('.seg button:text-is("Tout")')
+    assert g.locator('.month-group .item.accepted').count() > 20 and g.locator('.month-group .item.accepted .chip').count() == 0
+    assert all('Validé' in t or 'Reçu' in t for t in g.locator('.month-group .item.accepted').all_text_contents())     # toujours lu par les lecteurs d'écran
+    waiting = g.locator('.month-group .item.pending, .month-group .item.contested').count(); assert waiting and g.locator('.month-group .item .chip').count() == waiting
+    g.evaluate('scrollTo(0, 900)'); g.screenshot(path=f'{OUT}/85-liste-calme.png'); g.click('nav .tab-add'); g.screenshot(path=f'{OUT}/86-ajout.png')
+    # Les polices varient d'un appareil à l'autre : aussi avec une police large, « Plus d'options » ouvert.
+    g.set_viewport_size({'width': 320, 'height': 640}); g.click('summary:has-text("Plus d’options")')
+    for font in ('', 'Verdana, "DejaVu Sans"'):
+        g.evaluate('(f) => { document.body.style.fontFamily = f; }', font); g.wait_for_timeout(100)
+        out = g.evaluate("[...document.querySelectorAll('.add-form *')].filter((e) => !e.closest('.visually-hidden') && e.getBoundingClientRect().right > innerWidth + .5).map((e) => `${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}`)")
+        assert not out and g.evaluate('document.documentElement.scrollWidth <= innerWidth'), (font, out)
+    g.screenshot(path=f'{OUT}/88-ajout-320-large.png', full_page=True); g.evaluate("document.body.style.fontFamily = ''")
+    g.click('summary:has-text("Plus d’options")')
+    g.screenshot(path=f'{OUT}/87-ajout-320.png', full_page=True); g.set_viewport_size({'width': 390, 'height': 844})
+    g.click('.seg button:has-text("Remboursement")'); assert g.locator('.cats-pick, .file-pick').count() == 0; g.click('button.round-btn')
+    print('Listes et ajout OK')
+
     # --- Filtres : « À traiter » = à moi, « En attente » = à l'autre
     go(g, 'Dépenses'); g.click('.seg button:has-text("À traiter")')
     n = g.locator('.month-group .item').count(); assert f'À traiter ({n})' in g.inner_text('.status-seg')

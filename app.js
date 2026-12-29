@@ -1195,6 +1195,12 @@ function itemTitle(it) {
     ? (isMine(it) ? `Remboursement à ${other().display_name}` : `Remboursement ${deName(nameOf(it.author))}`)
     : it.description;
 }
+// Dans une liste : « Validée » est le cas courant, on ne met en avant que le reste.
+// Le mot reste lu par les lecteurs d'écran, et écrit sans pastille dans le tableau (colonne « Statut »).
+function rowStatus(it, column = false) {
+  if (it.status !== 'accepted' || it.tacit) return statusChip(it, true);
+  return h('span', { class: column ? 'muted small' : 'visually-hidden' }, isTransfer(it) ? 'Reçu' : `Validé${it.kind === 'expense' ? 'e' : ''}`);
+}
 function itemRow(it) {
   const talks = (S.tview?.byEntry.get(it.id) || []).filter((t) => t.status === 'open').length;
   const detail = (it.kind === 'settlement' ? (it.description || 'Remboursement') : it.kind === 'pension' ? `Pension alimentaire · ${isMine(it) ? `versée à ${other().display_name}` : `${deName(nameOf(it.author))}`}`
@@ -1210,7 +1216,7 @@ function itemRow(it) {
         h('span', { class: 'item-sub' }, `${whoLabel(it)} · ${fmtDay(it.spent_on)} · ${detail}`)),
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
-        statusChip(it, true))));
+        rowStatus(it))));
 }
 
 function quickAccept(it) {
@@ -1789,7 +1795,7 @@ function journalTable(d) {
       kidsCol ? h('td', { class: 'c-more' }, childrenLabel(it.children) || '—') : null,
       h('td', { class: 'num amount' }, formatEuros(it.amount_cents)),
       h('td', { class: 'num c-more muted' }, isTransfer(it) ? '—' : formatEuros(isMine(it) ? it.amount_cents - owed : owed)),
-      h('td', {}, statusChip(it, true)));
+      h('td', {}, rowStatus(it, true)));
   };
   return [
     childHint(d),
@@ -1849,7 +1855,7 @@ function viewAdd() {
       resSub.textContent = `Vous déclarez lui avoir versé ${formatEuros(cents)}.`;
     }
   };
-  const fileLabel = income ? 'Justificatif : attestation, relevé… (facultatif)' : 'Photo du ticket ou facture (facultatif)';
+  const fileLabel = income ? 'Justificatif (facultatif)' : 'Photo du ticket (facultatif)';
   const fileName = h('span', {}, fileLabel);
   const form = h('form', {
     class: 'add-form',
@@ -1860,7 +1866,9 @@ function viewAdd() {
       S.draft = { ...(S.draft || {}), kind, supersedes: amend, _vals: vals };
       upd(ev.currentTarget);
     },
-    onchange: (ev) => { if (ev.target.name === 'receipt') fileName.textContent = ev.target.files?.[0]?.name || fileLabel; },
+    onchange: (ev) => { if (ev.target.name !== 'receipt') return;
+      const file = ev.target.files?.[0];
+      fileName.textContent = file?.name || fileLabel; ev.target.parentNode.classList.toggle('picked', !!file); },
     onsubmit: (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
@@ -1923,7 +1931,7 @@ function viewAdd() {
   agreementFor && !amend ? h('div', { class: 'callout' },
     h('p', {}, `Rattachée à l’accord « ${agreementFor.title} », donné par ${agreementFor.mine ? nameOf(agreementFor.decision.author) : 'vous'} le ${fmtDay(dayKey(agreementFor.decision.created_at))} pour ≈\u00a0${formatEuros(agreementFor.amount_cents)}.`),
     (() => { const sp = agreementSpend(agreementFor, S.view.items); return sp.items.length ? h('p', { class: 'muted small' }, `Déjà rattaché : ${formatEuros(sp.spentCents)}.`) : null; })()) : null,
-  h('div', { class: 'seg' }, [['expense', 'Dépense'], S.recurrencesAvailable || income ? ['income', 'Revenu'] : null, ['settlement', 'Remboursement']].filter(Boolean).map(([k, l]) =>
+  h('div', { class: 'seg kind-seg' }, [['expense', 'Dépense'], S.recurrencesAvailable || income ? ['income', 'Revenu'] : null, ['settlement', 'Remboursement']].filter(Boolean).map(([k, l]) =>
     h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend || !!fromRec || !!d.refund_of, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
   h('section', { class: 'panel add-amount' },
     h('span', { class: 'payer' }, avatar(S.me, 'xs'), { expense: 'Payé par vous', income: 'Reçu par vous', settlement: `Versé par vous à ${o.display_name}` }[kind]),
@@ -1938,24 +1946,30 @@ function viewAdd() {
       settlement: d.fromBalance ? `C’est ce que vous devez encore. Si vous avez versé une autre somme à ${o.display_name}, corrigez le montant.`
         : `Un remboursement que vous avez fait à ${o.display_name}, par virement, en espèces…`,
     }[kind])),
+  result,
   shared || amend ? h('section', { class: 'panel add-fields' },
     shared ? field(income ? 'De quoi s’agit-il ?' : 'Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''),
       placeholder: income ? 'ex. Allocation de rentrée scolaire' : 'ex. Cantine novembre' })) : null,
+    shared ? h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
+      CATEGORIES.map((c) => pick('cat', c, c, v('cat', d.category || 'Autre') === c))) : null,
     shared ? childrenPicks(v('child', d.children || [])) : null,
+    shared ? h('div', {},
+      h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
+        h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })),
+      h('p', { class: 'hint' }, 'Les photos sont réduites et leur position GPS supprimée avant l’envoi.')) : null,
     agreements.length ? field('Accord (facultatif)', h('select', { name: 'agreement' },
       h('option', { value: '', selected: !v('agreement', d.agreement_id || '') }, 'Aucun'),
       agreements.map((t) => h('option', { value: t.id, selected: v('agreement', d.agreement_id || '') === t.id }, `${t.title} (≈\u00a0${formatEuros(t.amount_cents)})`))),
     'À choisir si vous avez décidé cette dépense ensemble. L’écart avec le montant prévu sera affiché.') : null,
     amend ? field('Motif de la correction (visible par l’autre parent)', h('input', { name: 'note', maxlength: 500, value: v('note', '') })) : null) : null,
-  result,
-  // Le reste a des valeurs par défaut raisonnables (aujourd'hui, « Autre », moitié-moitié) :
-  // replié, pour que l'ajout courant se limite à « combien » et « pour quoi ».
+  // Le reste a des valeurs par défaut raisonnables (aujourd'hui, moitié-moitié) : replié. La catégorie
+  // et la photo restent visibles, sinon elles seraient oubliées.
   h('details', {
     class: 'more', open: more,
     ontoggle: (ev) => { S.draft = { ...(S.draft || {}), kind, supersedes: amend, _more: ev.target.open }; },
   },
   h('summary', {}, 'Plus d’options', h('span', { class: 'hint block' }, shared
-    ? `Date, répétition mensuelle, catégorie, partage (moitié-moitié par défaut), ${income ? 'justificatif' : 'photo du ticket'}, note`
+    ? 'Date, répétition mensuelle, partage (moitié-moitié par défaut), note'
     : 'Date, libellé, note')),
   h('section', { class: 'panel add-fields' },
     shared ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
@@ -1966,17 +1980,12 @@ function viewAdd() {
         h('span', { class: 'hint block' }, 'Vous le retrouverez sur l’accueil le même jour chaque mois (le 28 au plus tard). Il suffira d’un clic pour l’enregistrer ou pour corriger le montant.'))) : null,
     amend ? null : field('Note (facultatif)', h('input', { name: 'note', maxlength: 500, value: v('note', d.note || '') }))),
   shared ? [
-    h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Catégorie'),
-      CATEGORIES.map((c) => pick('cat', c, c, v('cat', d.category || 'Autre') === c))),
     h('fieldset', { class: 'picks share-pick' }, h('legend', {}, income ? 'Part que vous gardez' : 'Votre part'),
       h('div', { class: 'share-row' }, PRESETS.map((p) => pick('sharep', p, `${p} %`, preset0 === p)), pick('sharep', 'autre', 'Autre', preset0 === 'autre')),
       h('label', { class: 'field share-custom' }, h('span', { class: 'lbl' }, income ? 'Part que vous gardez, en %' : 'Votre part, en %'),
         h('input', { name: 'share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: share0 })),
       h('span', { class: 'hint' }, income ? 'À 50 %, vous partagez moitié-moitié. À 0 %, tout revient à l’autre parent, qui devra valider ce partage.'
         : 'À 50 %, vous partagez moitié-moitié. À 0 %, l’autre parent vous rembourse tout. C’est lui qui validera ce partage.')),
-    h('label', { class: `file-pick${S.busy ? ' disabled' : ''}` }, icon('camera', 18), fileName,
-      h('input', { name: 'receipt', type: 'file', accept: 'image/*,application/pdf', class: 'visually-hidden' })),
-    h('p', { class: 'hint' }, 'Avant l’envoi, les photos sont réduites et leurs métadonnées (position GPS…) sont supprimées.'),
   ] : null),
   h('div', { class: 'add-foot' },
     h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : `Enregistrer et envoyer à ${o.display_name}`)));

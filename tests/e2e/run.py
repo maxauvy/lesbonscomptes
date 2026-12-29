@@ -101,8 +101,9 @@ with sync_playwright() as p:
     page.click('button:has-text("Retour")'); page.wait_for_selector('.seg button:has-text("Les miennes")')
     page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
     page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Pharmacie')
-    assert not page.is_visible('.cats-pick')  # options repliées par défaut
-    page.click('summary:has-text("Plus d’options")'); page.click('.cats-pick label:has-text("Santé")')
+    assert page.is_visible('.cats-pick') and page.is_visible('.file-pick') and not page.is_visible('.share-pick')  # catégorie et photo visibles, le reste replié
+    page.click('.cats-pick label:has-text("Santé")')
+    assert page.evaluate("document.querySelector('.add-result').getBoundingClientRect().bottom < innerHeight - 80")  # ce que l'autre devra : visible sans défiler
     assert 'Alice vous devra 17,25 €' in txt().replace('\u202f', ' ').replace('\xa0', ' '), txt()
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.seg button:has-text("Les miennes")'); page.wait_for_selector('.item')
@@ -193,7 +194,7 @@ with sync_playwright() as p:
     import zipfile, tempfile
     pdf = os.path.join(tempfile.mkdtemp(), 'ticket.pdf'); open(pdf, 'wb').write(b'%PDF-1.4 test')
     page.click('nav button:has-text("Accueil")'); page.click('nav .tab-add'); page.fill('input[name=amount]', '80'); page.fill('input[name=desc]', 'Lunettes : verres/monture')
-    page.click('summary:has-text("Plus d’options")'); page.set_input_files('input[name=receipt]', pdf)
+    page.set_input_files('input[name=receipt]', pdf); assert page.inner_text('.file-pick.picked') == 'ticket.pdf'
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.balance')
     page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Documents")')
     with page.expect_download() as dl: page.click('button:has-text("Sauvegarde complète")')
