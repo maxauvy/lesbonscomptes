@@ -87,7 +87,7 @@ const ERR = {
   threads_agreement_ok: 'Indiquez le montant prévu et la part de chacun.',
   threads_amount_only_agreements: 'Seules les demandes d’accord peuvent avoir un montant.',
   entries_refund_ok: 'Seul un revenu peut être rattaché à une dépense.',
-  no_pension: 'Aucune pension n’a été convenue pour ce mois. Mettez-vous d’abord d’accord sur son montant (Réglages → Pension alimentaire).',
+  no_pension: 'Aucune pension n’a été convenue pour ce mois. Mettez-vous d’abord d’accord sur son montant (Réglages → Nos règles).',
   not_the_payer: 'Seul le parent qui verse la pension peut enregistrer les versements.',
   bad_payer: 'Le parent qui verse doit faire partie de l’espace.',
   bad_pension: 'Vérifiez la pension : le montant (0 pour l’arrêter), le mois de début et le jour limite (entre 1 et 28).',
@@ -143,7 +143,7 @@ const LS = {
 };
 const S = {
   sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
-  view: null, digest: null, tab: 'home', filter: 'all', fcat: '', paneClosed: false, period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
+  view: null, digest: null, tab: 'home', part: 'rules', filter: 'all', fcat: '', paneClosed: false, period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
   threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
@@ -267,7 +267,7 @@ function teardown() {
   clearInterval(pollTimer);
   Object.assign(S, {
     user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
-    tab: 'home', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
+    tab: 'home', part: 'rules', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
     recurrences: [], recurrencesAvailable: false,
     household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
@@ -723,7 +723,7 @@ function viewCreate() {
           }
           for (const kid of String(fd.get('kids') || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean)) {
             const { error: e3 } = await S.sb.rpc('add_child', { p_name: kid });
-            if (e3) { flash('err', `« ${kid} » n’a pas été ajouté. Vous pourrez le faire dans Réglages → Enfants.`); break; }
+            if (e3) { flash('err', `« ${kid} » n’a pas été ajouté. Vous pourrez le faire dans Réglages → Nos règles.`); break; }
           }
           await loadHousehold();
         });
@@ -2113,6 +2113,7 @@ function statementSheet() {
     h('p', { class: 'hint' }, 'Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » (sur iPhone : Partager → Imprimer, puis Partager à nouveau).'));
 }
 
+const PARTS = [['rules', 'Nos règles'], ['docs', 'Documents'], ['account', 'Mon compte']];
 function viewSettings() {
   const o = other();
   const csv = () => download(new Blob([csvText()], { type: 'text/csv;charset=utf-8' }), `lesbonscomptes-${todayLocal()}.csv`);
@@ -2134,49 +2135,65 @@ function viewSettings() {
     });
     S.sheet = { type: 'import', result, fileName: file.name }; render();
   };
+  const part = PARTS.some(([k]) => k === S.part) ? S.part : 'rules';
+  const view = {
+    // Ce qui se décide à deux.
+    rules: () => [
+      h('section', { class: 'panel' }, h('h2', {}, 'Les deux parents'),
+        h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email,
+          m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
+        isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
+        h('p', { class: 'muted' }, 'Ces adresses ont été vérifiées à la connexion. Si l’une d’elles n’est pas celle de la bonne personne, cessez d’utiliser l’espace et parlez-en ensemble.')),
+      childrenPanel(), rulePanel(), closurePanel(), pensionPanel(), recurrencesPanel(),
+    ],
+    // Ce qui se garde ou se montre.
+    docs: () => [
+      h('section', { class: 'panel' }, h('h2', {}, 'Relevé'),
+        h('p', { class: 'muted small' }, 'Un document daté, à montrer à un médiateur ou à un avocat, sur la période de votre choix.'),
+        btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn')),
+      h('section', { class: 'panel' }, h('h2', {}, 'Sauvegarde'),
+        h('p', { class: 'muted small' }, 'Elle contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois.'),
+        btn('Sauvegarde complète (ZIP, avec les justificatifs)', backupZip, 'btn')),
+      h('section', { class: 'panel' }, h('h2', {}, 'Tableur (CSV)'),
+        h('p', { class: 'muted small' }, `L’import relit le même format que l’export. Seul ce que vous avez payé ou écrit est importé : les lignes ${deName(o.display_name)} sont ignorées. Tout reste ensuite « en attente » de sa validation.`),
+        h('div', { class: 'stack' },
+          btn('Exporter seulement le CSV', csv, 'btn'),
+          h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
+            h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })))),
+      // Pour les plus méfiants : deux codes à comparer de temps en temps entre parents.
+      h('details', { class: 'panel verify', open: S.verifyOpen, ontoggle: (ev) => { S.verifyOpen = ev.target.open; } }, h('summary', {}, 'Vérifier que rien n’a été modifié (avancé)'),
+        h('p', { class: 'muted' }, `Comparez ces codes avec ${o.display_name} de temps en temps, par exemple à chaque remboursement. S’ils sont identiques, vous avez exactement le même historique. Si quelqu’un modifiait une ancienne saisie, ils seraient différents.`),
+        h('h3', {}, 'Dépenses et remboursements'),
+        h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
+        h('p', { class: 'muted small' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''} pris en compte.`),
+        S.threadsAvailable ? [h('h3', {}, 'Questions et discussions'),
+          h('p', { class: 'digest ddigest' }, S.ddigest ? S.ddigest.short : '—'),
+          h('p', { class: 'muted small' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, changements de statut). Ce code est séparé, pour que les discussions ne modifient pas celui des dépenses.`)] : null),
+    ],
+    // Ce qui ne concerne que vous.
+    account: () => [
+      remindersPanel(), installPanel(),
+      h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
+        h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
+          const on = (document.documentElement.dataset.theme || 'auto') === k;
+          return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => setTheme(k) }, label);
+        })),
+        h('p', { class: 'muted small' }, '« Automatique » suit le réglage du téléphone ou de l’ordinateur. Ce choix ne s’applique qu’à cet appareil.')),
+      h('section', { class: 'panel' }, h('h2', {}, 'Connexion et aide'),
+        h('div', { class: 'stack' },
+          btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
+          btn('Revoir la visite guidée', startTour, 'btn'),
+          btn('Se déconnecter', () => {
+            if (S.queue.length && !confirm(`${S.queue.length > 1 ? `${S.queue.length} ajouts n’ont pas encore été envoyés et seront perdus` : 'Un ajout n’a pas encore été envoyé et sera perdu'}. Voulez-vous vraiment vous déconnecter ?`)) return;
+            LS.del('cache'); S.queue = []; saveQueue(); S.sb.auth.signOut();
+          }, 'btn danger'))),
+      h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')),
+    ],
+  }[part];
   return h('div', { class: 'stack settings' }, isWide() ? h('h1', { class: 'page-title' }, 'Réglages') : null,
-    h('section', { class: 'panel' }, h('h2', {}, 'Les deux parents'),
-      h('ul', { class: 'plain' }, S.members.map((m) => h('li', {}, h('strong', {}, m.display_name), m.user_id === S.user.id ? ' (vous)' : '', ' · ', m.email,
-        m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
-      isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
-      h('p', { class: 'muted' }, 'Ces adresses ont été vérifiées à la connexion. Si l’une d’elles n’est pas celle de la bonne personne, cessez d’utiliser l’espace et parlez-en ensemble.')),
-    childrenPanel(),
-    rulePanel(),
-    closurePanel(),
-    pensionPanel(),
-    remindersPanel(),
-    recurrencesPanel(),
-    installPanel(),
-    h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
-      h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
-        const on = (document.documentElement.dataset.theme || 'auto') === k;
-        return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => setTheme(k) }, label);
-      })),
-      h('p', { class: 'muted small' }, '« Automatique » suit le réglage du téléphone ou de l’ordinateur. Ce choix ne s’applique qu’à cet appareil.')),
-    h('section', { class: 'panel' }, h('h2', {}, 'Compte'),
-      h('div', { class: 'stack' },
-        btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn'),
-        btn('Sauvegarde complète (ZIP, avec les justificatifs)', backupZip, 'btn'),
-        btn('Exporter seulement le CSV', csv, 'btn'),
-        h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
-          h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })),
-        h('p', { class: 'muted small' }, `La sauvegarde ZIP contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois. Vous pouvez aussi importer un CSV au même format. Seul ce que vous avez payé ou écrit est importé : les lignes ${deName(o.display_name)} sont ignorées. Tout reste ensuite « en attente » de sa validation.`),
-        btn('Recevoir aussi les codes sur un autre téléphone', () => show('mfa-enroll', { returnTo: 'settings' }), 'btn'),
-        btn('Revoir la visite guidée', startTour, 'btn'),
-        btn('Se déconnecter', () => {
-          if (S.queue.length && !confirm(`${S.queue.length > 1 ? `${S.queue.length} ajouts n’ont pas encore été envoyés et seront perdus` : 'Un ajout n’a pas encore été envoyé et sera perdu'}. Voulez-vous vraiment vous déconnecter ?`)) return;
-          LS.del('cache'); S.queue = []; saveQueue(); S.sb.auth.signOut();
-        }, 'btn danger'))),
-    // Pour les plus méfiants : deux codes à comparer de temps en temps entre parents.
-    h('details', { class: 'panel verify', open: S.verifyOpen, ontoggle: (ev) => { S.verifyOpen = ev.target.open; } }, h('summary', {}, 'Vérifier que rien n’a été modifié (avancé)'),
-      h('p', { class: 'muted' }, `Comparez ces codes avec ${o.display_name} de temps en temps, par exemple à chaque remboursement. S’ils sont identiques, vous avez exactement le même historique. Si quelqu’un modifiait une ancienne saisie, ils seraient différents.`),
-      h('h3', {}, 'Dépenses et remboursements'),
-      h('p', { class: 'digest' }, S.digest ? S.digest.short : '—'),
-      h('p', { class: 'muted small' }, `${S.digest?.count ?? 0} événement${(S.digest?.count ?? 0) > 1 ? 's' : ''} pris en compte.`),
-      S.threadsAvailable ? [h('h3', {}, 'Questions et discussions'),
-        h('p', { class: 'digest ddigest' }, S.ddigest ? S.ddigest.short : '—'),
-        h('p', { class: 'muted small' }, `${S.ddigest?.count ?? 0} message${(S.ddigest?.count ?? 0) > 1 ? 's' : ''} (questions, réponses, changements de statut). Ce code est séparé, pour que les discussions ne modifient pas celui des dépenses.`)] : null),
-    h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')));
+    h('div', { class: 'seg set-seg', role: 'group', 'aria-label': 'Parties des réglages' }, PARTS.map(([k, label]) =>
+      h('button', { type: 'button', class: k === part ? 'on' : '', 'aria-pressed': String(k === part), onclick: () => { S.part = k; render(); } }, label))),
+    view());
 }
 
 // -- feuilles (détail / validation / annulation)
@@ -3101,7 +3118,7 @@ function render() {
     S.opener = null;
   }
   // Une autre page s'ouvre en haut ; un retour (« Retour », ajout terminé) retrouve sa position.
-  const place = S.screen === 'main' ? S.tab : S.screen;
+  const place = S.screen !== 'main' ? S.screen : S.tab === 'settings' ? `settings:${S.part}` : S.tab;
   if (S.shown && S.shown !== place) S.scrolls[S.shown] = y;
   window.scrollTo(0, S.shown === place ? y : S.keepScroll ? S.scrolls[place] ?? 0 : 0);
   S.shown = place; S.keepScroll = false;

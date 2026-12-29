@@ -740,7 +740,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
       if (names.length && !children) out.warnings.push({ line, reason: 'Enfants ignorés : pas encore activés sur la base de données.' });
       else if (names.length) {
         const unknown = names.filter((x) => !childOf.has(norm(x)));
-        if (unknown.length) out.warnings.push({ line, reason: `${unknown.length > 1 ? 'Prénoms ignorés' : 'Prénom ignoré'} : ${unknown.map((x) => `« ${x} »`).join(', ')}. Ajoutez-${unknown.length > 1 ? 'les' : 'le'} d’abord dans Réglages → Enfants.` });
+        if (unknown.length) out.warnings.push({ line, reason: `${unknown.length > 1 ? 'Prénoms ignorés' : 'Prénom ignoré'} : ${unknown.map((x) => `« ${x} »`).join(', ')}. Ajoutez-${unknown.length > 1 ? 'les' : 'le'} d’abord dans Réglages → Nos règles.` });
         const kids = [...new Set(names.map((x) => childOf.get(norm(x))).filter(Boolean))];
         if (kids.length) e.children = kids;
       }

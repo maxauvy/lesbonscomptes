@@ -65,7 +65,7 @@ with sync_playwright() as p:
         if not first: page.wait_for_selector('nav.tabbar')
 
     def logout():
-        page.click('nav button:has-text("Réglages")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+        page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     def add(amount, desc, cat, save_it=True):
         page.click('nav .tab-add'); page.fill('input[name=amount]', amount); page.fill('input[name=desc]', desc)
@@ -153,7 +153,7 @@ with sync_playwright() as p:
 
     # 7. Le relevé imprimable, tel qu'il sort à l'impression
     page.evaluate("() => { window.print = () => {}; }")
-    page.click('nav button:has-text("Réglages")'); page.click('button:has-text("Relevé imprimable")'); page.wait_for_selector('.sheet .st-preview')
+    page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Documents")'); page.click('button:has-text("Relevé imprimable")'); page.wait_for_selector('.sheet .st-preview')
     page.click('.sheet .pill:has-text("Cette année")'); page.click('.sheet button:has-text("Imprimer ou enregistrer en PDF")')
     page.set_viewport_size({'width': 794, 'height': 1123}); page.emulate_media(media='print'); page.wait_for_timeout(400)
     h = min(1123, page.evaluate("Math.ceil(document.querySelector('#print-root').getBoundingClientRect().height)") + 8)

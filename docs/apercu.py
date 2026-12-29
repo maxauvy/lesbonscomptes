@@ -36,7 +36,7 @@ with sync_playwright() as p:
         page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
 
     def logout():
-        page.click('nav button:has-text("Réglages")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+        page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     def add(amount, desc, cat):
         page.click('nav .tab-add'); page.fill('input[name=amount]', amount); page.fill('input[name=desc]', desc)

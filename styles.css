@@ -608,7 +608,7 @@ details.more[open] > * + * { margin-top: 1rem; }
   .pane .add-foot { position: sticky; bottom: -1.2rem; margin: 1rem -1.3rem 0; padding: .75rem 1.3rem; background: var(--surface); }
 
   /* Réglages : les panneaux sur deux colonnes */
-  .settings { columns: 2; column-gap: 1.5rem; } .settings > .page-title { column-span: all; } .settings > * { break-inside: avoid; margin: 0 0 1.2rem; }
+  .settings { columns: 2; column-gap: 1.5rem; } .settings > .page-title, .settings > .set-seg { column-span: all; } .settings > .set-seg { max-width: 30rem; } .settings > * { break-inside: avoid; margin: 0 0 1.2rem; }
 
   .tour-bubble.beside { transform: none; }
 }

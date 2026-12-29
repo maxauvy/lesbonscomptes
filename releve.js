@@ -158,6 +158,6 @@ export function statementDocument(st, ctx) {
         ` (${ctx.digest?.count ?? 0} événements, tout l’historique).`),
       ctx.digest?.hex ? h('p', { class: 'rl-muted rl-mono' }, `Empreinte complète (SHA-256 chaînée) : ${ctx.digest.hex}`) : null,
       h('p', { class: 'rl-muted' }, 'Ce code est calculé à partir de tout l’historique (saisies, corrections, validations). Les deux parents voient le même tant que rien n’a été modifié. '
-        + 'En le comparant avec celui qu’affiche l’application de l’autre parent (Réglages → Vérifier que rien n’a été modifié), on peut confirmer que ce relevé n’a pas été retouché.'),
+        + 'En le comparant avec celui qu’affiche l’application de l’autre parent (Réglages → Documents → Vérifier que rien n’a été modifié), on peut confirmer que ce relevé n’a pas été retouché.'),
       h('p', { class: 'rl-muted' }, 'Document établi automatiquement à partir des saisies et des validations des deux parents. Il ne remplace ni un accord, ni une décision de justice.')));
 }

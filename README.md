@@ -20,7 +20,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 
 ### Au quotidien
 - **Dépenses** : chacun note ce qu'il a payé lui-même, avec sa part (moitié-moitié par défaut) et un justificatif s'il le souhaite. L'autre parent valide, ou répond « Pas d'accord » en disant pourquoi. Seul ce qui est validé entre dans le solde. Ce qui attend une réponse est montré à part, et ce qui a reçu un « Pas d'accord » est mis de côté.
-- **Plusieurs enfants** : à partir de deux prénoms dans *Réglages → Enfants*, chaque dépense ou revenu peut indiquer le ou les enfants concernés. On peut ensuite filtrer les dépenses par enfant, et faire un relevé pour un seul. C'est facultatif, et la liste est commune aux deux parents.
+- **Plusieurs enfants** : à partir de deux prénoms dans *Réglages → Nos règles*, chaque dépense ou revenu peut indiquer le ou les enfants concernés. On peut ensuite filtrer les dépenses par enfant, et faire un relevé pour un seul. C'est facultatif, et la liste est commune aux deux parents.
 - **Recherche** : en haut de *Dépenses*, par mot (description, catégorie, enfant, note, parent, mois…) ou par montant, sans se soucier des accents. Le nombre de résultats et le total dépensé s'affichent.
 - **Revenus** : une somme reçue pour les enfants (allocation CAF…) se note aussi. Celui qui l'a reçue en doit sa part à l'autre.
 - **Remboursements entre parents** : un virement fait à l'autre se note de la même façon, et l'autre en confirme la réception.
@@ -32,9 +32,9 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Hors ligne**, les ajouts sont gardés sur le téléphone et partent au retour du réseau.
 
 ### L'argent qui revient chaque mois
-- **Opérations mensuelles** : une dépense ou un revenu régulier (cantine, assurance, allocations) peut vous être reproposé chaque mois sur l'accueil. Un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul. La liste se trouve dans *Réglages → Chaque mois*.
+- **Opérations mensuelles** : une dépense ou un revenu régulier (cantine, assurance, allocations) peut vous être reproposé chaque mois sur l'accueil. Un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul. La liste se trouve dans *Réglages → Nos règles*.
 - **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : depuis une dépense, « Remboursement reçu ». Le parent qui a été remboursé l'enregistre, et le remboursement se partage comme la dépense, si bien qu'au final seul le reste à charge est partagé.
-- **Pension alimentaire**, suivie à part du solde des frais. L'un propose les modalités dans *Réglages* (qui verse, combien, depuis quel mois, avant quel jour), l'autre les accepte. Chaque mois, le parent qui verse enregistre son virement, en une ou plusieurs fois, et l'autre confirme l'avoir reçu. Les retards apparaissent sur l'accueil et dans le relevé. Une révision s'applique à partir du mois choisi, sans toucher aux mois d'avant.
+- **Pension alimentaire**, suivie à part du solde des frais. L'un propose les modalités dans *Réglages → Nos règles* (qui verse, combien, depuis quel mois, avant quel jour), l'autre les accepte. Chaque mois, le parent qui verse enregistre son virement, en une ou plusieurs fois, et l'autre confirme l'avoir reçu. Les retards apparaissent sur l'accueil et dans le relevé. Une révision s'applique à partir du mois choisi, sans toucher aux mois d'avant.
 
 ### Décider ensemble
 - **Accord avant de dépenser**, pour les frais exceptionnels : dans *Questions*, « Accord » (pour quoi, montant prévu, votre part, réponse souhaitée avant le…). Seul l'autre parent répond, « D'accord » ou « Pas d'accord » avec une raison. Une fois l'accord donné, chacun peut y rattacher une ou plusieurs dépenses, qui se valident comme les autres. Chaque dépense affiche l'écart avec le montant prévu (« dans l'accord », « 40 € au-dessus »), sans marge imposée : c'est à l'autre parent de juger. L'accord lui-même ne compte dans aucun solde.
@@ -42,10 +42,10 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Arrêter les comptes** : par exemple chaque mois, l'un propose « comptes arrêtés au 30/11, avec tel solde », l'autre accepte. Tout ce qui précède est alors figé : plus rien ne s'ajoute, ne se corrige ni ne se conteste avant cette date. C'est possible une fois que plus rien n'attend de réponse sur la période.
 
 ### Garder une trace
-- **Rappels par e-mail** quand quelque chose attend votre réponse depuis plus d'un jour, puis tous les 3 jours au plus, et 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages*.
+- **Rappels par e-mail** quand quelque chose attend votre réponse depuis plus d'un jour, puis tous les 3 jours au plus, et 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages → Mon compte*.
 - **Relevé imprimable** (PDF) sur une période, et **sauvegarde complète** (ZIP, avec les photos des justificatifs) : voir [plus bas](#relevé-imprimable-et-sauvegarde-complète).
-- **Export et import CSV**, et deux **codes de vérification** à comparer de temps en temps entre parents, pour s'assurer que personne n'a modifié le passé (*Réglages → Vérifier que rien n'a été modifié*).
-- **Installation sur le téléphone ou l'ordinateur** : un « Conseil », en bas de l'accueil, explique le geste selon l'appareil. Une fois fermé, il reste dans *Réglages*. Avec Chrome, Edge ou Samsung Internet, un bouton « Installer » suffit. Sur iPhone et iPad : *Partager → Sur l'écran d'accueil*. Avec Safari sur Mac : *Fichier → Ajouter au Dock*. Sur iPhone et sur Mac, il faut se reconnecter une fois dans l'application installée.
+- **Export et import CSV**, et deux **codes de vérification** à comparer de temps en temps entre parents, pour s'assurer que personne n'a modifié le passé (*Réglages → Documents → Vérifier que rien n'a été modifié*).
+- **Installation sur le téléphone ou l'ordinateur** : un « Conseil », en bas de l'accueil, explique le geste selon l'appareil. Une fois fermé, il reste dans *Réglages → Mon compte*. Avec Chrome, Edge ou Samsung Internet, un bouton « Installer » suffit. Sur iPhone et iPad : *Partager → Sur l'écran d'accueil*. Avec Safari sur Mac : *Fichier → Ajouter au Dock*. Sur iPhone et sur Mac, il faut se reconnecter une fois dans l'application installée.
 
 ---
 
@@ -124,7 +124,7 @@ La page d'accueil explique l'application avant toute inscription : comment ça m
 
 **Parent 1**
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
-2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Recevoir aussi les codes sur un autre téléphone » dans Réglages**, pour ne pas être bloqué en cas de perte du téléphone.
+2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Recevoir aussi les codes sur un autre téléphone » dans Réglages → Mon compte**, pour ne pas être bloqué en cas de perte du téléphone.
 3. Crée l'espace partagé en indiquant le **prénom** (provisoire) et l'**e-mail de l'autre parent** (vérifiez-le bien).
 4. Peut **commencer tout de suite**, sans attendre l'autre parent : tout ce qu'il saisit reste en attente de validation. L'encart « Inviter » de l'accueil propose un **message tout prêt** (lien + étapes) à envoyer par SMS, WhatsApp ou e-mail. L'invitation est prolongée de 7 jours à chaque écriture, et peut être renouvelée depuis cet encart.
 
@@ -155,7 +155,7 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 
 ## Relevé imprimable et sauvegarde complète
 
-**Réglages → Relevé imprimable (PDF)** : on choisit une période (tout, cette année, l'année dernière, le mois dernier, ou deux dates), puis *Imprimer ou enregistrer en PDF*. Le relevé, présentable à un tiers (médiateur, avocat…), contient :
+**Réglages → Documents → Relevé imprimable (PDF)** : on choisit une période (tout, cette année, l'année dernière, le mois dernier, ou deux dates), puis *Imprimer ou enregistrer en PDF*. Le relevé, présentable à un tiers (médiateur, avocat…), contient :
 - une synthèse : solde au début et à la fin de la période, ce que chacun a payé et ce qui reste à sa charge après partage, les remboursements ;
 - les dépenses et remboursements validés, avec **qui les a validés et quand** (ou « d'office ») ;
 - ce qui attend une validation, les « Pas d'accord » avec leur motif, et ce qui a été annulé ;
@@ -163,7 +163,7 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 
 À partir de deux enfants, le relevé peut se limiter à **un seul enfant** : ses dépenses et revenus, avec ce que chacun a payé et ce qui reste à sa charge. Une dépense commune à plusieurs enfants y figure en entier. Il n'indique pas de solde, car les remboursements entre parents portent sur l'ensemble des frais, et il signale combien de dépenses n'ont pas d'enfant précisé.
 
-**Réglages → Sauvegarde complète (ZIP)** télécharge une archive avec :
+**Réglages → Documents → Sauvegarde complète (ZIP)** télécharge une archive avec :
 - `LISEZMOI.txt` ;
 - le **CSV** décrit ci-dessous, réimportable ;
 - `releve-AAAA-MM-JJ.html` : le relevé de tout l'historique, à ouvrir dans un navigateur, avec des liens vers les justificatifs ;
@@ -173,7 +173,7 @@ Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque m
 
 ## Exporter et importer (CSV)
 
-**Réglages → Exporter en CSV seul** produit le même CSV que dans la sauvegarde, sans les justificatifs : dépenses et remboursements en cours, puis chaque question ou tâche suivie de ses réponses. **Réglages → Importer un CSV** relit exactement ce format. Séparateur `;`, virgule décimale, dates `AAAA-MM-JJ` (ou `JJ/MM/AAAA` à l'import).
+**Réglages → Documents → Exporter seulement le CSV** produit le même CSV que dans la sauvegarde, sans les justificatifs : dépenses et remboursements en cours, puis chaque question ou tâche suivie de ses réponses. **Réglages → Documents → Importer un CSV** relit exactement ce format. Séparateur `;`, virgule décimale, dates `AAAA-MM-JJ` (ou `JJ/MM/AAAA` à l'import).
 
 | Colonne | Dépense | Remboursement | Question / Tâche | Réponse |
 |---|---|---|---|---|
@@ -197,7 +197,7 @@ Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque m
 - Une réponse vise une question déjà présente (ou plus haut dans le fichier) ; sinon elle est ignorée, et il suffit de réimporter le fichier plus tard. Les changements de statut (répondue, faite, retirée) ne s'importent pas : ils se font dans l'application.
 - Rien ne s'efface : ce qui a été importé par erreur s'annule une par une.
 
-**Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs pour deux enfants, plus des questions, des tâches et leurs réponses. Ajoutez d'abord **Léa** et **Tom** dans *Réglages → Enfants* (sinon les prénoms sont ignorés), puis importez **dans cet ordre** :
+**Données de démonstration** : `demo/demo-parent-1.csv` et `demo/demo-parent-2.csv`, environ 4 mois de frais fictifs pour deux enfants, plus des questions, des tâches et leurs réponses. Ajoutez d'abord **Léa** et **Tom** dans *Réglages → Nos règles* (sinon les prénoms sont ignorés), puis importez **dans cet ordre** :
 1. le parent qui a créé l'espace importe `demo-parent-1.csv` (ses réponses sont ignorées : les questions de l'autre n'existent pas encore) ;
 2. l'autre parent importe `demo-parent-2.csv` ;
 3. le premier parent **réimporte** `demo-parent-1.csv` : seules ses réponses sont ajoutées, le reste est reconnu comme déjà présent.
@@ -230,7 +230,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ## Limites à connaître honnêtement
 
-1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, le **code de vérification des dépenses** (*Réglages → Vérifier que rien n'a été modifié*, techniquement une empreinte du journal) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Un second code, pour les **discussions**, fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas le premier. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
+1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, le **code de vérification des dépenses** (*Réglages → Documents → Vérifier que rien n'a été modifié*, techniquement une empreinte du journal) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Un second code, pour les **discussions**, fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas le premier. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
 2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Faites une **sauvegarde complète (ZIP)** chaque mois, elle contient aussi les justificatifs, et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
