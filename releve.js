@@ -115,7 +115,8 @@ export function statementDocument(st, ctx) {
       st.child ? h('p', { class: 'rl-period' }, `Dépenses et revenus pour ${st.child}`) : null,
       h('p', { class: 'rl-period' }, `Période ${period}`),
       h('p', { class: 'rl-muted' }, `Parents : ${p[1]?.display_name} (${p[1]?.email}) et ${p[2]?.display_name} (${p[2]?.email}). `
-        + `Établi le ${stamp(ctx.now || new Date().toISOString())} par ${ctx.me.display_name}.`)),
+        + `Établi le ${stamp(ctx.now || new Date().toISOString())} par ${ctx.me.display_name}.`
+        + (ctx.endedAt ? ` Espace fermé d’un commun accord le ${stamp(ctx.endedAt)}.` : ''))),
 
     h('section', { class: 'rl-summary' },
       h('h2', {}, 'Synthèse'),

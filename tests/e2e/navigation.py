@@ -274,6 +274,48 @@ with sync_playwright() as p:
     assert len(f) == 1 and '<script' not in x and titles[0] in x and f[0] in z.read('LISEZMOI.txt').decode()
     m.context.close(); print('Échanges imprimables OK')
 
+    # --- Fermer l'espace : rien en attente, proposé, accepté par l'autre, lecture seule partout, puis rouvert
+    m = start(390, 844)
+    def relog(email):
+        go(m, 'Réglages'); part(m, 'Mon compte'); m.click('button:has-text("Se déconnecter")'); login(m, email); m.wait_for_timeout(300)
+        if m.locator('.tour').count(): m.keyboard.press('Escape'); m.wait_for_selector('.tour', state='detached')
+    def rules(): go(m, 'Réglages'); part(m, 'Nos règles')
+    def fits(): assert m.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    def spaced():      # aucun encart collé au précédent
+        gaps = m.evaluate("(() => { const p = [...document.querySelectorAll('.settings .panel')].map((x) => x.getBoundingClientRect()); return p.slice(1).map((r, i) => Math.round(r.top - p[i].bottom)); })()"); assert min(gaps) >= 8, gaps
+    rules(); spaced()
+    assert 'encore une réponse' in m.inner_text('.end-panel') and m.locator('.end-panel button:has-text("Proposer")').count() == 0
+    m.evaluate('''() => { const d = JSON.parse(localStorage.fake_db); const done = new Set([...d.reviews.map((r) => r.entry_id), ...d.entries.map((e) => e.supersedes)]);
+      for (const e of d.entries) if (e.kind !== 'void' && !done.has(e.id)) d.reviews.push({ id: crypto.randomUUID(), entry_id: e.id, household_id: e.household_id, decision: 'accepted', comment: null, created_at: '2026-12-19T10:00:00Z',
+        reviewer: d.members.find((x) => x.user_id !== e.author).user_id }); localStorage.fake_db = JSON.stringify(d); }''')
+    m.reload(); m.wait_for_selector('nav.tabbar'); rules(); m.click('.end-panel summary:has-text("Préparer")'); m.wait_for_timeout(200)
+    t = m.inner_text('.end-panel'); assert 'solde sera figé' in t and 'échanges en cours resteront sans suite' in t, t
+    m.locator('.end-panel').screenshot(path=f'{OUT}/100-fermer.png'); m.click('.end-panel button:has-text("Proposer à Julien")'); m.wait_for_selector('.end-panel:has-text("En attente de la réponse de Julien")')
+    relog('julien@exemple.fr'); assert 'Camille propose de fermer' in m.inner_text('.end-callout'); m.evaluate('scrollTo(0, 0)'); m.screenshot(path=f'{OUT}/101-fermer-proposition.png'); fits()
+    m.click('.end-callout button:has-text("Accepter et fermer")'); m.wait_for_selector('.ended-card'); m.wait_for_timeout(200); m.screenshot(path=f'{OUT}/102-ferme-accueil.png')
+    # Plus aucun bouton d'écriture, nulle part
+    assert m.locator('.tab-add').count() == 0 and m.locator('nav.tabbar button').count() == 4 and m.locator('.badge').count() == 0
+    WRITE = ('Noter un remboursement', 'Verser', 'Valider', 'Pas d’accord', 'Corriger', 'Annuler', 'Poser une question', 'Confier une tâche', 'Demander un accord', 'Importer un CSV', 'Remboursement reçu')
+    def no_write(where):
+        got = [x for x in m.locator('button:enabled, label.btn').all_inner_texts() if any(w in x for w in WRITE)]; assert not got, (where, got)
+        fits()
+    no_write('accueil'); go(m, 'Dépenses'); m.click('.status-seg button:has-text("Tout")') if m.locator('.status-seg button:has-text("Tout")').count() else None
+    m.locator('.item-btn').first.click(); assert 'Cet espace est fermé' in m.inner_text('.sheet'); no_write('fiche'); m.keyboard.press('Escape')
+    go(m, 'Échanges'); no_write('échanges'); m.locator('.item-btn').first.click(); assert m.locator('textarea[name=reply]').count() == 0 and 'Cet espace est fermé' in m.inner_text('.chat-foot'); m.keyboard.press('Escape')
+    rules(); assert m.locator('.rules button:enabled, .rules input:enabled, .rules select:enabled').count() == 0 and m.locator('.rules .panel').count() == 6; no_write('règles')
+    assert m.locator('.rules button:visible, .rules form:visible').count() == 0; spaced()
+    m.evaluate('scrollTo(0, 0)'); m.screenshot(path=f'{OUT}/103-ferme-reglages.png', full_page=True)
+    part(m, 'Documents'); no_write('documents'); m.evaluate("window.print = () => {}"); m.click('button:has-text("Relevé imprimable")'); m.click('.sheet button:has-text("Imprimer")')
+    assert 'Espace fermé d’un commun accord le' in m.evaluate("document.querySelector('#print-root').textContent"); m.keyboard.press('Escape')
+    with m.expect_download(): m.click('button:has-text("Sauvegarde complète")')
+    m.set_viewport_size({'width': 1440, 'height': 900}); rules(); m.evaluate('scrollTo(0, 0)'); m.screenshot(path=f'{OUT}/105-ferme-regles-large.png', full_page=True); go(m, 'Accueil'); m.wait_for_timeout(200); fits(); assert m.locator('.tab-add').count() == 0; m.screenshot(path=f'{OUT}/104-ferme-large.png'); m.set_viewport_size({'width': 320, 'height': 700})
+    for x in ('Accueil', 'Dépenses', 'Échanges'): go(m, x); fits()
+    # Rouvrir : proposé par l'un, accepté par l'autre
+    rules(); fits(); m.click('.end-panel button:has-text("Proposer de rouvrir")'); m.wait_for_selector('.end-panel:has-text("En attente de la réponse de Camille")')
+    m.set_viewport_size({'width': 390, 'height': 844}); relog('camille@exemple.fr'); m.click('.end-callout button:has-text("Rouvrir")'); m.wait_for_selector('.tab-add'); assert m.locator('.ended-card').count() == 0
+    rules(); m.click('.end-panel summary:has-text("Étapes (4)")'); assert 'Vous avez accepté la réouverture' in m.inner_text('.end-panel')
+    m.context.close(); print('Fermer et rouvrir OK')
+
     # Déconnexion : retour ne rouvre rien
     go(g, 'Réglages'); part(g, 'Mon compte'); g.click('button:has-text("Se déconnecter")'); g.wait_for_selector('input[name=email]'); g.wait_for_timeout(300)
     assert g.locator('nav.tabbar').count() == 0
