@@ -121,7 +121,30 @@ Le schéma programme déjà l'envoi, chaque matin à 7 h UTC (`pg_cron`, appel H
 
 Changer la clé : `select vault.update_secret((select id from vault.secrets where name = 'brevo_api_key'), 'xkeysib-…');`. Changer l'heure (UTC) : relancer `cron.schedule` avec le même nom et une autre heure.
 
-### 7. Première connexion (à faire ensemble, 5 minutes)
+### 7. Activer les notifications (facultatif, 15 minutes)
+Une notification sur le téléphone regroupe ce qui attend une réponse : dépenses à valider, « Pas d'accord », échanges, propositions. Elle part **5 minutes après la dernière saisie** de l'autre parent (15 minutes au plus après la première), jamais entre **21 h et 8 h** (heure de Paris : tout part alors à 8 h), et n'indique ni montant ni libellé. Ce qui est annulé ou traité entre-temps n'est pas annoncé. Sans cette étape, l'application fonctionne et ne les propose pas.
+
+1. **Clés** : `node supabase/cles-push.mjs` affiche une clé **publique** et deux blocs **secrets**. Rien n'est écrit sur le disque. À ne faire qu'une fois : changer de clés oblige chacun à réactiver ses notifications.
+2. **`config.js`** : copiez-y la clé publique (`VAPID_PUBLIC_KEY`), puis publiez. Les blocs secrets ne vont **jamais** dans le dépôt.
+3. **Fonction serveur**, dans un terminal, à la racine du dépôt (`VOTRE-PROJET` = le début de l'URL Supabase) :
+   ```bash
+   npx supabase login
+   # ici, la commande « secrets set » affichée par le script (bloc 2), avec l'adresse de votre application
+   npx supabase functions deploy push --project-ref VOTRE-PROJET --no-verify-jwt --use-api
+   ```
+   `--no-verify-jwt` est nécessaire : c'est la base qui appelle la fonction, pas un parent connecté. La fonction refuse tout appel sans le secret partagé.
+4. **SQL Editor** : les deux lignes du bloc 3 (secret dans le Vault, adresse de la fonction).
+5. **Essayer** sur chaque téléphone : *Réglages → Mon compte → Notifications → Activer sur cet appareil*, puis *Envoyer un test*. Sur **iPhone** (iOS 16.4 ou plus récent), l'application doit d'abord être installée sur l'écran d'accueil et ouverte depuis son icône.
+6. **Allumer l'envoi automatique**, une fois les tests reçus : `update private.push_settings set auto = true;` (et `false` pour tout arrêter).
+
+**Si rien n'arrive** :
+- Les derniers envois et la réponse, appareil par appareil (201 = accepté ; gardée quelques heures) :
+  `select l.sent_at, l.kind, l.devices, r.status_code, r.content, r.error_msg from private.push_log l left join net._http_response r on r.id = l.request_id order by l.sent_at desc limit 10;`
+  Un `status_code` 401 : le secret du Vault et celui de la fonction diffèrent. 500 : il manque un secret à la fonction. Un appareil à 403 : la clé de `config.js` et `VAPID_JWK` ne vont pas ensemble.
+- Le test arrive, mais pas le reste : `select jobname, schedule from cron.job;` doit montrer `notifications`. Sinon, relancez `select cron.schedule('notifications', '* * * * *', 'select private.send_pushes()');`. Ce qui attend de partir : `select * from private.push_queue;`.
+- Accepté, mais invisible : regardez les réglages de notification du téléphone (mode Concentration, « Ne pas déranger », économie de batterie).
+
+### 8. Première connexion (à faire ensemble, 5 minutes)
 La page d'accueil explique l'application avant toute inscription : comment ça marche, ce qui est garanti, les étapes de l'inscription (dont l'application de codes et pourquoi) et une courte FAQ. À la première arrivée dans l'application, une **visite guidée** en 5 bulles montre le solde, le bouton +, les dépenses, les questions et les réglages ; elle peut être passée, et revue dans *Réglages*.
 
 **Parent 1**
@@ -153,6 +176,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/012_accords.sql`** (après la 011) : l'accord avant de dépenser. Sans elle, l'application fonctionne, sans « Demander un accord » dans *Échanges*.
 - **`supabase/migrations/013_enfants.sql`** (après la 012) : la liste des enfants, et le choix d'un ou plusieurs enfants par dépense. Sans elle, l'application fonctionne, sans ce choix.
 - **`supabase/migrations/014_partage_par_categorie.sql`** (après la 013) : le partage convenu par catégorie, et le bon chemin vers les réglages dans les e-mails de rappel. Sans elle, l'application fonctionne, sans ce réglage.
+- **`supabase/migrations/015_notifications.sql`** (après la 014) : les notifications, puis l'étape 7 de l'installation. Sans elle, l'application fonctionne et ne les propose pas.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -228,6 +252,8 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Lire les données d'un autre espace / sans compte | **Refusé** (RLS ; rôle anonyme sans aucun droit) |
 | Se connecter avec seulement l'accès à la boîte mail de l'autre | **Refusé** : sans le second facteur (téléphone de l'autre), impossible de se connecter, de valider ou de lire l'espace. Seuls les **rappels par e-mail** déjà reçus montrent les libellés et montants alors en attente ; chacun peut couper les siens |
 | Couper les rappels de l'autre, ou lire la clé et la configuration d'envoi | **Refusé** : chacun ne règle que ses propres rappels ; clé (Vault) et configuration (schéma `private`) hors de portée de l'API |
+| Voir ou supprimer les appareils de l'autre, lui envoyer une notification de son cru, ou lire le secret d'envoi | **Refusé** : chacun ne voit et ne gère que ses appareils, le texte est toujours écrit par la base, le secret (Vault) et la configuration sont hors de portée de l'API |
+| Lire les notifications de l'autre sur un appareil partagé | **Évité** : se déconnecter désabonne l'appareil, et un appareil n'appartient qu'à un seul compte à la fois |
 | Changer après coup l'enfant concerné par une dépense | **Impossible** : le prénom est enregistré avec la dépense, qui ne se modifie pas. Chaque parent peut compléter ou réduire la liste des prénoms proposés, mais cela ne change rien aux dépenses passées |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
@@ -238,16 +264,16 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Faites une **sauvegarde complète (ZIP)** chaque mois, elle contient aussi les justificatifs, et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
-6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente.
+6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
 
 ## Idées pour la suite
-Notifications instantanées (nouvelle question, réponse reçue), export des discussions, fermeture de l'espace.
+Export des discussions, fermeture de l'espace.
 
 ## Développement
 
 ```bash
 npm install
-npm test            # 103 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 114 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
@@ -265,8 +291,8 @@ Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mo
 
 **Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Julien, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
 
-**Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et le parcours complet dans Chromium (job « Parcours complet dans un navigateur »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les deux vérifications.
+**Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et les parcours dans Chromium (job « Parcours complet dans un navigateur »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les deux vérifications.
 
 `vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`.
 
-Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `app.js` (interface) · `sw.js` (hors ligne) · `tests/`.
+Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `tests/`.
