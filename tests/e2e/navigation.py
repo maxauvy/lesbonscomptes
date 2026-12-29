@@ -168,7 +168,8 @@ with sync_playwright() as p:
         db.entries.push({ ...base, id: crypto.randomUUID(), spent_on: `${k}-12`, amount_cents: 9000 + i * 2100, author: db.members[i % 2].user_id, description: `Ancienne ${k}` }));
       localStorage.fake_db = JSON.stringify(db); }""")
     m.reload(); m.wait_for_selector('nav.tabbar'); go(m, 'Dépenses'); assert m.locator('.chart').count() == 0
-    m.click('text=Voir le bilan'); assert m.locator('.chart').count() == 2 and tab(m) == 'Dépenses' and 'En moyenne' in m.inner_text('.mc-read')
+    m.click('text=Voir le bilan'); m.mouse.move(5, 5); m.wait_for_timeout(150)      # sinon la souris peut survoler un mois, selon la police
+    assert m.locator('.chart').count() == 2 and tab(m) == 'Dépenses' and 'En moyenne' in m.inner_text('.mc-read')
     cols = m.locator('.mc-col'); assert cols.count() == 12, cols.count()
     m.screenshot(path=f'{OUT}/89-bilan.png', full_page=True)
     # Graduations en face des lignes, et rien ne bouge quand on choisit un mois
@@ -194,6 +195,51 @@ with sync_playwright() as p:
     assert m.locator('.pane').count() == 0; m.emulate_media(color_scheme='dark'); m.wait_for_timeout(300); m.screenshot(path=f'{OUT}/92-bilan-sombre.png')
     m.locator('.cat summary').first.click(); m.click('.cat-go'); assert m.locator('table.journal').count() == 1 and m.locator('.pane .sheet').count() == 1
     m.context.close(); print('Bilan OK')
+
+    # --- Partage par catégorie : Camille propose, Julien accepte, la saisie est préremplie des deux côtés
+    m = start(390, 844)
+    norm = lambda t: t.replace('\u202f', ' ').replace('\xa0', ' ')
+    def relog(email):
+        go(m, 'Réglages'); part(m, 'Mon compte'); m.click('button:has-text("Se déconnecter")'); m.wait_for_selector('input[name=email]'); login(m, email); m.wait_for_timeout(300)
+        if m.locator('.tour').count(): m.keyboard.press('Escape'); m.wait_for_selector('.tour', state='detached')
+    go(m, 'Réglages'); pan = m.locator('.shares-panel'); assert 'moitié-moitié par défaut' in pan.inner_text()
+    pan.locator('summary').click(); m.fill('.share-line:has-text("Santé") input', '70'); m.fill('.share-line:has-text("Garde") input', '0')
+    assert 'Julien : 30 %' in norm(m.inner_text('.share-line:has-text("Santé")'))
+    m.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); m.wait_for_timeout(300); assert m.is_visible('.share-line') and m.input_value('.share-line:has-text("Santé") input') == '70'      # rafraîchissement
+    pan.scroll_into_view_if_needed(); m.screenshot(path=f'{OUT}/93-partage-propose.png', full_page=True)
+    for width in (320, 1080):
+        m.set_viewport_size({'width': width, 'height': 844}); m.evaluate("document.body.style.fontFamily = 'Verdana, \"DejaVu Sans\"'"); m.wait_for_timeout(120)
+        out = m.evaluate("[...document.querySelectorAll('.shares-panel *')].filter((e) => e.getBoundingClientRect().right > document.querySelector('.shares-panel').getBoundingClientRect().right + .5).map((e) => e.className + e.textContent.slice(0, 30))")
+        assert not out and m.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, out)
+    m.evaluate("document.body.style.fontFamily = ''"); m.set_viewport_size({'width': 390, 'height': 844})
+    m.click('button:has-text("Proposer à Julien")'); m.wait_for_selector('.banner.ok:has-text("Proposition envoyée")')
+    assert 'En attente de la réponse de Julien' in pan.inner_text() and pan.locator('button:has-text("Accepter")').count() == 0
+    m.click('nav .tab-add'); m.click('.cats-pick label:has-text("Santé")'); assert m.input_value('input[name=share]') == '50'; m.click('button:has-text("Retour")')      # pas encore acceptée
+    relog('julien@exemple.fr'); t = norm(m.inner_text('.shares-callout'))
+    assert 'Santé : vous 30 %, Camille 70 % (aujourd’hui : moitié-moitié)' in t and 'Garde : vous 100 %, Camille 0 %' in t and 'Loisirs' not in t, t
+    m.locator('.shares-callout').scroll_into_view_if_needed(); m.screenshot(path=f'{OUT}/94-partage-accueil.png')
+    m.click('.shares-callout button:has-text("Accepter")'); m.wait_for_selector('.banner.ok:has-text("Partage enregistré")'); assert m.locator('.shares-callout').count() == 0
+    # Saisie : la catégorie choisit la part, sauf si on en a choisi une soi-même
+    def amount(v): m.fill('input[name=amount]', v)
+    m.click('nav .tab-add'); amount('100'); m.click('.cats-pick label:has-text("Santé")'); r = norm(m.inner_text('.add-result'))
+    assert 'Camille vous devra 70,00 €' in r and '30 %, partage convenu pour « Santé »' in r, r
+    m.click('.cats-pick label:has-text("Garde")'); assert m.evaluate("document.querySelector('[name=sharep]:checked').value") == 'autre' and m.input_value('input[name=share]') == '100'
+    m.click('.cats-pick label:has-text("Loisirs")'); assert 'Camille vous devra 50,00 €' in norm(m.inner_text('.add-result')) and 'convenu' not in m.inner_text('.add-result')
+    m.click('.cats-pick label:has-text("Santé")'); m.click('summary:has-text("Plus d’options")'); m.click('.share-pick label:has-text("50 %")')
+    m.click('.cats-pick label:has-text("Garde")'); m.click('.cats-pick label:has-text("Santé")'); r = norm(m.inner_text('.add-result'))
+    assert '50,00 €' in r and '50 %, au lieu des 30 % convenus' in r, r
+    m.screenshot(path=f'{OUT}/95-partage-ajout.png'); m.fill('input[name=desc]', 'Lunettes'); m.click('.add-foot button'); m.wait_for_selector('.item:has-text("Lunettes")')
+    # Une demande d'accord suit la même règle
+    go(m, 'Échanges'); m.click('.new-kind:has-text("Demander un accord")'); assert m.input_value('[name=t_share]') == '50'
+    m.click('.sheet .cats-pick label:has-text("Santé")'); assert m.input_value('[name=t_share]') == '30'
+    m.fill('[name=t_share]', '40'); m.click('.sheet .cats-pick label:has-text("Garde")'); assert m.input_value('[name=t_share]') == '40'; m.keyboard.press('Escape')
+    # Camille voit l'écart avant de valider ; les dépenses d'avant l'accord n'ont pas d'avertissement
+    relog('camille@exemple.fr'); note = m.locator('.todo-card', has_text='Lunettes').locator('.share-note')
+    assert 'Votre part est de 50 %, au lieu des 70 % convenus pour « Santé »' in norm(note.inner_text()) and m.locator('.share-note').count() == 1
+    note.scroll_into_view_if_needed(); m.screenshot(path=f'{OUT}/96-partage-ecart.png')
+    m.locator('.todo-card', has_text='Lunettes').locator('.item-btn').click(); assert '70 % vous · 30 % Julien' in norm(m.inner_text('.sheet')); m.click('.sheet button:has-text("Fermer")')
+    go(m, 'Réglages'); t = norm(m.inner_text('.shares-panel')); assert 'Santé : vous 70 %, Julien 30 %' in t and 'Accords passés (1)' in t, t
+    m.context.close(); print('Partage par catégorie OK')
 
     # --- Réglages : trois parties, chacune ouverte en haut, retrouvée après un détour, sans étape de retour
     go(g, 'Réglages'); part(g, 'Nos règles'); heads = {}

@@ -537,6 +537,11 @@ details.more[open] > * + * { margin-top: 1rem; }
 
 /* Relevé imprimable : choix de la période */
 .chips-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.share-note { display: flex; align-items: center; gap: .4rem; margin: 0; padding: 0 1rem .7rem; font-size: .85rem; font-weight: 600; color: var(--wait); } .share-note .ic { flex-shrink: 0; }
+.shares-list li + li { margin-top: .3rem; }
+.share-line { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 7.5rem; gap: .6rem; align-items: center; margin-top: .5rem; }
+.share-line .small { overflow-wrap: anywhere; }
+@media (max-width: 359px) { .share-line { grid-template-columns: minmax(0, 1fr) 4.4rem 5.4rem; gap: .4rem; } }
 .two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 
 /* Case à cocher sur une ligne (« Me le reproposer chaque mois ») */
