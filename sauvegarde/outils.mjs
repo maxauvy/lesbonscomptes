@@ -24,7 +24,7 @@ export function pgEnv(url) {
   return { PGHOST: u.hostname, PGPORT: u.port || '5432', PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: u.pathname.slice(1) || 'postgres',
     PGSSLMODE: u.searchParams.get('sslmode') || (['localhost', '127.0.0.1'].includes(u.hostname) ? 'prefer' : 'require'), PGCONNECT_TIMEOUT: '20' };
 }
-export const sql = async (url, q) => JSON.parse((await run(BIN.psql, ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-c', `select coalesce(json_agg(t), '[]') from (${q}) t`], { env: pgEnv(url) })).toString() || '[]');
+export const sql = async (url, q) => JSON.parse((await run(BIN.psql, ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-c', `select coalesce(json_agg(to_json(resultat.*)), '[]') from (${q}) resultat`], { env: pgEnv(url) })).toString() || '[]');
 
 /** Nombre de lignes de chaque table sauvegardée : écrit dans la sauvegarde, comparé après restauration. */
 export async function counts(url) {
