@@ -26,9 +26,10 @@ const [mockRoles, mockRest] = [setup.match(/^create role.*$/m)[0], setup.replace
 const schema = readFileSync(join(root, 'supabase/schema.sql'), 'utf8');
 psql(ADMIN, 'drop database if exists origine'); psql(ADMIN, 'drop database if exists neuve');
 psql(ADMIN, 'drop role if exists sauvegarde'); psql(ADMIN, 'drop role if exists anon'); psql(ADMIN, 'drop role if exists authenticated');
-psql(ADMIN, mockRoles); psql(ADMIN, readFileSync(join(root, 'sauvegarde/role.sql'), 'utf8').replace('MOT-DE-PASSE-A-REMPLACER', 'lecture'));
+psql(ADMIN, mockRoles);
 const IDENT = 'create table auth.identities (id uuid primary key, user_id uuid references auth.users (id) on delete cascade, provider text);';
 for (const db of ['origine', 'neuve']) { psql(ADMIN, `create database ${db}`); psql(at(db), `${mockRest}\n${IDENT}`); psql(at(db), schema); }
+psql(at('origine'), readFileSync(join(root, 'sauvegarde/role.sql'), 'utf8').replace('MOT-DE-PASSE-A-REMPLACER', 'lecture'));
 const A = '00000000-0000-4000-8000-00000000000a'; const B = '00000000-0000-4000-8000-00000000000b';
 const as = (id, mail, q) => `set role authenticated; select set_config('request.jwt.claims', '{"sub":"${id}","aal":"aal2","role":"authenticated","email":"${mail}"}', false); ${q}; reset role;`;
 psql(at('origine'), `insert into auth.users (id, email, email_confirmed_at) values ('${A}', 'a@ex.fr', now()), ('${B}', 'b@ex.fr', now());
