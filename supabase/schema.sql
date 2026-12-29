@@ -2003,6 +2003,215 @@ revoke all on function private.push_endpoint_ok(text), private.push_post(uuid, t
 revoke all on function public.save_push(text, text, text), public.delete_push(text), public.test_push(text) from public, anon, authenticated;
 grant select on public.push_subscriptions to authenticated;
 grant execute on function public.save_push(text, text, text), public.delete_push(text), public.test_push(text) to authenticated;
+
+-- -- Envoi automatique, groupé -------------------------------------------
+--  Chaque saisie qui demande quelque chose à l'autre parent le met en file
+--  (une ligne par personne). La notification part 5 minutes après la
+--  DERNIÈRE saisie, 15 minutes au plus après la première, et jamais entre
+--  21 h et 8 h (heure de Paris) : tout part alors à 8 h.
+--  Son texte est calculé à l'envoi, sur ce qui attend encore : ce qui a été
+--  annulé, validé ou répondu entre-temps n'est pas annoncé. Ni montant ni
+--  libellé : elle s'affiche sur l'écran verrouillé.
+
+create table private.push_queue (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  first_at   timestamptz not null default now(),
+  last_at    timestamptz not null default now(),
+  proposal   boolean not null default false       -- une proposition de règle a été faite
+);
+alter table private.push_queue enable row level security;
+
+create or replace function private.push_quiet(p_at timestamptz)
+returns boolean language sql stable set search_path = ''
+as $$
+  select extract(hour from p_at at time zone 'Europe/Paris') not between 8 and 20;
+$$;
+
+-- Met p_user en file, s'il a un appareil et si l'envoi automatique est
+-- allumé. Ne fait jamais échouer la saisie qui l'a déclenché.
+create or replace function private.push_enqueue(p_user uuid, p_proposal boolean default false)
+returns void language plpgsql set search_path = ''
+as $$
+begin
+  if p_user is null
+     or not exists (select 1 from private.push_settings s where s.auto)
+     or not exists (select 1 from public.push_subscriptions s where s.user_id = p_user) then return; end if;
+  insert into private.push_queue as pq (user_id, proposal) values (p_user, p_proposal)
+    on conflict (user_id) do update set last_at = now(), proposal = pq.proposal or excluded.proposal;
+exception when others then
+  raise warning 'notification non mise en file : %', sqlerrm;
+end $$;
+
+create or replace function private.push_on_insert()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_actor uuid;
+  v_to uuid;
+begin
+  if tg_table_name = 'reviews' then
+    -- « Pas d'accord » : à l'auteur de corriger. Une validation ne notifie pas.
+    if to_jsonb(new) ->> 'decision' = 'contested' then
+      select e.author into v_to from public.entries e where e.id = (to_jsonb(new) ->> 'entry_id')::uuid;
+      perform private.push_enqueue(v_to);
+    end if;
+    return null;
+  end if;
+  if tg_table_name = 'entries' and to_jsonb(new) ->> 'kind' = 'void' then return null; end if;
+  v_actor := (to_jsonb(new) ->> 'author')::uuid;
+  select m.user_id into v_to from public.members m where m.household_id = new.household_id and m.user_id <> v_actor;
+  perform private.push_enqueue(v_to);
+  return null;
+end $$;
+
+create or replace function private.push_on_proposal()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_by uuid;
+begin
+  v_by := case
+    when new.auto_accept_proposed_by is distinct from old.auto_accept_proposed_by then new.auto_accept_proposed_by
+    when new.closure_proposed_by     is distinct from old.closure_proposed_by     then new.closure_proposed_by
+    when new.pension_proposed_by     is distinct from old.pension_proposed_by     then new.pension_proposed_by
+    when new.shares_proposed_by      is distinct from old.shares_proposed_by      then new.shares_proposed_by end;
+  if v_by is not null then
+    perform private.push_enqueue(m.user_id, true) from public.members m where m.household_id = new.id and m.user_id <> v_by;
+  end if;
+  return null;
+end $$;
+
+create trigger entries_push after insert on public.entries
+  for each row execute function private.push_on_insert();
+create trigger reviews_push after insert on public.reviews
+  for each row execute function private.push_on_insert();
+create trigger threads_push after insert on public.threads
+  for each row execute function private.push_on_insert();
+create trigger thread_posts_push after insert on public.thread_posts
+  for each row execute function private.push_on_insert();
+create trigger households_push after update on public.households
+  for each row execute function private.push_on_proposal();
+
+-- Ce qu'il y a à annoncer à p_user depuis p_since ; null s'il n'y a plus rien.
+create or replace function private.push_message(p_user uuid, p_since timestamptz, p_proposal boolean, p_now timestamptz)
+returns jsonb language plpgsql stable set search_path = ''
+as $$
+declare
+  v_other text;
+  v_kinds text[];
+  n_items integer; n_bad integer; n_thr integer; n_prop integer := 0;
+  v_parts text[] := array[]::text[];
+  v_what text;
+begin
+  select o.display_name into v_other from public.members me
+    join public.members o on o.household_id = me.household_id and o.user_id <> me.user_id
+   where me.user_id = p_user;
+  if not found then return null; end if;
+
+  select count(*), array_agg(distinct d.kind::text) into n_items, v_kinds
+    from private.pending_for(p_user, p_now) d where d.waiting_since >= p_since;
+  select count(*) into n_bad from public.entries e
+    cross join lateral (select r.decision::text as decision, r.created_at from public.reviews r
+                         where r.entry_id = e.id order by r.created_at desc, r.id desc limit 1) r
+   where e.author = p_user and r.decision = 'contested' and r.created_at >= p_since
+     and not exists (select 1 from public.entries n where n.supersedes = e.id);
+  select count(*) into n_thr from private.threads_for(p_user) t where t.waiting_since >= p_since;
+  if p_proposal then
+    select count(*) into n_prop from public.households h
+      join public.members m on m.household_id = h.id and m.user_id = p_user
+      cross join lateral unnest(array[h.auto_accept_proposed_by, h.closure_proposed_by, h.pension_proposed_by, h.shares_proposed_by]) b
+     where b <> p_user;
+  end if;
+
+  if n_items > 0 then
+    v_what := case when cardinality(v_kinds) > 1 then 'mixed' else v_kinds[1] end;
+    v_parts := v_parts || ('a ajouté ' || case
+      when n_items = 1 then case v_what when 'expense' then 'une dépense' when 'income' then 'un revenu'
+                                        when 'pension' then 'un versement de pension' else 'un remboursement' end
+      else n_items || case v_what when 'expense' then ' dépenses' when 'income' then ' revenus' when 'pension' then ' versements de pension'
+                                  when 'settlement' then ' remboursements' else ' opérations' end end || ' à valider');
+  end if;
+  if n_bad > 0 then
+    v_parts := v_parts || ('n’est pas d’accord avec ' || case when n_bad = 1 then 'une' else n_bad::text end || ' de vos saisies');
+  end if;
+  if n_thr > 0 then
+    v_parts := v_parts || ('attend votre réponse' || case when n_thr > 1 then ' dans ' || n_thr || ' échanges' else '' end);
+  end if;
+  if n_prop > 0 then
+    v_parts := v_parts || ('vous fait ' || case when n_prop = 1 then 'une proposition' else n_prop || ' propositions' end);
+  end if;
+  if cardinality(v_parts) = 0 then return null; end if;
+  return jsonb_build_object(
+    'title', 'Les Bons Comptes',
+    'body', v_other || ' ' || case when cardinality(v_parts) = 1 then v_parts[1]
+      else array_to_string(v_parts[1:cardinality(v_parts) - 1], ', ') || ' et ' || v_parts[cardinality(v_parts)] end || '.',
+    'to', case when n_thr + n_prop = 0 then 'depenses' when n_items + n_bad + n_prop = 0 then 'echanges' else 'accueil' end);
+end $$;
+
+-- Oublie les appareils que leur service de notification dit disparus (404 :
+-- adresse inconnue, 410 : désabonné), d'après les réponses aux envois passés.
+create or replace function private.push_cleanup()
+returns void language plpgsql set search_path = ''
+as $$
+declare
+  r record;
+begin
+  for r in select l.id, l.user_id, x.status_code, x.content from private.push_log l
+             join net._http_response x on x.id = l.request_id where not l.checked loop
+    update private.push_log set checked = true where id = r.id;
+    continue when r.status_code is distinct from 200;
+    begin
+      delete from public.push_subscriptions s
+       where s.user_id = r.user_id and s.id::text in (
+         select j ->> 'id' from jsonb_array_elements(r.content::jsonb -> 'results') j where j ->> 'status' in ('404', '410'));
+    exception when others then
+      raise warning 'réponse de la fonction push illisible : %', sqlerrm;
+    end;
+  end loop;
+  delete from private.push_log where sent_at < now() - interval '30 days';
+end $$;
+
+-- Appelée chaque minute par pg_cron. Rend le nombre de personnes notifiées.
+create or replace function private.send_pushes(p_now timestamptz default now())
+returns integer language plpgsql set search_path = ''
+as $$
+declare
+  r record;
+  v_message jsonb;
+  n integer := 0;
+begin
+  if not exists (select 1 from private.push_settings) then return 0; end if;
+  perform private.push_cleanup();
+  if not exists (select 1 from private.push_settings s where s.auto) then
+    delete from private.push_queue;               -- éteint : rien ne s'accumule
+    return 0;
+  end if;
+  if private.push_quiet(p_now) then return 0; end if;
+  for r in select * from private.push_queue pq
+            where least(pq.last_at + interval '5 minutes', pq.first_at + interval '15 minutes') <= p_now
+              for update skip locked loop
+    v_message := private.push_message(r.user_id, r.first_at, r.proposal, p_now);
+    if v_message is not null and private.push_post(r.user_id, null, 'auto', v_message) > 0 then n := n + 1; end if;
+    delete from private.push_queue where user_id = r.user_id;
+  end loop;
+  return n;
+end $$;
+
+revoke all on private.push_queue from public, anon, authenticated;
+revoke all on function private.push_quiet(timestamptz), private.push_enqueue(uuid, boolean), private.push_on_insert(), private.push_on_proposal(),
+  private.push_message(uuid, timestamptz, boolean, timestamptz), private.push_cleanup(), private.send_pushes(timestamptz) from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') and exists (select 1 from pg_extension where extname = 'pg_net') then
+    perform cron.schedule('notifications', '* * * * *', 'select private.send_pushes()');
+    -- Un passage par minute : on ne garde qu'une semaine de l'historique de CETTE tâche.
+    perform cron.schedule('notifications-menage', '30 3 * * *',
+      'delete from cron.job_run_details where end_time < now() - interval ''7 days'' and jobid in (select jobid from cron.job where jobname = ''notifications'')');
+  else
+    raise notice 'pg_cron ou pg_net indisponible : notifications non planifiées';
+  end if;
+end $$;
 -- <<< notifications
 
 commit;
