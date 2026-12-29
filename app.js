@@ -6,11 +6,11 @@ import * as CONFIG from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, spendByMonth, shareRuleAt, agreedShare, statusGroups, balanceBreakdown, leftToRepay,
-  closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
+  closurePreview, closureChoices, statement, threadsBetween, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
   agreementState, agreementSpend, deName, childrenLabel, knownChildren, forChild, NO_CHILD, searchItems,
 } from './ledger.js';
 import { makeZip } from './zip.js';
-import { statementDocument } from './releve.js';
+import { statementDocument, discussionsDocument } from './releve.js';
 
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
@@ -2328,13 +2328,19 @@ const statementCtx = (names, links) => ({
   pensionMonths: S.pensionAvailable ? pensionMonths(S.pensionTerms, S.view.items, todayLocal()).months : [],
 });
 // Impression : le relevé est placé hors de #app, seul visible à l'impression (releve.css).
-function printStatement(from, to, child) {
-  const st = statement(S.view.items, S.view.voided, { from, to, child });
+const printStatement = (from, to, child) => printDocument(
+  statementDocument(statement(S.view.items, S.view.voided, { from, to, child }), statementCtx(receiptNames(S.entries), false)),
+  `Relevé ${child ? `${child} ` : ''}${from || 'début'} au ${to}`);
+const discussionsDoc = (from, to) => discussionsDocument(threadsBetween(S.tview.list, { from, to }), {
+  householdName: S.household?.name, members: S.members, nameOf, me: S.me, digest: S.ddigest, from, to,
+  entryOf: (id) => S.view.items.find((i) => i.id === id),
+});
+function printDocument(node, name) {
   let box = document.getElementById('print-root');
   if (!box) { box = h('div', { id: 'print-root' }); document.body.append(box); }
-  box.replaceChildren(statementDocument(st, statementCtx(receiptNames(S.entries), false)));
+  box.replaceChildren(node);
   const title = document.title;
-  document.title = `Relevé ${child ? `${child} ` : ''}${from || 'début'} au ${to}`;     // nom proposé pour le PDF
+  document.title = name;     // nom proposé pour le PDF
   addEventListener('afterprint', () => { document.title = title; }, { once: true });
   window.print();
 }
@@ -2356,12 +2362,14 @@ async function backupZip() {
     let css = '';
     try { css = await (await fetch('releve.css')).text(); } catch { /* relevé sans mise en forme */ }
     const doc = statementDocument(statement(S.view.items, S.view.voided, { from: null, to: today }), statementCtx(names, true));
-    const html = `<!doctype html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
-      + `<title>Relevé au ${today}</title><style>${css}</style></head><body>${doc.outerHTML}</body></html>\n`;
+    const page = (title, node) => `<!doctype html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
+      + `<title>${title}</title><style>${css}</style></head><body>${node.outerHTML}</body></html>\n`;
+    const talks = S.threadsAvailable && S.tview.list.length > 0;
     const readme = [
       `Les Bons Comptes : sauvegarde complète du ${today}, faite par ${S.me.display_name}.`, '',
       `- lesbonscomptes-${today}.csv : dépenses, remboursements, questions et réponses (s'ouvre dans un tableur ; se réimporte dans l'application). La colonne « Justificatif » donne le nom du fichier.`,
       `- releve-${today}.html : relevé complet, à ouvrir dans un navigateur (et à imprimer ou enregistrer en PDF au besoin).`,
+      ...(talks ? [`- echanges-${today}.html : questions, tâches et demandes d'accord, avec toutes les réponses ; s'ouvre de la même façon.`] : []),
       `- justificatifs/ : ${files.length} fichier(s), toutes versions comprises.`,
       missing.length ? `\nNon récupérés (réessayez plus tard) :\n${missing.map((m) => `- ${m}`).join('\n')}` : '',
       '', `Code de vérification des dépenses à cette date : ${S.digest?.short || '—'}`,
@@ -2369,7 +2377,8 @@ async function backupZip() {
     const zip = makeZip([
       { name: 'LISEZMOI.txt', data: readme.replace(/\n/g, '\r\n') },
       { name: `lesbonscomptes-${today}.csv`, data: csvText(names) },
-      { name: `releve-${today}.html`, data: html },
+      { name: `releve-${today}.html`, data: page(`Relevé au ${today}`, doc) },
+      ...(talks ? [{ name: `echanges-${today}.html`, data: page(`Échanges au ${today}`, discussionsDoc(null, today)) }] : []),
       ...files,
     ]);
     download(new Blob([zip], { type: 'application/zip' }), `lesbonscomptes-${today}.zip`);
@@ -2378,7 +2387,8 @@ async function backupZip() {
       : `Sauvegarde téléchargée (${files.length} justificatif${files.length > 1 ? 's' : ''}).`);
   });
 }
-function statementSheet() {
+// Choix de la période, commun aux documents à imprimer.
+function periodFields() {
   const today = todayLocal();
   const y = Number(today.slice(0, 4));
   const pad = (x) => String(x).padStart(2, '0');
@@ -2392,18 +2402,36 @@ function statementSheet() {
     ['Le mois dernier', `${lm[0]}-${pad(lm[1])}-01`, `${lm[0]}-${pad(lm[1])}-${pad(lmEnd)}`],
   ];
   const { from = null, to = today } = S.sheet;
-  const kids = allChildren();
-  const child = kids.length > 1 && kids.includes(S.sheet.child) ? S.sheet.child : null;
-  const st = statement(S.view.items, S.view.voided, { from, to, child });
-  const d = child ? null : describeNet(st.closingNet, S.members);
   const set = (k) => (ev) => { S.sheet = { ...S.sheet, [k]: ev.target.value || null }; render(); };
-  return sheetWrap(h('h2', {}, 'Relevé imprimable'),
-    h('p', { class: 'muted' }, 'Un relevé daté, que vous pouvez montrer à un médiateur ou à un avocat. Il contient une synthèse, les dépenses validées (par qui et quand), celles en attente, les « Pas d’accord » avec leur motif, et le code de vérification.'),
+  return { from, to, set, fields: [
     h('div', { class: 'chips-row' }, presets.map(([label, f, t]) =>
       h('button', { type: 'button', class: `pill${from === f && to === t ? ' on' : ''}`, onclick: () => { S.sheet = { ...S.sheet, from: f, to: t }; render(); } }, label))),
     h('div', { class: 'two-cols' },
       field('Du (facultatif)', h('input', { name: 'st_from', type: 'date', value: from || '', max: to, onchange: set('from') })),
       field('Au', h('input', { name: 'st_to', type: 'date', value: to, max: today, required: true, onchange: (ev) => { if (ev.target.value) set('to')(ev); } }))),
+  ] };
+}
+const PRINT_HINT = 'Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » (sur iPhone : Partager → Imprimer, puis Partager à nouveau).';
+function discussionsSheet() {
+  const { from, to, fields } = periodFields();
+  const list = threadsBetween(S.tview.list, { from, to });
+  const n = list.reduce((k, t) => k + t.posts.filter((p) => p.body).length, 0);
+  return sheetWrap(h('h2', {}, 'Échanges imprimables'),
+    h('p', { class: 'muted' }, 'Vos questions, tâches et demandes d’accord, avec toutes les réponses, mot pour mot et datées. Un échange actif pendant la période y figure en entier.'),
+    fields,
+    h('p', { class: 'callout st-preview' }, list.length ? `${list.length} échange${list.length > 1 ? 's' : ''}, ${n} réponse${n > 1 ? 's' : ''}.` : 'Aucun échange sur cette période.'),
+    list.length ? btn('Imprimer ou enregistrer en PDF', () => printDocument(discussionsDoc(from, to), `Échanges ${from || 'début'} au ${to}`)) : null,
+    h('p', { class: 'hint' }, PRINT_HINT));
+}
+function statementSheet() {
+  const { from, to, set, fields } = periodFields();
+  const kids = allChildren();
+  const child = kids.length > 1 && kids.includes(S.sheet.child) ? S.sheet.child : null;
+  const st = statement(S.view.items, S.view.voided, { from, to, child });
+  const d = child ? null : describeNet(st.closingNet, S.members);
+  return sheetWrap(h('h2', {}, 'Relevé imprimable'),
+    h('p', { class: 'muted' }, 'Un relevé daté, que vous pouvez montrer à un médiateur ou à un avocat. Il contient une synthèse, les dépenses validées (par qui et quand), celles en attente, les « Pas d’accord » avec leur motif, et le code de vérification.'),
+    fields,
     kids.length > 1 ? field('Enfant', h('select', { name: 'st_child', onchange: set('child') },
       h('option', { value: '', selected: !child }, 'Tous'), kids.map((k) => h('option', { value: k, selected: child === k }, k))),
     child ? 'Seulement les dépenses et les revenus qui concernent cet enfant, sans solde ni remboursements entre parents.' : null) : null,
@@ -2411,7 +2439,7 @@ function statementSheet() {
       + (child ? (st.unassigned ? `Sans enfant précisé, donc non repris${st.unassigned > 1 ? 's' : ''} : ${st.unassigned}.` : '')
         : `Solde au ${fmtDay(to)} : ${d.settled ? 'personne ne doit rien' : `${d.debtor.display_name} doit ${formatEuros(d.cents)} à ${d.creditor.display_name}`}.`)),
     btn('Imprimer ou enregistrer en PDF', () => printStatement(from, to, child)),
-    h('p', { class: 'hint' }, 'Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » (sur iPhone : Partager → Imprimer, puis Partager à nouveau).'));
+    h('p', { class: 'hint' }, PRINT_HINT));
 }
 
 const PARTS = [['rules', 'Nos règles'], ['docs', 'Documents'], ['account', 'Mon compte']];
@@ -2450,10 +2478,12 @@ function viewSettings() {
     // Ce qui se garde ou se montre.
     docs: () => [
       h('section', { class: 'panel' }, h('h2', {}, 'Relevé'),
-        h('p', { class: 'muted small' }, 'Un document daté, à montrer à un médiateur ou à un avocat, sur la période de votre choix.'),
-        btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn')),
+        h('p', { class: 'muted small' }, 'Des documents datés, à montrer à un médiateur ou à un avocat, sur la période de votre choix.'),
+        h('div', { class: 'stack' },
+          btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn'),
+          S.threadsAvailable && S.tview?.list.length ? btn('Échanges imprimables (PDF)', () => { S.sheet = { type: 'discussions' }; render(); }, 'btn') : null)),
       h('section', { class: 'panel' }, h('h2', {}, 'Sauvegarde'),
-        h('p', { class: 'muted small' }, 'Elle contient tout : le CSV (dépenses, remboursements, questions, réponses), un relevé complet et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois.'),
+        h('p', { class: 'muted small' }, 'Elle contient tout : le CSV (dépenses, remboursements, questions, réponses), le relevé et les échanges complets, et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois.'),
         btn('Sauvegarde complète (ZIP, avec les justificatifs)', backupZip, 'btn')),
       h('section', { class: 'panel' }, h('h2', {}, 'Tableur (CSV)'),
         h('p', { class: 'muted small' }, `L’import relit le même format que l’export. Seul ce que vous avez payé ou écrit est importé : les lignes ${deName(o.display_name)} sont ignorées. Tout reste ensuite « en attente » de sa validation.`),
@@ -2588,6 +2618,7 @@ function reviewAllSheet() {
 function sheetView() {
   if (S.sheet.type === 'import') return importSheet(sheetWrap);
   if (S.sheet.type === 'statement') return statementSheet();
+  if (S.sheet.type === 'discussions') return discussionsSheet();
   if (S.sheet.type === 'balance') return balanceSheet();
   if (S.sheet.type === 'rec-edit') return recurrenceSheet();
   if (S.sheet.type === 'pension-pay') return pensionPaySheet();
