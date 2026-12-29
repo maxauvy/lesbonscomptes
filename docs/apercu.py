@@ -63,7 +63,7 @@ with sync_playwright() as p:
         page.click('nav button:has-text("Accueil")')
         page.locator('.todo-card', has_text=d).locator('button:has-text("Valider")').click(); page.wait_for_selector('.banner.ok')
     add('54', 'Chaussures d’hiver', 'Vêtements')
-    page.click('nav button:has-text("Questions")'); page.click('button:has-text("Poser une question")')
+    page.click('nav button:has-text("Échanges")'); page.click('button:has-text("Poser une question")')
     page.click('.sheet .seg button:has-text("Accord")'); page.fill('.sheet input[name=t_title]', 'Stage de ski de février')
     page.fill('.sheet input[name=t_amount]', '250'); page.click('.sheet .cats-pick label:has-text("Loisirs")')
     page.click('.sheet button:has-text("Demander l’accord")'); page.wait_for_selector('.chat-sheet'); page.click('.chat-head .back')

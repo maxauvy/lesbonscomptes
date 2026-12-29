@@ -50,7 +50,7 @@ with sync_playwright() as p:
     back(g); assert tab(g) == 'Accueil', 'une fiche fermée à la main ne laisse pas d’étape'
     # Aller et venir entre onglets n'allonge pas l'historique
     for _ in range(3):
-        go(g, 'Questions'); g.wait_for_timeout(150); go(g, 'Accueil'); g.wait_for_timeout(150)
+        go(g, 'Échanges'); g.wait_for_timeout(150); go(g, 'Accueil'); g.wait_for_timeout(150)
     go(g, 'Réglages'); back(g); assert tab(g) == 'Accueil'
     # Fiche, puis « Pas d'accord » : retour à la fiche, puis à la liste
     go(g, 'Dépenses'); g.locator('.item-btn').first.click(); g.click('.sheet button:has-text("Pas d’accord")'); g.wait_for_selector('textarea[name=comment]')
@@ -72,7 +72,7 @@ with sync_playwright() as p:
     # Après un rechargement, retour ne reste pas bloqué sur les anciennes étapes
     go(g, 'Accueil'); g.wait_for_timeout(200); go(g, 'Dépenses'); g.locator('.item-btn').first.click()
     g.reload(); g.wait_for_selector('nav.tabbar'); g.wait_for_timeout(300); assert tab(g) == 'Accueil'
-    go(g, 'Questions'); back(g); assert tab(g) == 'Accueil' and sheets(g) == 0
+    go(g, 'Échanges'); back(g); assert tab(g) == 'Accueil' and sheets(g) == 0
     back(g); g.wait_for_timeout(400); assert g.url == 'about:blank', g.url      # depuis l'accueil : quitte
     g.goto(BASE); g.wait_for_selector('nav.tabbar'); g.wait_for_timeout(300)
     print('Retour OK')
@@ -89,10 +89,36 @@ with sync_playwright() as p:
     g.screenshot(path=f'{OUT}/71-fiche-croix-bas.png')
     g.keyboard.press('Escape'); assert sheets(g) == 0 and not g.evaluate("document.querySelector('.shell').inert")
     assert title in g.evaluate("document.activeElement.textContent")
-    go(g, 'Questions'); g.locator('.item-btn').first.click(); assert sheets(g) == 1; g.keyboard.press('Escape'); assert sheets(g) == 0
+    go(g, 'Échanges'); g.locator('.item-btn').first.click(); assert sheets(g) == 1; g.keyboard.press('Escape'); assert sheets(g) == 0
     go(g, 'Réglages'); part(g, 'Documents'); g.click('button:has-text("Relevé imprimable")'); g.wait_for_timeout(400); g.screenshot(path=f'{OUT}/72-releve-croix.png')
     g.keyboard.press('Escape'); assert sheets(g) == 0
     print('Fenêtres OK')
+
+    # --- Échanges : trois entrées, chacune ouvre le bon formulaire ; « C'est fait » passe la main sans clore
+    go(g, 'Échanges'); g.evaluate('scrollTo(0, 0)'); g.screenshot(path=f'{OUT}/82-echanges.png')
+    for label, title in (('Poser une question', 'Nouvelle question'), ('Confier une tâche', 'Nouvelle tâche'), ('Demander un accord', 'Demande d’accord')):
+        g.click(f'.new-kind:has-text("{label}")'); assert g.inner_text('.sheet h2') == title; g.keyboard.press('Escape')
+    go(g, 'Dépenses'); g.locator('.item-btn').first.click(); g.click('.sheet button:has-text("Poser une question")')      # après « accord » : reste une question
+    assert 'Question sur' in g.inner_text('.sheet h2') and g.locator('[name=t_amount]').count() == 0; g.keyboard.press('Escape'); go(g, 'Échanges')
+    task = g.locator('.item.thread', has_text='dentiste'); assert 'Tâche' in task.inner_text(); task.locator('button').click()
+    # Camille a déjà répondu : pas de bouton. Julien relance, le bouton revient.
+    assert g.locator('.pill:has-text("C’est fait")').count() == 0
+    g.keyboard.press('Escape')
+    g.evaluate("""() => { const db = JSON.parse(localStorage.fake_db); const t = db.threads.find((x) => /dentiste/.test(x.title));
+      const last = db.thread_posts.filter((p) => p.thread_id === t.id).at(-1);
+      db.thread_posts.push({ ...last, id: crypto.randomUUID(), author: t.author, kind: 'reply', body: 'Alors ?', created_at: new Date(Date.parse(last.created_at) + 1).toISOString() });
+      localStorage.fake_db = JSON.stringify(db); }""")
+    g.reload(); g.wait_for_selector('nav.tabbar'); go(g, 'Échanges'); g.locator('.item.thread.turn', has_text='dentiste').locator('button').click()
+    g.fill('textarea[name=reply]', 'Mardi à 17 h.'); g.wait_for_timeout(350); g.screenshot(path=f'{OUT}/83-cest-fait.png')
+    g.click('.pill:has-text("C’est fait")'); g.wait_for_selector('.msg.mine .bubble:has-text("C’est fait. Mardi à 17 h.")')
+    assert g.locator('.pill:has-text("C’est fait")').count() == 0 and g.input_value('textarea[name=reply]') == '' and 'C’est à Julien de marquer' in g.inner_text('.sheet')
+    g.keyboard.press('Escape'); assert g.locator('.item.thread.open', has_text='dentiste').count() == 1
+    for width in (320, 1080, 1440):
+        g.set_viewport_size({'width': width, 'height': 844}); g.wait_for_timeout(150); g.screenshot(path=f'{OUT}/84-echanges-{width}.png')
+        assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+        assert g.evaluate("[...document.querySelectorAll('.new-kind')].every((b) => b.getBoundingClientRect().right <= document.querySelector('main').getBoundingClientRect().right && b.scrollWidth <= b.clientWidth)"), width
+    g.set_viewport_size({'width': 390, 'height': 844}); g.keyboard.press('Escape')
+    print('Échanges OK')
 
     # --- Filtres : « À traiter » = à moi, « En attente » = à l'autre
     go(g, 'Dépenses'); g.click('.seg button:has-text("À traiter")')

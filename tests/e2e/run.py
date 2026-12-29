@@ -63,7 +63,7 @@ with sync_playwright() as p:
             assert hole['x'] < plus['x'] and hole['x'] + hole['width'] > plus['x'] + plus['width'] and hole['y'] < plus['y'], (hole, plus)
             shot('04b-tour-add')
         page.click('.tour-next')
-    assert titles == ['Bienvenue, Alice !', 'Qui doit combien', 'Noter une dépense', 'Les dépenses', 'Questions et tâches', 'Réglages'], titles
+    assert titles == ['Bienvenue, Alice !', 'Qui doit combien', 'Noter une dépense', 'Les dépenses', 'Les échanges', 'Réglages'], titles
     assert page.locator('.tour').count() == 0
     page.reload(); page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); assert page.locator('.tour').count() == 0
     page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Revoir la visite guidée")'); page.wait_for_selector('.tour')
@@ -93,7 +93,7 @@ with sync_playwright() as p:
     page.click('button:has-text("Rejoindre l’espace")')
     page.wait_for_selector('nav.tabbar'); shot('06-main-empty')
     assert page.locator('.sheet').count() == 0 and page.locator('.invite-callout').count() == 0  # rien saisi avant : pas d'accueil
-    assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', '', 'Questions', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
+    assert page.locator('nav.tabbar button').all_inner_texts() == ['Accueil', 'Dépenses', '', 'Échanges', 'Réglages'], page.locator('nav.tabbar button').all_inner_texts()
 
     # --- B ajoute une dépense
     page.click('nav button:has-text("Dépenses")'); page.click('nav .tab-add'); page.wait_for_selector('input[name=amount]')
@@ -231,7 +231,7 @@ with sync_playwright() as p:
         page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
         login(email); page.wait_for_selector('text=Code de sécurité'); page.fill('input[name=code]', '654321'); page.click('button:has-text("Valider")')
         page.wait_for_selector('nav.tabbar')
-    page.click('nav button:has-text("Questions")'); page.wait_for_selector('text=Aucune question en cours'); shot('21-questions-empty')
+    page.click('nav button:has-text("Échanges")'); page.wait_for_selector('text=Aucun échange en cours'); shot('21-questions-empty')
     page.click('button:has-text("Poser une question")'); page.wait_for_selector('.sheet input[name=t_title]')
     page.fill('input[name=t_title]', 'As-tu pris rdv chez le médecin ?'); page.fill('textarea[name=t_body]', 'Pour le vaccin de Léa')
     assert page.is_checked('.sheet input[name=t_cat][value="Autre"]')            # par défaut, comme une dépense
@@ -243,9 +243,9 @@ with sync_playwright() as p:
 
     # --- Alice : badge, répond, ne peut pas clore ; pose une question sur une dépense de Bob
     relogin('a@ex.fr')
-    assert 'Questions et tâches qui vous attendent (1)' in txt(), txt()
-    assert page.locator('nav button:has-text("Questions") .badge').inner_text() == '1'
-    page.click('nav button:has-text("Questions")'); page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet textarea[name=reply]')
+    assert 'Échanges qui vous attendent (1)' in txt(), txt()
+    assert page.locator('nav button:has-text("Échanges") .badge').inner_text() == '1'
+    page.click('nav button:has-text("Échanges")'); page.click('.item-btn:has-text("médecin")'); page.wait_for_selector('.sheet textarea[name=reply]')
     s = page.inner_text('.sheet'); assert 'C’est à Bob de marquer' in s and 'Marquer comme' not in s and 'Retirer' not in s, s
     # Un rafraîchissement pendant la saisie ne perd ni le texte ni le focus
     page.fill('textarea[name=reply]', 'Oui, mardi 17h'); page.focus('textarea[name=reply]')
@@ -266,8 +266,8 @@ with sync_playwright() as p:
 
     # --- Bob : valide la réponse (lui seul), répond à Alice
     relogin('b@ex.fr')
-    assert 'Questions et tâches qui vous attendent (2)' in txt(), txt()
-    page.click('nav button:has-text("Questions")'); shot('25-questions-bob')
+    assert 'Échanges qui vous attendent (2)' in txt(), txt()
+    page.click('nav button:has-text("Échanges")'); shot('25-questions-bob')
     # Filtre par catégorie : Santé (médecin) et Autre (question sur la pharmacie)
     page.select_option('select[name=qcat]', 'Santé'); page.wait_for_timeout(200)
     titles = page.locator('.list .item-title').all_inner_texts(); assert titles == ['As-tu pris rdv chez le médecin ?'], titles
@@ -282,7 +282,7 @@ with sync_playwright() as p:
     page.click('.sheet button.back')
     page.click('.item-btn:has-text("mutuelle")'); page.fill('textarea[name=reply]', 'Oui, 60 % remboursés'); page.click('.sheet button.send')
     page.wait_for_selector('.msg.mine'); s = page.inner_text('.sheet'); assert 'Marquer comme' not in s
-    page.click('.sheet button.back'); page.click('.seg button:has-text("Terminées")'); assert 'Répondue' in txt()
+    page.click('.sheet button.back'); page.click('.seg button:has-text("Terminés")'); assert 'Répondue' in txt()
     page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Documents")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.ddigest'); assert page.inner_text('.ddigest') != '—'; shot('27-settings-digests')
     print('Questions OK')
 
@@ -432,7 +432,7 @@ with sync_playwright() as p:
     print('Remboursement par un tiers OK')
 
     # --- Accord avant de dépenser : Bob demande l'accord d'Alice pour un stage (250 €, 50/50), puis rattache la dépense réelle
-    page.click('nav button:has-text("Questions")'); page.click('button:has-text("Poser une question")')
+    page.click('nav button:has-text("Échanges")'); page.click('button:has-text("Poser une question")')
     page.click('.sheet .seg button:has-text("Accord")'); page.wait_for_selector('.sheet input[name=t_amount]')
     page.fill('.sheet input[name=t_title]', 'Stage de ski de février'); page.fill('.sheet input[name=t_amount]', '250')
     page.click('.sheet .cats-pick label:has-text("Loisirs")')
@@ -446,7 +446,7 @@ with sync_playwright() as p:
     page.locator('.agreement-card').screenshot(path=f'{OUT}/51-accord-accueil.png')
     page.click('.agreement-card button:has-text("D’accord")'); page.wait_for_selector('.banner.ok:has-text("rattacher")')
     assert page.locator('.agreement-card').count() == 0
-    relogin('b@ex.fr'); page.click('nav button:has-text("Questions")')
+    relogin('b@ex.fr'); page.click('nav button:has-text("Échanges")')
     page.locator('.item-btn', has_text='Stage de ski de février').click(); page.wait_for_selector('.agreement-panel')
     t = norm(page.inner_text('.agreement-panel')); assert 'Dépensé : 0,00 € sur ≈ 250,00 €' in t and 'Rien pour l’instant' in t, t
     page.click('.agreement-panel button:has-text("Saisir une dépense de cet accord")')
@@ -465,7 +465,7 @@ with sync_playwright() as p:
     assert page.locator('.agreement-panel button:has-text("Saisir une dépense")').count() == 1      # l'un ou l'autre peut en rattacher
     page.click('.chat-head .back')
     # Refus : Alice demande ; Bob doit dire pourquoi ; la demande est close.
-    page.click('nav button:has-text("Questions")'); page.click('button:has-text("Poser une question")')
+    page.click('nav button:has-text("Échanges")'); page.click('button:has-text("Poser une question")')
     page.click('.sheet .seg button:has-text("Accord")'); page.fill('.sheet input[name=t_title]', 'Matériel de ski'); page.fill('.sheet input[name=t_amount]', '300')
     page.click('.sheet button:has-text("Demander l’accord de Bob")'); page.wait_for_selector('.chat-sheet'); page.click('.chat-head .back')
     relogin('b@ex.fr'); page.locator('.agreement-card', has_text='Matériel de ski').locator('button:has-text("Refuser ou poser une question")').click()
@@ -512,7 +512,7 @@ with sync_playwright() as p:
         sp.click('nav .tab-add'); sp.fill('input[name=amount]', amount); sp.fill('input[name=desc]', desc)
         assert f'Dan vous devra {int(amount) // 2},00 €' in stxt(), stxt()
         sp.click('button:has-text("Enregistrer")'); sp.wait_for_selector('.banner.ok')
-    sp.click('nav button:has-text("Questions")'); sp.click('button:has-text("Poser une question")'); sp.fill('input[name=t_title]', 'Qui garde les enfants samedi ?')
+    sp.click('nav button:has-text("Échanges")'); sp.click('button:has-text("Poser une question")'); sp.fill('input[name=t_title]', 'Qui garde les enfants samedi ?')
     sp.click('.sheet button:has-text("Envoyer")'); sp.wait_for_selector('.sheet .chat'); assert 'En attente de Dan' in sp.inner_text('.sheet'); sp.click('.sheet button.back')
     sp.click('nav button:has-text("Accueil")'); t = stxt()
     assert 'Dan n’a pas encore rejoint' in t and 'En comptant ce qui est encore à valider : Dan vous doit 45,00 €' in t, t
@@ -683,12 +683,12 @@ with sync_playwright() as p:
     wp.fill('input[name=search]', ''); wp.click('.pane button:has-text("Fermer")'); assert 'Dépenses par catégorie' in wtxt('.pane')
     # Question sur une dépense, puis conversation dans le volet.
     wp.click('.row-btn:has-text("Cantine")'); wp.click('.pane button:has-text("Poser une question")'); wp.wait_for_selector('.pane [name=t_title]')
-    wp.fill('.pane [name=t_title]', 'Quel mois ?'); wp.click('.pane form button.primary'); wp.wait_for_selector('.rail nav button.on:has-text("Questions")')
+    wp.fill('.pane [name=t_title]', 'Quel mois ?'); wp.click('.pane form button.primary'); wp.wait_for_selector('.rail nav button.on:has-text("Échanges")')
     wp.wait_for_selector('.pane .chat-sheet'); assert wp.locator('.overlay').count() == 0 and wp.locator('.item.thread.on').count() == 1
     wp.screenshot(path=f'{OUT}/67-large-questions.png')
     for width in (1080, 1440):
         wp.set_viewport_size({'width': width, 'height': 800})
-        for tab in ('Accueil', 'Dépenses', 'Questions', 'Réglages'):
+        for tab in ('Accueil', 'Dépenses', 'Échanges', 'Réglages'):
             wnav(tab); assert wp.evaluate("document.documentElement.scrollWidth <= innerWidth"), (tab, width)
     wnav('Dépenses'); wp.set_viewport_size({'width': 1079, 'height': 800}); wp.wait_for_selector('.top'); assert wp.locator('.sheet, .rail, table.journal').count() == 0
     w.close()

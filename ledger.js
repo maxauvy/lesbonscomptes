@@ -653,7 +653,7 @@ export function importCsv(text, { myName, otherName, today, existing = [], myId 
     if (!kind) return fail(`Type inconnu « ${get('kind')} » (attendu : Dépense, Revenu, Remboursement, Question, Tâche ou Réponse).`);
     const isTalk = kind === 'question' || kind === 'task' || kind === 'reply';
     if (kind === 'pension') return skip('Pension : se saisit dans l’appli, mois par mois (accueil, carte « Pension »).');
-    if (kind === 'agreement') return skip('Demande d’accord : se fait dans l’appli (Questions), pour que l’autre parent y réponde.');
+    if (kind === 'agreement') return skip('Demande d’accord : se fait dans l’appli (Échanges), pour que l’autre parent y réponde.');
 
     const payer = norm(get('payer'));
     if (payer && payer !== 'moi' && payer !== me) {

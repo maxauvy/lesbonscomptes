@@ -1142,6 +1142,8 @@ const ICONS = {
   file: ['M14 3H6v18h12V7z', 'M14 3v4h4'],
   list: ['M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'],
   plus: ['M12 5v14M5 12h14'],
+  task: ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'm8 12 3 3 5-6'],
+  agree: ['M9 6.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z', 'M15 6.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z'],      // les deux cercles du logo
   chat: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'],
   gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1'],
   check: ['M20 6 9 17l-5-5'],
@@ -1396,7 +1398,7 @@ function viewHome() {
   const agreements = asks.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'Accords demandés', h('span', { class: 'count' }, String(asks.length))),
       h('ul', { class: 'cards' }, asks.map(agreementCard))) : null;
-  const questions = turns.length ? h('section', {}, h('h2', {}, `Questions et tâches qui vous attendent (${turns.length})`),
+  const questions = turns.length ? h('section', {}, h('h2', {}, `Échanges qui vous attendent (${turns.length})`),
       h('ul', { class: 'list' }, turns.map(threadRow))) : null;
   const latest = h('section', {}, isWide() && recent.length ? h('div', { class: 'latest-head' }, h('h2', {}, 'Derniers ajouts'), btn('Toutes les dépenses', () => goTab('journal'), 'btn link')) : h('h2', {}, 'Derniers ajouts'),
       recent.length ? h('ul', { class: 'list' }, recent.map(itemRow))
@@ -2495,7 +2497,7 @@ function threadPreview(t) {
 function threadRow(t, { hideCategory = false } = {}) {
   const e = linkedEntry(t);
   const waiting = t.kind === 'agreement' && agreementState(t) === 'waiting';
-  const tags = [t.kind === 'task' ? 'Tâche' : t.kind === 'agreement' ? `Accord · ≈\u00a0${formatEuros(t.amount_cents)}` : null, hideCategory ? null : t.category,
+  const tags = [t.kind === 'task' ? 'Tâche' : t.kind === 'agreement' ? `Accord · ≈\u00a0${formatEuros(t.amount_cents)}` : 'Question', hideCategory ? null : t.category,
     t.due_on && t.status === 'open' && (t.kind === 'task' || waiting) ? `${waiting ? 'réponse avant le' : 'pour le'} ${fmtDay(t.due_on)}` : null,
     e ? `sur « ${e.kind === 'settlement' ? 'Remboursement' : e.kind === 'pension' ? itemTitle(e) : e.description} »` : null].filter(Boolean).join(' · ');
   return h('li', { class: `item thread ${t.status}${t.myTurn ? ' turn' : ''}${isWide() && S.tab === 'questions' && S.sheet?.type === 'thread' && S.sheet.id === t.id ? ' on' : ''}` },
@@ -2513,7 +2515,7 @@ function threadRow(t, { hideCategory = false } = {}) {
 const GROUPED = '*groupes';   // valeur du menu Catégorie : toutes, regroupées
 function viewQuestions() {
   if (!S.threadsAvailable) {
-    return h('section', { class: 'panel' }, h('h2', {}, 'Questions et tâches'),
+    return h('section', { class: 'panel' }, h('h2', {}, 'Échanges'),
       h('p', {}, 'Cette fonctionnalité n’est pas encore activée dans la base de données.'),
       h('p', { class: 'muted' }, 'La personne qui administre le projet Supabase doit exécuter une fois le fichier supabase/migrations/002_questions.sql (voir le README).'));
   }
@@ -2528,10 +2530,12 @@ function viewQuestions() {
   const list = cat ? byStatus.filter((t) => t.category === cat) : byStatus;
   const groups = grouped ? present.map((c) => ({ c, items: list.filter((t) => t.category === c) })).filter((g) => g.items.length) : [];
   return h('div', { class: 'stack' },
-    h('div', { class: 'page-head' }, isWide() ? h('h1', { class: 'page-title' }, 'Questions') : null,
-      btn('Poser une question ou demander une tâche', () => { S.sheet = { type: 'new-thread' }; render(); })),
+    h('div', { class: 'page-head' }, isWide() ? h('h1', { class: 'page-title' }, 'Échanges') : null,
+      h('div', { class: 'new-kinds' }, [['question', 'chat', 'Poser une question'], ['task', 'task', 'Confier une tâche'],
+        S.agreementsAvailable ? ['agreement', 'agree', 'Demander un accord'] : null].filter(Boolean).map(([k, ic, label]) =>
+        h('button', { type: 'button', class: 'new-kind', onclick: () => { S.compose['new:kind'] = k; S.sheet = { type: 'new-thread' }; render(); } }, icon(ic, 22), h('span', {}, label))))),
     h('div', { class: 'seg', role: 'tablist' },
-      [['open', `En cours (${tv.openCount})`], ['closed', 'Terminées']].map(([k, label]) =>
+      [['open', `En cours (${tv.openCount})`], ['closed', 'Terminés']].map(([k, label]) =>
         h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.qfilter = k; render(); } }, label))),
     present.length > 1 ? h('label', { class: 'field cat-filter' }, h('span', { class: 'lbl' }, 'Catégorie'),
       h('select', { name: 'qcat', onchange: (ev) => { S.qcat = ev.target.value; LS.set('qcat', S.qcat); render(); } },
@@ -2546,13 +2550,13 @@ function viewQuestions() {
     list.length ? null
       : cat ? h('p', { class: 'muted' }, `Il n’y a rien dans la catégorie « ${cat} ».`)
       : h('p', { class: 'muted' }, f === 'open'
-        ? 'Aucune question en cours. Vous pouvez par exemple demander : « As-tu pris rendez-vous chez le médecin ? » Seule la personne qui pose une question peut ensuite la marquer comme répondue.'
-        : 'Aucune question terminée.'));
+        ? 'Aucun échange en cours. Vous pouvez par exemple demander : « As-tu pris rendez-vous chez le médecin ? » La personne qui ouvre un échange est la seule à pouvoir le clore.'
+        : 'Aucun échange terminé.'));
 }
 
 function newThreadSheet() {
   const entry = S.sheet.entryId ? (S.view.items.find((x) => x.id === S.sheet.entryId) || S.view.voided.find((x) => x.id === S.sheet.entryId)) : null;
-  const kind = draftOf('new:kind') || 'question';
+  const kind = entry && draftOf('new:kind') === 'agreement' ? 'question' : draftOf('new:kind') || 'question';     // pas d'accord sur une dépense déjà faite
   const cat = draftOf('new:cat') || entry?.category || 'Autre';
   const o = other();
   const agree = kind === 'agreement';
@@ -2568,7 +2572,7 @@ function newThreadSheet() {
   upd();
   const kinds = [['question', 'Question'], ['task', 'Tâche'], S.agreementsAvailable && !entry ? ['agreement', 'Accord'] : null].filter(Boolean);
   return sheetWrap(h('h2', {}, entry ? `Question sur ${{ expense: 'une dépense', income: 'un revenu', settlement: 'un remboursement', pension: 'un versement de pension' }[entry.kind]}`
-    : agree ? 'Demande d’accord' : 'Nouvelle question ou tâche'),
+    : agree ? 'Demande d’accord' : kind === 'task' ? 'Nouvelle tâche' : 'Nouvelle question'),
     entry ? h('div', { class: 'callout' }, `${itemTitle(entry)} · ${formatEuros(entry.amount_cents)} · ${fmtDay(entry.spent_on)}`) : null,
     h('div', { class: 'seg' }, kinds.map(([k, l]) =>
       h('button', { type: 'button', class: kind === k ? 'on' : '', 'aria-pressed': String(kind === k), onclick: () => { S.compose['new:kind'] = k; render(); } }, l))),
@@ -2631,8 +2635,8 @@ function threadSheet() {
   const agree = t.kind === 'agreement';
   const st = agree ? agreementState(t) : null;
   const close = closeSheet;
-  const send = (kind) => {
-    const body = draftOf(key).trim() || null;
+  const send = (kind, start = '') => {
+    const body = [start, draftOf(key).trim()].filter(Boolean).join(' ') || null;      // « C'est fait. » + le message éventuel
     if (kind === 'reply' && !body) return flash('err', ERR.thread_posts_reply_needs_body);
     if (kind === 'declined' && !body) { flash('err', ERR.thread_posts_decline_needs_body); return document.querySelector('textarea[name=reply]')?.focus(); }
     busy(async () => {
@@ -2687,6 +2691,10 @@ function threadSheet() {
         ? [h('button', { type: 'button', class: `pill${t.askerTurn ? ' on' : ''}`, disabled: S.busy, onclick: () => send('resolved') }, `✓ ${K.doneVerb}`),
           h('button', { type: 'button', class: 'pill', disabled: S.busy, onclick: () => send('withdrawn'), 'aria-label': `Retirer la ${noun}` }, 'Retirer')]
         : h('button', { type: 'button', class: 'pill', disabled: S.busy, onclick: () => send('reopened') }, `Rouvrir la ${noun}`))
+    : t.status === 'open' && t.kind === 'task' && t.myTurn ? h('div', { class: 'chat-actions' },
+      // Une simple réponse : la personne qui a confié la tâche garde le dernier mot pour la clore.
+      h('button', { type: 'button', class: 'pill on', disabled: S.busy, onclick: () => send('reply', 'C’est fait.') }, '✓ C’est fait'),
+      h('p', { class: 'chat-note' }, `${nameOf(t.author)} pourra alors la marquer comme faite.`))
     : (t.status === 'open' ? h('p', { class: 'chat-note' }, `C’est à ${nameOf(t.author)} de marquer cette ${t.kind === 'task' ? 'tâche comme faite' : 'question comme répondue'}.`) : null);
 
   const ta = h('textarea', { name: 'reply', rows: 1, maxlength: 2000, placeholder: 'Message', 'aria-label': t.mine ? 'Votre message' : 'Votre réponse',
@@ -2786,7 +2794,7 @@ function agreementCard(t) {
 
 function viewMain() {
   const todo = S.view.items.filter((i) => i.status === 'pending' && !isMine(i)).length;
-  const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Questions', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']];
+  const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Échanges', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']];
   const adding = S.tab === 'add';
   const wide = isWide();
   // Pendant un ajout, la version large garde les dépenses à côté du formulaire.
@@ -2846,9 +2854,9 @@ function settlePane() {
     if (t) S.sheet = { type: 'thread', id: t.id, auto: true };
   }
 }
-// Rien d'ouvert : le mois et les catégories pour Dépenses, une invitation à choisir pour Questions.
+// Rien d'ouvert : le mois et les catégories pour Dépenses, une invitation à choisir pour Échanges.
 function paneDefault() {
-  if (S.tab !== 'journal') return h('p', { class: 'muted' }, 'Choisissez une question pour lire la conversation.');
+  if (S.tab !== 'journal') return h('p', { class: 'muted' }, 'Choisissez un échange pour lire la conversation.');
   const { items, childSuffix, q } = journalData();
   return h('div', { class: 'stack' }, q ? null : monthSummary(items, childSuffix),
     !q && items.some((i) => i.kind === 'expense') ? categoryChart(items, childSuffix) : null,
@@ -2866,7 +2874,7 @@ function tourSteps() {
     { sel: '.balance', title: 'Qui doit combien', text: `Ce montant ne tient compte que de ce que vous avez validé tous les deux. Ce qui est encore à valider est indiqué juste en dessous.` },
     { sel: '.tab-add', title: 'Noter une dépense', text: `Appuyez sur +, puis indiquez le montant et à quoi il correspond. ${o.display_name} n’aura plus qu’à valider. C’est aussi là que vous notez un remboursement.` },
     { sel: '.tabbar button:nth-child(2)', title: 'Les dépenses', text: `Vous retrouvez ici tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
-    { sel: '.tabbar button:nth-child(4)', title: 'Questions et tâches', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? ») ou confier une tâche (« Peux-tu prendre rendez-vous ? »), puis suivre la réponse.' },
+    { sel: '.tabbar button:nth-child(4)', title: 'Les échanges', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? »), confier une tâche (« Peux-tu prendre rendez-vous ? ») ou demander un accord avant une grosse dépense, puis suivre la réponse.' },
     { sel: '.tabbar button:nth-child(5)', title: 'Réglages', text: pending
       ? `Vous pouvez y télécharger une sauvegarde chaque mois. Pensez aussi à inviter ${o.display_name} : le bouton est sur l’accueil.`
       : 'Vous pouvez y télécharger une sauvegarde chaque mois et revoir cette visite.' },
