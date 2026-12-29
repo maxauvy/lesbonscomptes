@@ -14,7 +14,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 
 > L'application ne remplace ni un jugement ni une convention : elle garde une trace et fait valider. C'est à vous de convenir des parts, 50 % par défaut.
 
-**Sommaire** : [Ce que fait l'application](#ce-que-fait-lapplication) · [Avant de commencer](#avant-de-commencer--qui-contrôle-quoi-) · [Installation](#installation-une-seule-personne-environ-20-minutes) · [Mettre à jour](#mettre-à-jour-une-installation-existante) · [Relevé et sauvegarde](#relevé-imprimable-et-sauvegarde-complète) · [CSV](#exporter-et-importer-csv) · [Sécurité](#ce-que-la-sécurité-garantit-et-comment-cest-vérifié) · [Limites](#limites-à-connaître-honnêtement) · [Développement](#développement)
+**Sommaire** : [Ce que fait l'application](#ce-que-fait-lapplication) · [Avant de commencer](#avant-de-commencer--qui-contrôle-quoi-) · [Installation](#installation-une-seule-personne-environ-20-minutes) · [Mettre à jour](#mettre-à-jour-une-installation-existante) · [Relevé et sauvegarde](#relevé-imprimable-et-sauvegarde-complète) · [CSV](#exporter-et-importer-csv) · [Sécurité](#ce-que-la-sécurité-garantit-et-comment-cest-vérifié) · [Limites](#limites-à-connaître-honnêtement) · [Développement](#développement) · [Licence](#licence)
 
 ## Ce que fait l'application
 
@@ -364,6 +364,17 @@ Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mo
 
 **Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et les parcours dans Chromium (job « Parcours complet dans un navigateur ») et un essai de sauvegarde puis de restauration sur un vrai Postgres (job « Sauvegarde et restauration »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les trois vérifications.
 
-`vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`.
+`vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`, puis reporter la version et, si elles ont changé, les licences dans `vendor/LICENCES.txt`.
 
 Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `sauvegarde/` et `supabase/functions/sauvegarde/` (sauvegarde de nuit) · `tests/`.
+
+## Licence
+
+Copyright © 2026 Maxime Auvy.
+
+Les Bons Comptes est un logiciel libre, sous licence [GNU AGPL](LICENSE), version 3 ou, à votre choix, toute version ultérieure. Il est fourni sans aucune garantie. En résumé (seul le texte de la licence fait foi) :
+
+- **Vous pouvez** l'installer, l'utiliser, le relire, le modifier et le redistribuer.
+- **Si vous distribuez une version modifiée, ou la proposez en ligne à d'autres personnes**, l'autre parent compris, vous devez leur donner accès à son code, sous la même licence. Le plus simple : publiez-la dans un dépôt public et indiquez son adresse dans `config.js` (`SOURCE_URL`). C'est elle qu'ouvre le lien « Code source » de l'application.
+
+`vendor/supabase.js` vient de Supabase et garde [ses propres licences](vendor/LICENCES.txt).

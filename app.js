@@ -14,6 +14,7 @@ import { statementDocument, discussionsDocument } from './releve.js';
 
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
+const SOURCE_URL = CONFIG.SOURCE_URL || 'https://github.com/maxauvy/lesbonscomptes';
 const root = document.getElementById('app');
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i.test(SUPABASE_URL || '') && !!SUPABASE_ANON_KEY && !/VOTRE/.test(SUPABASE_ANON_KEY);
 
@@ -590,6 +591,8 @@ function viewLogin() {
 // Page d'accueil : ce qu'est l'application, avant de donner son adresse. Le
 // formulaire reste en haut ; le reste se lit en faisant défiler.
 const dataLink = (text = 'Vos données : qui les voit, où elles sont') => h('a', { href: 'donnees.html' }, text);
+// Demandé par la licence (AGPL, article 13) : ceux qui utilisent l'application peuvent en obtenir le code.
+const sourceLink = () => h('a', { href: SOURCE_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Code source');
 // Dit avant l'inscription, pas seulement dans la page « Vos données ».
 const testNotice = () => h('p', { class: 'muted small test-notice' }, h('strong', {}, 'Application en test, sans garantie. '),
   'Un espace peut être suspendu ou effacé sans préavis : téléchargez régulièrement une sauvegarde. ', h('a', { href: 'donnees.html' }, 'En savoir plus'));
@@ -637,7 +640,7 @@ function landing(form) {
       faq('Et si je change de téléphone ?', 'Le plus simple est de prévoir le coup en ajoutant un second appareil dans les Réglages. Sinon, la personne qui gère l’application peut réinitialiser votre code de sécurité. Vous aurez toujours besoin du code reçu par e-mail pour vous reconnecter.'),
       faq('Qui voit mes données ?', 'Dans l’application, seuls vous et l’autre parent y avez accès. Techniquement, la personne qui gère l’application peut aussi accéder à la base de données. C’est pourquoi l’historique est protégé : s’il était modifié, cela se verrait. ', dataLink('Tout savoir sur vos données')),
       faq('Est-ce que ça remplace un accord ou un jugement ?', 'Non. L’application garde une trace des dépenses et de leur validation, mais c’est à vous de décider de la part de chacun (50 % par défaut).')),
-    h('p', { class: 'lp-foot muted small' }, h('a', { href: '#top', onclick: (ev) => { ev.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); document.querySelector('input[name=email]')?.focus({ preventScroll: true }); } }, 'Commencer avec mon adresse e-mail'), ' · ', h('a', { href: 'donnees.html' }, 'Vos données')));
+    h('p', { class: 'lp-foot muted small' }, h('a', { href: '#top', onclick: (ev) => { ev.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); document.querySelector('input[name=email]')?.focus({ preventScroll: true }); } }, 'Commencer avec mon adresse e-mail'), ' · ', h('a', { href: 'donnees.html' }, 'Vos données'), ' · ', sourceLink()));
 }
 
 // Sur téléphone, on ne peut pas scanner un QR code affiché sur son propre écran :
@@ -2648,6 +2651,7 @@ function viewSettings() {
             LS.del('cache'); S.queue = []; saveQueue(); logout();
           }, 'btn danger'))),
       h('p', { class: 'muted small' }, dataLink('Vos données : qui les voit, comment les faire effacer')),
+      h('p', { class: 'muted small' }, 'Logiciel libre, sous licence AGPL. ', sourceLink()),
       h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')),
     ],
   }[part];

@@ -52,6 +52,7 @@ with sync_playwright() as p:
     page.set_viewport_size(phone)
     # --- Page publique « Vos données » : depuis l'accueil, sans compte
     assert 'Application en test, sans garantie' in page.inner_text('.lp-hero')
+    assert page.locator('.lp-foot a:has-text("Code source")').get_attribute('href').startswith('https://')
     page.click('.lp-foot a:has-text("Vos données")'); page.wait_for_selector('h1:has-text("Vos données")')
     assert page.locator('a[href^="mailto:"]').count() == 2 and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=f'{OUT}/01e-donnees.png', full_page=True)

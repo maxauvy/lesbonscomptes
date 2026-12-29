@@ -2,6 +2,7 @@
   "name": "lesbonscomptes",
   "version": "1.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Partage de frais entre deux parents (PWA + Supabase)",
   "type": "module",
   "scripts": {
