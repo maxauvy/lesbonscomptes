@@ -177,6 +177,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/013_enfants.sql`** (après la 012) : la liste des enfants, et le choix d'un ou plusieurs enfants par dépense. Sans elle, l'application fonctionne, sans ce choix.
 - **`supabase/migrations/014_partage_par_categorie.sql`** (après la 013) : le partage convenu par catégorie, et le bon chemin vers les réglages dans les e-mails de rappel. Sans elle, l'application fonctionne, sans ce réglage.
 - **`supabase/migrations/015_notifications.sql`** (après la 014) : les notifications, puis l'étape 7 de l'installation. Sans elle, l'application fonctionne et ne les propose pas.
+- **`supabase/migrations/016_fermeture.sql`** (après la 015) : fermer l'espace d'un commun accord. Sans elle, l'application fonctionne, sans ce réglage.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -200,6 +201,15 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 - `justificatifs/` : **toutes les photos et PDF joints**, toutes versions comprises, nommés « date description (code).jpg ». Le code court figure aussi dans le relevé (« oui · 1a2b3c4d »).
 
 Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque mois et gardez-en chacun une copie.
+
+## Fermer l'espace
+
+Quand il n'y a plus de frais à partager : **Réglages → Nos règles → Fermer l'espace**. L'un propose, l'autre accepte, comme pour les autres règles.
+- **Avant** : plus rien ne doit attendre de réponse. L'application indique ce qui restera : le solde, les « Pas d'accord », les échanges en cours. Un solde non nul n'empêche pas de fermer : les deux parents l'acceptent tel quel, et il est figé.
+- **Après** : tout est en lecture seule, pour les deux, et reste téléchargeable (relevé, échanges, sauvegarde). Plus de rappel ni de retard de pension.
+- **Rouvrir** : possible à tout moment, là aussi si les deux sont d'accord. Chaque étape est gardée dans l'historique.
+
+Un parent ne peut avoir qu'un espace à la fois, même fermé. Rien n'est effacé : pour supprimer vraiment les données, c'est l'administrateur du projet Supabase qui doit le faire.
 
 ## Exporter et importer (CSV)
 
@@ -244,6 +254,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Valider sa propre dépense ou valider à la place de l'autre | **Refusé** |
 | Mettre en place ou changer seul la validation automatique, ou réécrire son historique | **Refusé** : une proposition ne s'applique que si l'autre parent l'accepte ; règle et historique ne se modifient qu'à travers ces deux étapes, historique en ajout seul |
 | Arrêter les comptes seul, à un solde faux, ou revenir sur une période arrêtée (ajout antidaté, correction, annulation, « Pas d'accord » tardif) | **Refusé** : la clôture ne s'applique que si l'autre parent l'accepte, au solde recalculé par la base ; ensuite, toute écriture ou validation jusqu'à cette date est refusée |
+| Fermer l'espace seul, à un solde qui a changé, ou y écrire une fois fermé | **Refusé** : fermeture et réouverture demandent l'accord de l'autre parent, le solde est recalculé par la base, et l'espace fermé refuse toute écriture, validation, réponse, règle ou justificatif |
 | Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
 | Modifier, supprimer ou réécrire le passé | **Impossible** par l'API ; les triggers bloquent même un `UPDATE`/`DELETE` lancé depuis le tableau de bord |
 | Falsifier la date de saisie | **Ignoré** : horodatage serveur |
@@ -269,14 +280,11 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
 
-## Idées pour la suite
-Fermeture de l'espace.
-
 ## Développement
 
 ```bash
 npm install
-npm test            # 115 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 116 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

@@ -126,6 +126,11 @@ const ERR = {
   pending_items: 'Des dépenses antérieures à cette date attendent encore une réponse. Il faut d’abord les valider ou répondre « Pas d’accord ».',
   closure_changed: 'Les comptes ont changé depuis cette proposition. Refusez-la, puis faites-en une nouvelle.',
   already_closed: 'Les comptes sont déjà arrêtés à cette date.',
+  space_ended: 'Cet espace est fermé : on peut tout consulter, mais plus rien n’y changer.',
+  end_pending: 'Quelque chose attend encore une réponse. Il faut d’abord tout valider ou répondre « Pas d’accord ».',
+  end_changed: 'Les comptes ont changé depuis cette proposition. Refusez-la, puis faites-en une nouvelle.',
+  end_state: 'La situation de l’espace a changé. Actualisez la page.',
+  end_already_proposed: 'Il y a déjà une proposition en cours. Actualisez la page.',
   partner_missing: 'Ce sera possible une fois que l’autre parent aura rejoint l’espace.',
   bad_date: 'Choisissez une date passée.',
   bad_child: 'Prénom invalide (40 caractères maximum, sans virgule ni point-virgule).',
@@ -347,6 +352,7 @@ async function advanceRecurrence(rec) {
 }
 // Mois déjà enregistrés depuis un modèle (ex. hors ligne, ou depuis un autre appareil) : on avance.
 async function catchUpRecurrences() {
+  if (ended()) return;
   if (!S.recurrencesAvailable || S.offline) return;
   const { advance } = recurrencesDue(S.recurrences, S.entries, S.user.id, todayLocal());
   for (const a of advance) { try { await updateRecurrence(a.id, { next_on: a.next_on }); } catch { /* plus tard */ } }
@@ -399,14 +405,21 @@ async function fetchRule() {
     // Partage par catégorie (migration 014).
     S.sharesAvailable = !!hh && 'shares_proposed_by' in hh;
     S.shareRules = S.sharesAvailable ? await fetchAll('share_rules') : [];
+    // Fermeture de l'espace (migration 016).
+    S.endAvailable = !!hh && 'ended_at' in hh;
+    S.endEvents = S.endAvailable ? await fetchAll('household_end_events') : [];
   } catch (e) {
     if (!missingTable(e)) throw e;
     S.rulesAvailable = false; S.hevents = [];
     S.closuresAvailable = false; S.cevents = [];
     S.pensionAvailable = false; S.pensionTerms = [];
     S.sharesAvailable = false; S.shareRules = [];
+    S.endAvailable = false; S.endEvents = [];
   }
 }
+// Espace fermé (migration 016) : tout se lit, rien ne s'écrit. La base l'impose ; ici on retire les boutons.
+const ended = () => !!S.household?.ended_at;
+const lastDay = () => (ended() ? dayKey(S.household.ended_at) : todayLocal());     // la pension s'arrête de courir à la fermeture
 const closedThrough = () => S.household?.closed_through || null;
 // Enfants (migration 013) : liste commune de l'espace. Avec un seul enfant, rien à
 // choisir ni à afficher ; à partir de deux (liste ou dépenses passées), on précise.
@@ -424,6 +437,7 @@ const daysLabel = (d) => (d ? `${d} jours` : 'désactiver');
 function recompute() {
   S.view = buildState(S.entries, S.reviews, S.members, { rule: ruleOf(S.household), closedThrough: closedThrough() });
   S.tview = buildThreads(S.threads, S.posts, S.user.id, S.entries);
+  if (ended()) { S.tview.myTurnCount = 0; for (const t of S.tview.list) t.myTurn = false; }     // plus personne n'est attendu
 }
 async function digestNow() {
   S.digest = await journalDigest(S.entries, S.reviews);
@@ -443,6 +457,7 @@ function subscribe() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'recurrences', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pension_terms', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'share_rules', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'household_end_events', filter: `household_id=eq.${hid}` }, onChange)
     .subscribe();
 }
 
@@ -1120,6 +1135,71 @@ function closureProposalCard() {
       changed ? null : btn('Accepter', () => answerClosure(true), 'ok'),
       btn('Refuser', () => answerClosure(false), 'btn')));
 }
+// ---------------------------------------------------------------- fermer l'espace (migration 016)
+const endProposal = () => (S.household?.end_proposed_by ? { by: S.household.end_proposed_by, net: Number(S.household.end_proposed_net) } : null);
+const EVER = '9999-12-31';                                  // tout l'historique, dates à venir comprises
+function endCall(fn, args, done) {
+  busy(async () => {
+    if (S.offline) return flash('err', 'Vous êtes hors ligne. Réessayez quand la connexion sera rétablie.');
+    const { error } = await S.sb.rpc(fn, args);
+    if (error) return flash('err', errText(error));
+    await refreshData();
+    flash('ok', done);
+  });
+}
+const answerEnd = (accept, reopen) => endCall('answer_end', { p_accept: accept, p_reopen: reopen },
+  accept ? (reopen ? 'L’espace est rouvert.' : 'L’espace est fermé. Pensez à garder chacun une sauvegarde.') : endProposal()?.by === S.user.id ? 'Proposition retirée.' : 'Proposition refusée.');
+// Ce que la fermeture laisse derrière elle : solde figé, désaccords, échanges sans suite.
+function endLeft(now) {
+  const open = S.tview?.openCount || 0;
+  return [
+    describeNet(now.net, S.members).settled ? 'Personne ne doit rien à personne.' : `${cap(closureSentence(now.net))} : ce solde sera figé tel quel, l’application ne suivra plus son remboursement.`,
+    now.contested ? `${now.contested === 1 ? 'Une saisie marquée « Pas d’accord » restera exclue' : `${now.contested} saisies marquées « Pas d’accord » resteront exclues`} des comptes.` : null,
+    open ? `${open === 1 ? 'Un échange en cours restera' : `${open} échanges en cours resteront`} sans suite.` : null,
+  ].filter(Boolean);
+}
+const END_EFFECT = 'Plus personne ne pourra rien ajouter, valider ou changer. Tout restera lisible et téléchargeable, et vous pourrez rouvrir l’espace si vous êtes d’accord tous les deux.';
+const endAnswers = (reopen, changed) => h('div', { class: 'row' },
+  changed ? null : btn(reopen ? 'Rouvrir' : 'Accepter et fermer', () => { if (reopen || confirm('Fermer l’espace ? Plus rien ne pourra y être ajouté ni changé.')) answerEnd(true, reopen); }, 'ok'),
+  btn('Refuser', () => answerEnd(false, reopen), 'btn'));
+function endAsk(p) {
+  if (ended()) return [h('p', {}, h('strong', {}, `${nameOf(p.by)} propose de rouvrir l’espace.`)), h('p', { class: 'muted small' }, 'Vous pourrez de nouveau noter des dépenses, valider et échanger.'), endAnswers(true)];
+  const now = closurePreview(S.view.items, EVER);
+  const changed = now.pending > 0 || now.net !== p.net;
+  return [h('p', {}, h('strong', {}, `${nameOf(p.by)} propose de fermer l’espace.`)),
+    h('ul', { class: 'small' }, endLeft(now).map((x) => h('li', {}, x))),
+    h('p', { class: 'muted small' }, END_EFFECT),
+    changed ? h('p', { class: 'warn' }, ERR.end_changed) : null,
+    endAnswers(false, changed)];
+}
+const endProposalCard = () => h('section', { class: 'callout end-callout' }, endAsk(endProposal()));
+const endedText = () => `Espace fermé le ${fmtDay(lastDay())}, d’un commun accord.`;
+const endedCard = () => h('section', { class: 'callout ended-card' }, h('p', {}, h('strong', {}, endedText())),
+  h('p', { class: 'muted small' }, 'Tout reste lisible, mais plus rien ne peut changer. Gardez chacun une sauvegarde complète.'),
+  btn('Sauvegarde complète (ZIP)', backupZip, 'btn'));
+function endPanel() {
+  if (!S.endAvailable || isInviteePending()) return null;
+  const o = other();
+  const p = endProposal();
+  const re = ended();
+  const now = closurePreview(S.view.items, EVER);
+  const did = { proposed: 'proposé', accepted: 'accepté', refused: 'refusé', withdrawn: 'retiré la proposition' };
+  return h('section', { class: 'panel end-panel' }, h('h2', {}, 'Fermer l’espace'),
+    re ? h('p', {}, h('strong', {}, endedText()), ` ${cap(closureSentence(Number(S.household.ended_net), true))}.`)
+      : h('p', { class: 'muted small' }, `Quand vous n’aurez plus de frais à partager. ${END_EFFECT}`),
+    p ? h('div', { class: 'callout' }, p.by === S.user.id
+      ? [h('p', {}, `Vous avez proposé de ${re ? 'rouvrir' : 'fermer'} l’espace. En attente de la réponse ${deName(o.display_name)}.`), btn('Retirer ma proposition', () => answerEnd(false, re), 'btn')]
+      : endAsk(p))
+    : re ? btn('Proposer de rouvrir', () => endCall('propose_end', { p_reopen: true }, `Proposition envoyée à ${o.display_name}.`), 'btn')
+    : now.pending ? h('p', { class: 'warn' }, `${now.pending === 1 ? 'Une saisie attend' : `${now.pending} saisies attendent`} encore une réponse. Il faut d’abord ${now.pending === 1 ? 'la' : 'les'} valider ou répondre « Pas d’accord ».`)
+    : h('details', { ...keepOpen('#end') }, h('summary', {}, 'Préparer la fermeture'), h('div', { class: 'stack' },
+      h('ul', { class: 'small' }, endLeft(now).map((x) => h('li', {}, x))),
+      h('p', { class: 'small' }, 'Avant de fermer, téléchargez chacun une sauvegarde (elle restera possible après).'),
+      btn('Sauvegarde complète (ZIP)', backupZip, 'btn'),
+      btn(`Proposer à ${o.display_name} de fermer`, () => endCall('propose_end', { p_reopen: false }, `Proposition envoyée à ${o.display_name}.`), 'btn'))),
+    S.endEvents.length ? h('details', {}, h('summary', {}, `Étapes (${S.endEvents.length})`), h('ul', { class: 'plain small' }, [...S.endEvents].reverse().map((e) =>
+      h('li', {}, `${fmtStamp(e.created_at)} · ${e.actor === S.user.id ? 'Vous avez' : `${nameOf(e.actor)} a`} ${did[e.step]}${e.step === 'withdrawn' ? '' : e.reopen ? ' la réouverture' : ' la fermeture'}`)))) : null);
+}
 function closurePanel() {
   if (!S.closuresAvailable) return null;
   const hh = S.household;
@@ -1388,7 +1468,7 @@ function balanceActions() {
   return [
     owed && sent ? h('p', { class: 'bal-next' }, `${other().display_name} doit encore confirmer avoir reçu ${formatEuros(sent)}.`) : null,
     h('div', { class: 'bal-actions' },
-      left ? btn('Noter un remboursement', () => startSettlement(left), 'btn bal-pay') : null,
+      left && !ended() ? btn('Noter un remboursement', () => startSettlement(left), 'btn bal-pay') : null,
       calc ? btn('Voir le calcul', () => { S.sheet = { type: 'balance' }; render(); }, 'btn link bal-calc') : null),
   ];
 }
@@ -1555,6 +1635,7 @@ function viewBilan() {
 // Le formulaire d'ajout n'a plus d'onglet : on l'ouvre avec le bouton + de la barre du bas,
 // et on y revient après enregistrement ou abandon.
 function openAdd(kind, draft = null) {
+  if (ended()) return flash('err', ERR.space_ended);
   clearSearch();                                   // la nouvelle dépense doit être visible au retour
   S.fcat = ''; S.bilan = false; S.sheet = null;
   S.draft = draft; S.ctx.kind = kind;
@@ -1574,6 +1655,8 @@ function viewHome() {
   const asks = (S.tview?.list || []).filter(mineToAnswer);
   const turns = (S.tview?.list || []).filter((t) => t.myTurn && !mineToAnswer(t));
   const proposals = [
+    ended() ? endedCard() : null,
+    endProposal() && endProposal().by !== S.user.id ? endProposalCard() : null,
     isInviteePending() ? inviteCallout() : null,
     ruleProposal() && ruleProposal().by !== S.user.id && !isInviteePending() ? ruleProposalCard() : null,
     closureProposal() && closureProposal().by !== S.user.id ? closureProposalCard() : null,
@@ -1608,7 +1691,7 @@ const recKind = (r) => (r.kind === 'income' ? 'Revenu' : 'Dépense');
 // Proposés à leur auteur : un clic pour enregistrer l'échéance telle quelle,
 // la ligne pour l'ouvrir et corriger (montant du mois…), ou « Pas ce mois-ci ».
 function recurrenceCard() {
-  if (!S.recurrencesAvailable) return null;
+  if (!S.recurrencesAvailable || ended()) return null;
   const { due } = recurrencesDue(S.recurrences, S.entries, S.user.id, todayLocal());
   if (!due.length) return null;
   return h('section', { class: 'todo rec-due' },
@@ -1692,7 +1775,7 @@ function pensionMonthLine(m) {
 }
 function pensionCard() {
   if (!S.pensionAvailable || !S.pensionTerms.length) return null;
-  const { months, late } = pensionMonths(S.pensionTerms, S.view.items, todayLocal());
+  const { months, late } = pensionMonths(S.pensionTerms, S.view.items, lastDay());
   const cur = pensionTermsAt(S.pensionTerms, monthStart(todayLocal()));
   if (!months.length && !cur?.amount_cents) return null;
   const iPay = (cur?.payer ?? months[0]?.payer) === S.user.id;
@@ -1704,13 +1787,13 @@ function pensionCard() {
     late ? h('p', { class: 'warn' }, iPay ? `En retard : ${formatEuros(late)} à verser.` : `En retard : ${formatEuros(late)} pas encore reçus.`) : null,
     h('ul', { class: 'list' }, months.slice(0, 2).map(pensionMonthLine)),
     h('div', { class: 'row' },
-      next ? btn(`Verser ${monthFr(next.month).split(' ')[0]}`, () => { S.sheet = { type: 'pension-pay', month: next.month }; render(); }, 'ok') : null,
+      next && !ended() ? btn(`Verser ${monthFr(next.month).split(' ')[0]}`, () => { S.sheet = { type: 'pension-pay', month: next.month }; render(); }, 'ok') : null,
       btn('Tous les mois', () => { S.sheet = { type: 'pension-months' }; render(); }, 'btn')),
     !iPay && months.some((m) => m.waiting) ? h('p', { class: 'hint' }, 'Si un versement est à confirmer, vous le trouverez dans « À vous de valider ».') : null);
 }
 function pensionPaySheet() {
   const amend = S.sheet.amend ? S.view.items.find((x) => x.id === S.sheet.amend) : null;
-  const { months } = pensionMonths(S.pensionTerms, S.view.items, todayLocal());
+  const { months } = pensionMonths(S.pensionTerms, S.view.items, lastDay());
   const mineMonths = months.filter((m) => m.payer === S.user.id && m.due > 0);
   const month = amend?.pension_month || S.sheet.month || mineMonths.find((m) => m.missing)?.month || mineMonths[0]?.month;
   if (!month) { S.sheet = null; flash('err', 'Vous n’avez pas de pension à verser pour l’instant.'); return null; }
@@ -1748,7 +1831,7 @@ function pensionPaySheet() {
     h('button', { class: 'btn primary', disabled: S.busy }, amend ? 'Enregistrer la correction' : `Enregistrer et envoyer à ${o.display_name}`)));
 }
 function pensionMonthsSheet() {
-  const { months, late } = pensionMonths(S.pensionTerms, S.view.items, todayLocal());
+  const { months, late } = pensionMonths(S.pensionTerms, S.view.items, lastDay());
   const terms = [...S.pensionTerms].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   return sheetWrap(h('h2', {}, 'Pension, mois par mois'),
     late ? h('p', { class: 'warn' }, `Total en retard : ${formatEuros(late)}.`) : h('p', { class: 'muted' }, 'Aucun retard.'),
@@ -2324,8 +2407,8 @@ function download(blob, name) {
 const csvText = (names = null) => '\ufeff' + exportCsv({ items: S.view.items, threads: S.threadsAvailable ? S.tview.list : [], nameOf, receiptNames: names });   // BOM : accents corrects dans Excel
 const statementCtx = (names, links) => ({
   householdName: S.household?.name, members: S.members, nameOf, me: S.me, digest: S.digest,
-  receiptNames: names, links, closedThrough: closedThrough(), showChildren: showChildren(),
-  pensionMonths: S.pensionAvailable ? pensionMonths(S.pensionTerms, S.view.items, todayLocal()).months : [],
+  receiptNames: names, links, closedThrough: closedThrough(), endedAt: S.household?.ended_at || null, showChildren: showChildren(),
+  pensionMonths: S.pensionAvailable ? pensionMonths(S.pensionTerms, S.view.items, lastDay()).months : [],
 });
 // Impression : le relevé est placé hors de #app, seul visible à l'impression (releve.css).
 const printStatement = (from, to, child) => printDocument(
@@ -2464,6 +2547,7 @@ function viewSettings() {
     });
     S.sheet = { type: 'import', result, fileName: file.name }; render();
   };
+  const rules = () => [childrenPanel(), sharesPanel(), rulePanel(), closurePanel(), pensionPanel(), recurrencesPanel()];
   const part = PARTS.some(([k]) => k === S.part) ? S.part : 'rules';
   const view = {
     // Ce qui se décide à deux.
@@ -2473,7 +2557,8 @@ function viewSettings() {
           m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
         isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
         h('p', { class: 'muted' }, 'Ces adresses ont été vérifiées à la connexion. Si l’une d’elles n’est pas celle de la bonne personne, cessez d’utiliser l’espace et parlez-en ensemble.')),
-      childrenPanel(), sharesPanel(), rulePanel(), closurePanel(), pensionPanel(), recurrencesPanel(),
+      // Espace fermé : les règles restent lisibles, sans leurs formulaires (styles.css), inactifs de toute façon.
+      ...(ended() ? [endPanel(), h('fieldset', { class: 'rules', disabled: true }, rules())] : [...rules(), endPanel()]),
     ],
     // Ce qui se garde ou se montre.
     docs: () => [
@@ -2486,10 +2571,10 @@ function viewSettings() {
         h('p', { class: 'muted small' }, 'Elle contient tout : le CSV (dépenses, remboursements, questions, réponses), le relevé et les échanges complets, et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois.'),
         btn('Sauvegarde complète (ZIP, avec les justificatifs)', backupZip, 'btn')),
       h('section', { class: 'panel' }, h('h2', {}, 'Tableur (CSV)'),
-        h('p', { class: 'muted small' }, `L’import relit le même format que l’export. Seul ce que vous avez payé ou écrit est importé : les lignes ${deName(o.display_name)} sont ignorées. Tout reste ensuite « en attente » de sa validation.`),
+        ended() ? null : h('p', { class: 'muted small' }, `L’import relit le même format que l’export. Seul ce que vous avez payé ou écrit est importé : les lignes ${deName(o.display_name)} sont ignorées. Tout reste ensuite « en attente » de sa validation.`),
         h('div', { class: 'stack' },
           btn('Exporter seulement le CSV', csv, 'btn'),
-          h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
+          ended() ? null : h('label', { class: `btn file-btn${S.busy ? ' disabled' : ''}` }, 'Importer un CSV',
             h('input', { type: 'file', accept: '.csv,text/csv,text/plain', class: 'visually-hidden', disabled: S.busy, onchange: pickCsv })))),
       // Pour les plus méfiants : deux codes à comparer de temps en temps entre parents.
       h('details', { class: 'panel verify', open: S.verifyOpen, ontoggle: (ev) => { S.verifyOpen = ev.target.open; } }, h('summary', {}, 'Vérifier que rien n’a été modifié (avancé)'),
@@ -2748,13 +2833,14 @@ function sheetView() {
     (it.refunds || []).map((r) => h('button', { type: 'button', class: 'kv-row kv-btn', onclick: () => { S.sheet = { type: 'detail', id: r.id }; render(); } },
       h('span', { class: 'kv-k' }, `Remboursement reçu par ${isMine(r) ? 'vous' : nameOf(r.author)}`),
       h('span', { class: 'kv-v link-like' }, `${formatEuros(r.amount_cents)}${r.status === 'pending' ? ' (à valider)' : r.status === 'contested' ? ' (pas d’accord)' : ''}`))));
-  const refundBtn = live && it.kind === 'expense' && S.refundsAvailable
+  const refundBtn = live && !ended() && it.kind === 'expense' && S.refundsAvailable
     ? h('button', { type: 'button', class: 'ask-row', onclick: () => startRefund(it) },
       icon('undo', 20),
       h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Remboursement reçu (mutuelle, CAF…)'),
         h('span', { class: 'tl-sub' }, `Reçu par vous ou par ${o.display_name}. Seul le reste à charge sera partagé.`)))
     : null;
   const actions = !live ? null
+    : ended() ? h('p', { class: 'muted small closed-note' }, ERR.space_ended)
     : it.closed ? h('p', { class: 'muted small closed-note' }, `Comptes arrêtés au ${fmtDay(closedThrough())} : ${e ? 'elle' : 'il'} ne peut plus être corrigé${e} ni contesté${e}.`)
     : mine
       ? h('div', { class: 'row actions detail-actions' },
@@ -2779,7 +2865,7 @@ function sheetView() {
       h('ul', { class: 'plain' }, it.history.map((p) => h('li', {}, `${fmtStamp(p.created_at)} · ${formatEuros(p.amount_cents)}${p.description ? ` · ${p.description}` : ''}${p.children?.length ? ` · ${childrenLabel(p.children)}` : ''}${p.author_share_pct != null ? ` · part ${p.author_share_pct} %` : ''}${p.note ? ` · ${p.note}` : ''}`)))) : null,
     S.tview?.byEntry.get(it.id)?.length ? h('div', {}, h('h3', {}, `Questions sur ${ce}`),
       h('ul', { class: 'list' }, S.tview.byEntry.get(it.id).map(threadRow))) : null,
-    S.threadsAvailable ? h('button', { type: 'button', class: 'ask-row', onclick: () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); } },
+    S.threadsAvailable && !ended() ? h('button', { type: 'button', class: 'ask-row', onclick: () => { S.sheet = { type: 'new-thread', entryId: it.id }; render(); } },
       icon('chat', 20),
       h('span', { class: 'tl-text' }, h('span', { class: 'tl-title' }, 'Poser une question'),
         h('span', { class: 'tl-sub' }, !mine && live && it.status === 'pending' ? 'Vous pouvez demander une précision sans refuser : la dépense reste en attente de votre validation.' : `${o.display_name} vous répondra dans la discussion.`))) : null,
@@ -2862,7 +2948,7 @@ function viewQuestions() {
   const groups = grouped ? present.map((c) => ({ c, items: list.filter((t) => t.category === c) })).filter((g) => g.items.length) : [];
   return h('div', { class: 'stack' },
     h('div', { class: 'page-head' }, isWide() ? h('h1', { class: 'page-title' }, 'Échanges') : null,
-      h('div', { class: 'new-kinds' }, [['question', 'chat', 'Poser une question'], ['task', 'task', 'Confier une tâche'],
+      ended() ? h('p', { class: 'muted small' }, ERR.space_ended) : h('div', { class: 'new-kinds' }, [['question', 'chat', 'Poser une question'], ['task', 'task', 'Confier une tâche'],
         S.agreementsAvailable ? ['agreement', 'agree', 'Demander un accord'] : null].filter(Boolean).map(([k, ic, label]) =>
         h('button', { type: 'button', class: 'new-kind', onclick: () => { S.compose['new:kind'] = k; S.sheet = { type: 'new-thread' }; render(); } }, icon(ic, 22), h('span', {}, label))))),
     h('div', { class: 'seg', role: 'tablist' },
@@ -2881,7 +2967,7 @@ function viewQuestions() {
     list.length ? null
       : cat ? h('p', { class: 'muted' }, `Il n’y a rien dans la catégorie « ${cat} ».`)
       : h('p', { class: 'muted' }, f === 'open'
-        ? 'Aucun échange en cours. Vous pouvez par exemple demander : « As-tu pris rendez-vous chez le médecin ? » La personne qui ouvre un échange est la seule à pouvoir le clore.'
+        ? ended() ? 'Aucun échange n’était en cours à la fermeture.' : 'Aucun échange en cours. Vous pouvez par exemple demander : « As-tu pris rendez-vous chez le médecin ? » La personne qui ouvre un échange est la seule à pouvoir le clore.'
         : 'Aucun échange terminé.'));
 }
 
@@ -3052,7 +3138,7 @@ function threadSheet() {
       h('span', {}, `À propos de : ${itemTitle(e)}`), h('span', { class: 'amount' }, formatEuros(e.amount_cents))) : null,
     agree && (st === 'approved' || st === 'done') ? agreementSpendPanel(t, st) : null,
     h('ul', { class: 'chat', 'aria-live': 'polite' }, nodes),
-    h('div', { class: 'chat-foot' },
+    ended() ? h('div', { class: 'chat-foot' }, h('p', { class: 'chat-note' }, ERR.space_ended)) : h('div', { class: 'chat-foot' },
       statusBar,
       h('form', { class: 'composer', onsubmit: (ev) => { ev.preventDefault(); send('reply'); } },
         ta,
@@ -3082,7 +3168,7 @@ function agreementSpendPanel(t, st) {
     sp.items.length ? h('ul', { class: 'plain agreement-items' }, sp.items.map((it) => h('li', {},
       h('button', { type: 'button', class: 'link-like', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
         `${fmtDay(it.spent_on)} · ${it.description} · ${formatEuros(it.amount_cents)} (${isMine(it) ? 'vous' : nameOf(it.author)}${it.status === 'pending' ? ', à valider' : it.status === 'contested' ? ', pas d’accord' : ''})`)))) : null,
-    st === 'approved' ? btn('Saisir une dépense de cet accord', () => startAgreementExpense(t), 'btn primary') : null);
+    st === 'approved' && !ended() ? btn('Saisir une dépense de cet accord', () => startAgreementExpense(t), 'btn primary') : null);
 }
 // Une dépense pré-remplie et rattachée à l'accord (montant : ce qui reste du prévu).
 function startAgreementExpense(t) {
@@ -3128,15 +3214,15 @@ function agreementCard(t) {
 
 function viewMain() {
   const todo = S.view.items.filter((i) => i.status === 'pending' && !isMine(i)).length;
-  const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Échanges', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']];
+  const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Échanges', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']].filter(([k]) => k !== 'add' || !ended());
   const adding = S.tab === 'add';
   const wide = isWide();
   // Pendant un ajout, la version large garde les dépenses à côté du formulaire.
   const current = !adding ? S.tab : wide ? 'journal' : S.addFrom || 'journal';
   const VIEWS = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings };
-  const nav = () => h('nav', { class: 'tabbar', 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
+  const nav = () => h('nav', { class: `tabbar${ended() ? ' four' : ''}`, 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
     ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une dépense ou un remboursement', onclick: () => openAdd('expense') }, icon('plus', 24), wide ? h('span', {}, 'Ajouter') : null)
-    : h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => goTab(k) },
+    : h('button', { type: 'button', 'data-tab': k, class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => goTab(k) },
       h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label))));
   if (wide) {
     const pane = current === 'journal' && S.bilan ? null : PANE_LABEL[current];      // Bilan : toute la largeur
@@ -3204,15 +3290,15 @@ function tourSteps() {
   const o = other();
   const pending = isInviteePending();
   return [
-    { title: `Bienvenue, ${S.me.display_name} !`, text: 'Voici une courte visite de l’application, en 5 étapes. Vous pouvez la passer et la revoir plus tard dans les Réglages.' },
+    { title: `Bienvenue, ${S.me.display_name} !`, text: 'Voici une courte visite de l’application. Vous pouvez la passer et la revoir plus tard dans les Réglages.' },
     { sel: '.balance', title: 'Qui doit combien', text: `Ce montant ne tient compte que de ce que vous avez validé tous les deux. Ce qui est encore à valider est indiqué juste en dessous.` },
     { sel: '.tab-add', title: 'Noter une dépense', text: `Appuyez sur +, puis indiquez le montant et à quoi il correspond. ${o.display_name} n’aura plus qu’à valider. C’est aussi là que vous notez un remboursement.` },
-    { sel: '.tabbar button:nth-child(2)', title: 'Les dépenses', text: `Vous retrouvez ici tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
-    { sel: '.tabbar button:nth-child(4)', title: 'Les échanges', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? »), confier une tâche (« Peux-tu prendre rendez-vous ? ») ou demander un accord avant une grosse dépense, puis suivre la réponse.' },
-    { sel: '.tabbar button:nth-child(5)', title: 'Réglages', text: pending
+    { sel: '.tabbar [data-tab=journal]', title: 'Les dépenses', text: `Vous retrouvez ici tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
+    { sel: '.tabbar [data-tab=questions]', title: 'Les échanges', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? »), confier une tâche (« Peux-tu prendre rendez-vous ? ») ou demander un accord avant une grosse dépense, puis suivre la réponse.' },
+    { sel: '.tabbar [data-tab=settings]', title: 'Réglages', text: pending
       ? `Vous pouvez y télécharger une sauvegarde chaque mois. Pensez aussi à inviter ${o.display_name} : le bouton est sur l’accueil.`
       : 'Vous pouvez y télécharger une sauvegarde chaque mois et revoir cette visite.' },
-  ];
+  ].filter((s) => s.sel !== '.tab-add' || !ended());
 }
 // ---------------------------------------------------------------- installation sur l'écran d'accueil
 // Chrome, Edge, Samsung Internet (Android et ordinateur) : le navigateur propose l'installation ;

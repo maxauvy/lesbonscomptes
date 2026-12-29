@@ -115,6 +115,13 @@ input[type=file] { padding: .5rem; }
   display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; padding: .35rem .3rem;
   background: var(--surface); border-radius: 24px; box-shadow: 0 12px 32px -14px rgba(31, 42, 48, .4); border: 1px solid var(--line);
 }
+.tabbar.four { grid-template-columns: repeat(4, 1fr); }
+/* Espace fermé : les règles se lisent, leurs formulaires disparaissent (et sont de toute façon inactifs). */
+.rules { border: 0; padding: 0; min-width: 0; margin: 0; }
+.stack > .rules { margin-top: .9rem; }
+.rules > .panel + .panel { margin-top: .9rem; }
+.rules form, .rules button, .rules details:has(> form) { display: none; }
+.end-panel ul, .end-callout ul { margin: 0; padding-left: 1.1rem; }
 .tabbar button {
   font: inherit; font-size: .72rem; font-weight: 600; background: none; border: 0; padding: .35rem .1rem; color: var(--muted); cursor: pointer;
   border-radius: 16px; min-height: 3.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; white-space: nowrap;
@@ -531,7 +538,7 @@ details.more[open] > * + * { margin-top: 1rem; }
 .lp-tour a::after { content: " ›"; }
 
 /* Clôture (arrêter les comptes) */
-.closure-callout .warn, .closure-panel .warn { color: var(--bad); font-weight: 600; }
+.closure-callout .warn, .closure-panel .warn, .end-callout .warn, .end-panel .warn { color: var(--bad); font-weight: 600; }
 .bal-closed { display: inline-flex; align-items: center; gap: .3rem; }
 .closed-note { margin: .5rem 0 0; }
 
@@ -573,7 +580,7 @@ details.more[open] > * + * { margin-top: 1rem; }
     display: flex; flex-direction: column; align-items: center; gap: 1rem;
   }
   .rail .who { margin-top: auto; flex-direction: column; gap: .3rem; font-size: .8rem; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
-  .rail .tabbar { position: static; width: 100%; max-width: none; margin: 0; padding: 0; grid-template-columns: 1fr; gap: .35rem; border: 0; border-radius: 0; box-shadow: none; }
+  .rail .tabbar, .rail .tabbar.four { position: static; width: 100%; max-width: none; margin: 0; padding: 0; grid-template-columns: 1fr; gap: .35rem; border: 0; border-radius: 0; box-shadow: none; }
   .rail .tabbar button { font-size: .76rem; min-height: 3.7rem; }
   .rail .tabbar button:hover { background: var(--paper); }
   .rail .tabbar button.on { background: var(--me-soft); }
@@ -647,6 +654,7 @@ details.more[open] > * + * { margin-top: 1rem; }
 
   /* Réglages : les panneaux sur deux colonnes */
   .settings { columns: 2; column-gap: 1.5rem; } .settings > .page-title, .settings > .set-seg { column-span: all; } .settings > .set-seg { max-width: 30rem; } .settings > * { break-inside: avoid; margin: 0 0 1.2rem; }
+  .settings > .rules { break-inside: auto; margin-top: 0; } .settings > .rules > .panel { break-inside: avoid; margin: 0 0 1.2rem; }
 
   .tour-bubble.beside { transform: none; }
 }

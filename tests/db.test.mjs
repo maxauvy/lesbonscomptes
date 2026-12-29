@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 015 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 016 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -493,6 +493,7 @@ test('migrations 003 à 015 : une base existante migrée est identique à schema
   const mig13 = readFileSync(new URL('../supabase/migrations/013_enfants.sql', import.meta.url), 'utf8');
   const mig14 = readFileSync(new URL('../supabase/migrations/014_partage_par_categorie.sql', import.meta.url), 'utf8');
   const mig15 = readFileSync(new URL('../supabase/migrations/015_notifications.sql', import.meta.url), 'utf8');
+  const mig16 = readFileSync(new URL('../supabase/migrations/016_fermeture.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -515,6 +516,7 @@ test('migrations 003 à 015 : une base existante migrée est identique à schema
   await old.exec(mig13);
   await old.exec(mig14);
   await old.exec(mig15);
+  await old.exec(mig16);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1333,4 +1335,71 @@ test('notifications : une seule, groupée, sur ce qui attend encore ; jamais pou
     try { assert.ok(await as(N1, () => addExpense(h))); } finally { await q(`alter table private.push_queue_x rename to push_queue`); }
   });
   await clear();
+});
+
+// ---------------------------------------------------------------- fermeture de l'espace
+test('fermeture : d’un commun accord, au solde vérifié, puis lecture seule jusqu’à réouverture', async () => {
+  const [F1, F2] = ['00000000-0000-4000-8000-000000c0de11', '00000000-0000-4000-8000-000000c0de12'];
+  Object.assign(EMAIL, { [F1]: 'f1@ex.fr', [F2]: 'f2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'f1@ex.fr',now()), ($2,'f2@ex.fr',now())`, [F1, F2]);
+  const h = (await as(F1, () => q(`select public.create_household('Fin','Fanny','f2@ex.fr') as id`))).rows[0].id;
+  const propose = (who, reopen = false, o) => as(who, () => q(`select public.propose_end($1)`, [reopen]), o);
+  const answer = (who, yes, reopen = false, o) => as(who, () => q(`select public.answer_end($1,$2)`, [yes, reopen]), o);
+  const state = async () => (await q(`select ended_at is not null as ended, ended_net::int as net, end_proposed_by as by, end_proposed_net::int as pnet from public.households where id = $1`, [h])).rows[0];
+  const accept = (who, id) => as(who, () => q(`insert into public.reviews (entry_id, household_id, decision) values ($1,$2,'accepted')`, [id, h]));
+  await rejects(propose(F1), /partner_missing/);
+  await as(F2, () => q(`select public.accept_invitation($1, 'Félix')`, [h]));
+
+  // Rien ne doit attendre de réponse, des deux côtés.
+  const e1 = await as(F1, () => addExpense(h, { cents: 10000, pct: 50 }));
+  await rejects(propose(F1), /end_pending/); await rejects(propose(F2), /end_pending/);
+  await accept(F2, e1);
+  const net = (await q(`select net::int from private.end_totals($1)`, [h])).rows[0].net;
+  assert.ok(net > 0);
+  await rejects(propose(F1, false, { aal: 'aal1' }), /mfa_required/); await rejects(propose(E), /not_a_member/); await rejects(propose(F1, true), /end_state/);
+  await propose(F1); assert.deepEqual(await state(), { ended: false, net: null, by: F1, pnet: net });
+  await rejects(propose(F2), /end_already_proposed/);
+  await rejects(answer(F1, true), /cannot_accept_own_proposal/); await rejects(answer(E, true), /not_a_member/); await rejects(answer(F2, true, true), /end_state/);
+  await rejects(as(F2, () => q(`update public.households set ended_at = now(), ended_net = 0`)), /permission denied/);
+  await rejects(as(F2, () => q(`insert into public.household_end_events (household_id, actor, reopen, step, net_cents) values ($1,$2,false,'accepted',0)`, [h, F2])), /permission denied/);
+
+  // Quelque chose a bougé depuis la proposition : ni en attente, ni à un autre solde.
+  const e2 = await as(F2, () => addExpense(h, { cents: 3000, pct: 50 }));
+  await rejects(answer(F2, true), /end_pending/); await accept(F1, e2); await rejects(answer(F2, true), /end_changed/);
+  await answer(F2, false); await propose(F2); await answer(F2, false);                          // refusée, puis retirée
+  assert.equal((await state()).by, null); await rejects(answer(F1, true), /no_proposal/);
+
+  // Fermé : les autres propositions tombent, tout reste lisible, plus rien ne s'écrit.
+  const thread = (await as(F1, () => q(`insert into public.threads (household_id, kind, title) values ($1,'question','En cours ?') returning id`, [h]))).rows[0].id;
+  const rec = (await as(F1, () => q(`insert into public.recurrences (household_id, kind, amount_cents, description, category, author_share_pct, day_of_month, next_on) values ($1,'expense',100,'Cantine','École',50,5,'2027-01-05') returning id`, [h]))).rows[0].id;
+  await as(F1, () => q(`select public.propose_shares('{"Santé":70}')`)); await as(F1, () => q(`select public.propose_auto_accept(14)`));
+  assert.equal((await q(`select * from private.threads_for($1)`, [F2])).rows.length, 1);
+  await propose(F1); await answer(F2, true);
+  const s1 = await state(); assert.equal(s1.ended, true); assert.equal(s1.by, null);
+  assert.equal(s1.net, (await q(`select net::int from private.end_totals($1)`, [h])).rows[0].net);
+  assert.deepEqual((await q(`select shares_proposed_by as a, auto_accept_proposed_by as b from public.households where id = $1`, [h])).rows[0], { a: null, b: null });
+  const blocked = {
+    dépense: () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct) values ($1,'expense',100,'2026-12-01','x','Santé',50)`, [h]),
+    annulation: () => q(`insert into public.entries (household_id, kind, supersedes) values ($1,'void',$2)`, [h, e1]),
+    échange: () => q(`insert into public.threads (household_id, kind, title) values ($1,'question','Encore ?')`, [h]),
+    réponse: () => q(`insert into public.thread_posts (thread_id, household_id, kind, body) values ($1,$2,'reply','x')`, [thread, h]),
+    'opération mensuelle': () => q(`update public.recurrences set active = false where id = $1`, [rec]),
+    partage: () => q(`select public.propose_shares('{"Santé":60}')`), validation: () => q(`select public.propose_auto_accept(20)`),
+    clôture: () => q(`select public.propose_closure('2026-11-30')`), pension: () => q(`select public.propose_pension($1,10000,'2027-01-01',5)`, [F1]),
+    enfant: () => q(`select public.add_child('Zoé')`), justificatif: () => q(`insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${h}/x.jpg`]),
+  };
+  for (const [what, run] of Object.entries(blocked)) await rejects(as(F1, run), what === 'justificatif' ? /row-level security/ : /space_ended/, what);
+  await rejects(as(F2, () => q(`insert into public.reviews (entry_id, household_id, decision, comment) values ($1,$2,'contested','trop tard')`, [e1, h])), /space_ended/);
+  assert.equal((await as(F2, () => q(`select id from public.entries where household_id = $1`, [h]))).rows.length, 2);
+  assert.equal((await q(`select * from private.threads_for($1)`, [F2])).rows.length, 0);         // plus de rappel
+
+  // Rouvrir : même chemin.
+  await rejects(propose(F1, false), /end_state/); await propose(F2, true);
+  await rejects(answer(F2, true, true), /cannot_accept_own_proposal/); await rejects(answer(F1, true, false), /end_state/);
+  await answer(F1, true, true); assert.deepEqual(await state(), { ended: false, net: null, by: null, pnet: null });
+  await as(F1, () => addExpense(h));
+  const ev = (await as(F1, () => q(`select reopen, step from public.household_end_events order by seq`))).rows.map((r) => `${r.reopen ? 'rouvrir' : 'fermer'}:${r.step}`);
+  assert.deepEqual(ev, ['fermer:proposed', 'fermer:refused', 'fermer:proposed', 'fermer:withdrawn', 'fermer:proposed', 'fermer:accepted', 'rouvrir:proposed', 'rouvrir:accepted']);
+  await rejects(q(`delete from public.household_end_events`), /append_only/);
+  assert.equal((await as(E, () => q(`select * from public.household_end_events`))).rows.length, 0);
 });
