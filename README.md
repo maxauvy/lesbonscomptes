@@ -24,6 +24,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Recherche** : en haut de *Dépenses*, par mot (description, catégorie, enfant, note, parent, mois…) ou par montant, sans se soucier des accents. Le nombre de résultats et le total dépensé s'affichent.
 - **Revenus** : une somme reçue pour les enfants (allocation CAF…) se note aussi. Celui qui l'a reçue en doit sa part à l'autre.
 - **Remboursements entre parents** : un virement fait à l'autre se note de la même façon, et l'autre en confirme la réception.
+- **Le solde s'explique** : sur l'accueil, « Voir le calcul » montre d'où il vient, ligne par ligne, jusqu'à chaque dépense. Celui qui doit peut y « Noter un remboursement », montant déjà rempli (moins ce que l'autre n'a pas encore confirmé). L'application ne fait pas de virement : elle le note.
 - **Corrections** : une correction crée une nouvelle version, à valider à nouveau. Une annulation reste visible dans « Annulées ».
 - **Questions et tâches** : « As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? ». Une question peut aussi porter sur une dépense, pour demander une précision sans la contester. Les deux parents échangent dans un fil, mais seul celui qui a posé la question la marque comme répondue ou faite. Questions et tâches se classent dans les mêmes catégories que les dépenses.
 - **À qui de jouer** : dans *Dépenses*, « À traiter » montre ce qui vous attend (à valider, ou à corriger après un « Pas d'accord »), « En attente » ce qui dépend de l'autre parent.
@@ -243,7 +244,7 @@ Répartitions pré-remplies par catégorie avec accord des deux, notifications i
 
 ```bash
 npm install
-npm test            # 101 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 103 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

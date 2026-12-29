@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
-  otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups,
+  otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups, balanceBreakdown, leftToRepay,
   closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
   agreementState, agreementSpend, deName, childrenLabel, knownChildren, forChild, NO_CHILD, searchItems,
 } from './ledger.js';
@@ -1243,7 +1243,51 @@ function balanceCard() {
     pending && v.projectedNet !== v.confirmedNet
       ? h('p', { class: 'bal-next' }, `En comptant ce qui est encore à valider : ${netSentence(v.projectedNet).replace(/^Vous/, 'vous')}`)
       : null,
-    closedThrough() ? h('p', { class: 'bal-next bal-closed' }, icon('check', 13), `Comptes arrêtés au ${fmtDay(closedThrough())}`) : null);
+    closedThrough() ? h('p', { class: 'bal-next bal-closed' }, icon('check', 13), `Comptes arrêtés au ${fmtDay(closedThrough())}`) : null,
+    balanceActions());
+}
+// Sous le solde : noter un remboursement (à celui qui doit), et le calcul.
+function balanceActions() {
+  const { items } = S.view;
+  const { owed, sent, left } = leftToRepay(items, S.user.id);
+  const calc = balanceBreakdown(items, S.user.id).lines.length > 0;
+  if (!owed && !calc) return null;
+  return [
+    owed && sent ? h('p', { class: 'bal-next' }, `${other().display_name} doit encore confirmer avoir reçu ${formatEuros(sent)}.`) : null,
+    h('div', { class: 'bal-actions' },
+      left ? btn('Noter un remboursement', () => startSettlement(left), 'btn bal-pay') : null,
+      calc ? btn('Voir le calcul', () => { S.sheet = { type: 'balance' }; render(); }, 'btn link bal-calc') : null),
+  ];
+}
+function startSettlement(cents) {
+  openAdd('settlement', { kind: 'settlement', amount_cents: cents, fromBalance: true });
+}
+// D'où vient le solde : une ligne par sorte de mouvement, chacune se déplie sur ses écritures.
+function balanceSheet() {
+  const o = other().display_name;
+  const { lines, total } = balanceBreakdown(S.view.items, S.user.id);
+  const LABEL = {
+    closed: `Comptes arrêtés au ${closedThrough() ? fmtDay(closedThrough()) : ''}`,
+    expenseMine: `Vos dépenses : part ${deName(o)}`, expenseOther: `Dépenses ${deName(o)} : votre part`,
+    incomeMine: `Revenus que vous avez reçus : part ${deName(o)}`, incomeOther: `Revenus reçus par ${o} : votre part`,
+    settlementMine: `Vos remboursements à ${o}`, settlementOther: `Remboursements ${deName(o)}`,
+  };
+  const signed = (c) => `${c > 0 ? '+' : c < 0 ? '−' : ''}\u00a0${formatEuros(Math.abs(c))}`;
+  const waiting = S.view.items.filter((i) => i.status === 'pending' && i.kind !== 'pension').length;
+  const refused = S.view.items.filter((i) => i.status === 'contested' && i.kind !== 'pension').length;
+  const out = [waiting ? `${waiting} encore à valider` : null, refused ? `${refused} « Pas d’accord »` : null].filter(Boolean).join(' et ');
+  return sheetWrap(h('h2', {}, 'Le calcul du solde'),
+    h('p', { class: 'muted' }, `Un + est en votre faveur, un − en faveur ${deName(o)}. Touchez une ligne pour voir ce qu’elle contient.`),
+    h('section', { class: 'panel bd' },
+      lines.map((l) => h('details', { open: S.openChart.has(`bal:${l.key}`), ontoggle: keepOpen(`bal:${l.key}`) },
+        h('summary', {}, h('span', {}, LABEL[l.key], h('span', { class: 'bd-n' }, countLabel(l.items))), h('span', { class: 'amount' }, signed(l.cents))),
+        h('ul', { class: 'plain' }, l.items.map((it) => h('li', {},
+          h('button', { type: 'button', class: 'bd-row', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
+            h('span', {}, itemTitle(it), h('span', { class: 'bd-n' }, `${fmtDay(it.spent_on)}${isTransfer(it) ? '' : ` · ${formatEuros(it.amount_cents)} au total`}`)),
+            h('span', { class: 'amount' }, signed(isMine(it) ? it.valueCents : -it.valueCents)))))))),
+      h('p', { class: 'bd-total' }, h('span', {}, !total ? 'Vous êtes à jour' : total > 0 ? `${o} vous doit` : `Vous devez à ${o}`), h('span', { class: 'amount' }, formatEuros(Math.abs(total))))),
+    out ? h('p', { class: 'muted small' }, `Pas compté ici : ${out}.`) : null,
+    S.pensionTerms.length ? h('p', { class: 'muted small' }, 'La pension alimentaire est suivie à part.') : null);
 }
 
 // Une écriture de l'autre parent à valider : on peut valider ou contester sans ouvrir la fiche.
@@ -1319,10 +1363,10 @@ function categoryChart(items = S.view.items, child = '') {
 
 // Le formulaire d'ajout n'a plus d'onglet : on l'ouvre avec le bouton + de la barre du bas,
 // et on y revient après enregistrement ou abandon.
-function openAdd(kind) {
+function openAdd(kind, draft = null) {
   clearSearch();                                   // la nouvelle dépense doit être visible au retour
   S.fcat = ''; S.sheet = null;
-  S.draft = null; S.ctx.kind = kind;
+  S.draft = draft; S.ctx.kind = kind;
   S.addFrom = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
   S.tab = 'add'; render();
 }
@@ -1889,7 +1933,8 @@ function viewAdd() {
       expense: 'Notez seulement ce que vous avez payé vous-même. L’autre parent note ses propres dépenses.',
       income: d.refund_of ? `Le montant que vous avez reçu vous-même. ${o.display_name} en recevra sa part, selon le partage de la dépense.`
         : `Une somme que vous avez reçue pour les enfants, comme une allocation CAF. ${o.display_name} en recevra sa part.`,
-      settlement: `Un remboursement que vous avez fait à ${o.display_name}, par virement, en espèces…`,
+      settlement: d.fromBalance ? `C’est ce que vous devez encore. Si vous avez versé une autre somme à ${o.display_name}, corrigez le montant.`
+        : `Un remboursement que vous avez fait à ${o.display_name}, par virement, en espèces…`,
     }[kind])),
   shared || amend ? h('section', { class: 'panel add-fields' },
     shared ? field(income ? 'De quoi s’agit-il ?' : 'Pour quoi ?', h('input', { name: 'desc', required: true, maxlength: 200, value: v('desc', d.description || ''),
@@ -2225,6 +2270,7 @@ function reviewAllSheet() {
 function sheetView() {
   if (S.sheet.type === 'import') return importSheet(sheetWrap);
   if (S.sheet.type === 'statement') return statementSheet();
+  if (S.sheet.type === 'balance') return balanceSheet();
   if (S.sheet.type === 'rec-edit') return recurrenceSheet();
   if (S.sheet.type === 'pension-pay') return pensionPaySheet();
   if (S.sheet.type === 'pension-months') return pensionMonthsSheet();
