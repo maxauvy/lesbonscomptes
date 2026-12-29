@@ -22,6 +22,14 @@
 .adm-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .adm-table th { text-align: left; color: var(--muted); font-size: .82rem; font-weight: 600; padding: 0 .8rem .5rem 0; }
 .adm-table td { border-top: 1px solid var(--line); padding: .6rem .8rem .6rem 0; vertical-align: top; overflow-wrap: anywhere; }
+/* Fiche d'un espace et confirmations. */
+.adm-narrow { max-width: 44rem; } .adm-narrow h1 { font-size: 1.5rem; overflow-wrap: anywhere; }
+.adm-page .adm-back { width: auto; padding: 0; }
+.adm-page .adm-small { width: auto; min-height: 2.2rem; padding: .2rem .9rem; }
+.adm-ok { color: var(--ok); font-weight: 600; }
+.adm-dl { margin: 0; } .adm-dl > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); padding: .2rem 0; } .adm-dl dt { color: var(--muted); } .adm-dl dd { margin: 0; overflow-wrap: anywhere; }
+.adm-ask h3 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; } .adm-row { display: flex; gap: .5rem; } .adm-row .btn { width: auto; }
+.adm-page .btn { white-space: normal; overflow-wrap: anywhere; }
 @media (min-width: 760px) { .adm-two { grid-template-columns: 1fr 1fr; } }
 /* Téléphone : une fiche par ligne, chaque valeur avec son intitulé. */
 @media (max-width: 759px) {

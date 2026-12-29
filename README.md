@@ -182,6 +182,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/018_invitation_email.sql`** (après la 017) : l'invitation part toute seule par e-mail, et le premier parent reçoit une notification quand l'autre rejoint l'espace. Sans elle, l'application fonctionne, mais l'invitation reste à envoyer soi-même.
 - **`supabase/migrations/019_effacement.sql`** (après la 018) : fonction pour effacer un espace à la demande. Elle n'efface rien par elle-même, et l'application fonctionne sans.
 - **`supabase/migrations/020_admin_consulter.sql`** (après la 019) : espace administrateur, consultation. L'application fonctionne sans.
+- **`supabase/migrations/021_admin_agir.sql`** (après la 020) : suspendre ou effacer un espace, et dépanner, depuis l'espace administrateur. À passer avant de publier la nouvelle page.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -230,18 +231,32 @@ Pour ajouter un administrateur :
 
 Pour retirer l'accès : `delete from private.admins where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`. La session est séparée de celle de l'application, et se termine en fermant l'onglet ou après 30 minutes sans activité.
 
+### Ce qu'on peut y faire
+
+Le bouton « Gérer » d'un espace permet de :
+- **suspendre** : lecture seule, avec un bandeau. Les parents peuvent toujours tout consulter et télécharger leur sauvegarde. Les rappels s'arrêtent, mais le délai de validation d'office, s'il y en a un, continue de courir ;
+- **effacer** : voir « Effacer un espace » ;
+- **renvoyer une invitation** ;
+- **réinitialiser le code de sécurité** d'une personne qui a perdu son téléphone. **Vérifiez d'abord que la demande vient d'elle, par un autre moyen que l'e-mail** : quelqu'un qui a pris le contrôle de sa boîte mail ferait la même demande.
+
+Effacer et réinitialiser exigent un code de sécurité saisi à l'instant. Chaque action est notée dans le journal, sans adresse.
+
 ## Effacer un espace
 
 La page publique « Vos données » (`donnees.html`) indique à qui écrire pour faire effacer un espace. **Si vous installez votre propre copie, adaptez cette page** : nom, contact, mention « en test » (aussi dans `testNotice`, `app.js`), pays d'hébergement, services utilisés.
 
 À la réception d'une demande (réponse sous un mois au plus) :
 1. Vérifiez qu'elle vient de l'adresse du compte. Si l'autre parent a rejoint l'espace, **prévenez-le** et laissez-lui le temps de télécharger sa sauvegarde ou de s'y opposer.
-2. Dans **SQL Editor**, regardez ce qui serait effacé. Cette commande n'efface rien :
+2. Dans l'espace administrateur, « Gérer », puis **« Programmer l'effacement »** : l'espace est suspendu et les parents reçoivent un e-mail. Si la page dit qu'un e-mail n'a pas pu partir, écrivez vous-même.
+3. Sept jours plus tard, revenez l'**effacer définitivement** : rien ne s'efface tout seul. D'ici là, vous pouvez annuler. « Effacer tout de suite » ne prévient personne : à réserver aux espaces de test.
+
+**En secours, sans la page :**
+1. Dans **SQL Editor**, regardez ce qui serait effacé. Cette commande n'efface rien :
    ```sql
    select * from private.erase_household('adresse@exemple.fr');
    ```
-3. S'il reste des justificatifs, effacez dans **Storage → receipts** le dossier indiqué.
-4. Effacez pour de bon. **C'est irréversible** et cela concerne les comptes des deux parents :
+2. S'il reste des justificatifs, effacez dans **Storage → receipts** le dossier indiqué.
+3. Effacez pour de bon. **C'est irréversible** et cela concerne les comptes des deux parents :
    ```sql
    select * from private.erase_household('adresse@exemple.fr', true);
    ```
@@ -292,6 +307,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Mettre en place ou changer seul la validation automatique, ou réécrire son historique | **Refusé** : une proposition ne s'applique que si l'autre parent l'accepte ; règle et historique ne se modifient qu'à travers ces deux étapes, historique en ajout seul |
 | Arrêter les comptes seul, à un solde faux, ou revenir sur une période arrêtée (ajout antidaté, correction, annulation, « Pas d'accord » tardif) | **Refusé** : la clôture ne s'applique que si l'autre parent l'accepte, au solde recalculé par la base ; ensuite, toute écriture ou validation jusqu'à cette date est refusée |
 | Ouvrir l'espace administrateur avec un compte de parent, ou se nommer administrateur | **Refusé** par la base : liste remplie uniquement dans le SQL Editor, second facteur exigé |
+| Profiter d'une session d'administrateur restée ouverte pour effacer un espace ou réinitialiser un code | **Refusé** : code de sécurité saisi depuis moins de 5 minutes, et adresse d'un parent à retaper. Les fichiers d'un espace ne s'ouvrent à l'administrateur qu'une fois son effacement confirmé, pour une heure |
 | Se servir de l'invitation pour envoyer des e-mails en nombre ou un message de son cru | **Limité** : texte écrit par la base, prénom sans lien possible, 10 minutes entre deux envois à une adresse, 5 par jour et par espace, 50 par jour en tout |
 | Fermer l'espace seul, à un solde qui a changé, ou y écrire une fois fermé | **Refusé** : fermeture et réouverture demandent l'accord de l'autre parent, le solde est recalculé par la base, et l'espace fermé refuse toute écriture, validation, réponse, règle ou justificatif |
 | Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
@@ -315,7 +331,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, le **code de vérification des dépenses** (*Réglages → Documents → Vérifier que rien n'a été modifié*, techniquement une empreinte du journal) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Un second code, pour les **discussions**, fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas le premier. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
 2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Faites une **sauvegarde complète (ZIP)** chaque mois, elle contient aussi les justificatifs, et gardez-en chacun une copie.
-4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
+4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut réinitialiser son code depuis l'espace administrateur, ou dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). La page « Vos données » (`donnees.html`) l'explique aux utilisateurs, et un espace peut être effacé à la demande (voir « Effacer un espace »). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
 
@@ -323,7 +339,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ```bash
 npm install
-npm test            # 119 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 120 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

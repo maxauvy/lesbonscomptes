@@ -74,7 +74,7 @@
         async challengeAndVerify({ factorId, code }) {
           const db = load(); const x = (db.factors[db.session.uid] || []).find((y) => y.id === factorId);
           if (!x || code !== (x.code || '654321')) return err('Invalid TOTP code entered', 'mfa_verification_failed');
-          x.status = 'verified';
+          x.status = 'verified'; db.session.totpAt = Date.now();
           db.session.aal = 'aal2'; save(db); return ok({});
         },
       },
@@ -331,12 +331,25 @@
         if (fn === 'admin_overview') return ok({ accounts: 6, spaces: 3, waiting: 1, pairs: 1, ended: 1, active: 2, files: 14, bytes: 1310000, invitations: 3, reminders: 9, pushes: 41,
           weeks: [['2026-11-09', 0], ['2026-11-16', 1], ['2026-11-23', 0], ['2026-11-30', 0], ['2026-12-07', 1], ['2026-12-14', 0], ['2026-12-21', 0], ['2026-12-28', 1]].map(([start, n]) => ({ start, n })),
           journal: [{ at: d(12, 29), action: 'consultation' }], failures: [{ kind: 'invitation', at: d(12, 29), status: 401 }] });
-        if (fn === 'admin_lone_accounts') return ok({ total: 1, rows: [{ email: '<b>pas-du-html@exemple.fr', created_at: d(12, 20), last_sign_in_at: null }] });
-        const rows = [
+        if (fn === 'admin_lone_accounts') return ok(db.admin?.lone ? { total: 0, rows: [] } : { total: 1, rows: [{ email: '<b>pas-du-html@exemple.fr', created_at: d(12, 20), last_sign_in_at: null }] });
+        const all = [
           { id: 'a', parents: ['camille@exemple.fr', 'julien@exemple.fr'], invited: null, invited_at: null, created_at: d(11, 18), ended_at: null, last_activity: d(12, 29), entries: 64, threads: 9, files: 12, bytes: 1200000 },
           { id: 'b', parents: ['sasha.dupont-lemaire@exemple.fr'], invited: 'alex.martin@exemple.fr', invited_at: d(12, 28), created_at: d(12, 28), ended_at: null, last_activity: d(12, 28), entries: 2, threads: 0, files: 2, bytes: 110000 },
           { id: 'c', parents: ['noa@exemple.fr', 'lou@exemple.fr'], invited: null, invited_at: null, created_at: d(12, 8), ended_at: d(12, 12), last_activity: d(12, 12), entries: 5, threads: 1, files: 0, bytes: 0 },
-        ].filter((r) => [...r.parents, r.invited].some((x) => x?.includes((a.p_search || '').toLowerCase())));
+        ];
+        const st = (db.admin ||= {}); const sp = all.find((r) => r.id === a.p_household);
+        if (sp && st[sp.id]?.gone) return err('space_unknown');
+        const t = sp && (st[sp.id] ||= {}); const keep = (x) => { save(db); return ok(x); };
+        const fresh = db.session.totpAt > Date.now() - 3e5;
+        if (fn === 'admin_suspend') { t.suspended_at = a.p_suspend ? d(12, 29) : null; return keep(null); }
+        if (fn === 'admin_schedule_erase') { t.suspended_at = d(12, 29); t.erase_after = a.p_now ? d(12, 29) : '2099-01-05T10:00:00Z'; return keep(a.p_now ? 0 : sp.parents.length); }
+        if (fn === 'admin_cancel_erase') { t.suspended_at = t.erase_after = null; return keep(sp.parents.length); }
+        if (fn === 'admin_confirm_erase') { if (!fresh) return err('fresh_code'); if (!sp.parents.includes(a.p_email)) return err('email_mismatch'); t.files = Array.from({ length: sp.files }, (_, i) => `${sp.id}/${i}.jpg`); return keep(t.files); }
+        if (fn === 'admin_erase') { if (!t.files) return err('not_confirmed'); if (t.files.length) return err(`il reste ${t.files.length} justificatif(s)`); t.gone = true; return keep(null); }
+        if (fn === 'admin_reset_mfa') return fresh ? ok(true) : err('fresh_code');
+        if (fn === 'admin_erase_account') { if (!fresh) return err('fresh_code'); st.lone = true; return keep(null); }
+        if (fn === 'admin_resend_invitation') return ok(null);
+        const rows = all.filter((r) => !st[r.id]?.gone).map((r) => ({ ...r, suspended_at: null, erase_after: null, ...st[r.id] })).filter((r) => [...r.parents, r.invited].some((x) => x?.includes((a.p_search || '').toLowerCase())));
         return ok({ total: rows.length, rows });
       }
       return err('unknown rpc');
@@ -344,7 +357,8 @@
     return {
       auth, from: table, rpc,
       channel() { const c = { on() { return c; }, subscribe() { return c; } }; return c; }, removeChannel() {},
-      storage: { from: () => ({ async upload() { return ok({}); }, async createSignedUrl() { return ok({ signedUrl: 'https://example.supabase.co/x' }); },
+      storage: { from: () => ({ async upload() { return ok({}); },
+        async remove(l) { const db = load(); for (const t of Object.values(db.admin || {})) if (t.files) t.files = t.files.filter((f) => !l.includes(f)); save(db); return ok([]); }, async createSignedUrl() { return ok({ signedUrl: 'https://example.supabase.co/x' }); },
         async download(path) { return ok(new Blob([`fichier:${path}`], { type: 'application/pdf' })); } }) },
     };
   } };
