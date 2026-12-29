@@ -1931,7 +1931,7 @@ function viewAdd() {
   agreementFor && !amend ? h('div', { class: 'callout' },
     h('p', {}, `Rattachée à l’accord « ${agreementFor.title} », donné par ${agreementFor.mine ? nameOf(agreementFor.decision.author) : 'vous'} le ${fmtDay(dayKey(agreementFor.decision.created_at))} pour ≈\u00a0${formatEuros(agreementFor.amount_cents)}.`),
     (() => { const sp = agreementSpend(agreementFor, S.view.items); return sp.items.length ? h('p', { class: 'muted small' }, `Déjà rattaché : ${formatEuros(sp.spentCents)}.`) : null; })()) : null,
-  h('div', { class: 'seg' }, [['expense', 'Dépense'], S.recurrencesAvailable || income ? ['income', 'Revenu'] : null, ['settlement', 'Remboursement']].filter(Boolean).map(([k, l]) =>
+  h('div', { class: 'seg kind-seg' }, [['expense', 'Dépense'], S.recurrencesAvailable || income ? ['income', 'Revenu'] : null, ['settlement', 'Remboursement']].filter(Boolean).map(([k, l]) =>
     h('button', { type: 'button', class: kind === k ? 'on' : '', disabled: !!amend || !!fromRec || !!d.refund_of, onclick: () => { S.ctx.kind = k; S.draft = null; render(); } }, l))),
   h('section', { class: 'panel add-amount' },
     h('span', { class: 'payer' }, avatar(S.me, 'xs'), { expense: 'Payé par vous', income: 'Reçu par vous', settlement: `Versé par vous à ${o.display_name}` }[kind]),
