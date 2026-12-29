@@ -180,6 +180,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/016_fermeture.sql`** (après la 015) : fermer l'espace d'un commun accord. Sans elle, l'application fonctionne, sans ce réglage.
 - **`supabase/migrations/017_titre_notifications.sql`** (après la 016) : le titre des notifications dit ce qui attend, au lieu de répéter le nom de l'application.
 - **`supabase/migrations/018_invitation_email.sql`** (après la 017) : l'invitation part toute seule par e-mail, et le premier parent reçoit une notification quand l'autre rejoint l'espace. Sans elle, l'application fonctionne, mais l'invitation reste à envoyer soi-même.
+- **`supabase/migrations/019_effacement.sql`** (après la 018) : fonction pour effacer un espace à la demande. Elle n'efface rien par elle-même, et l'application fonctionne sans.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -212,6 +213,24 @@ Quand il n'y a plus de frais à partager : **Réglages → Nos règles → Ferme
 - **Rouvrir** : possible à tout moment, là aussi si les deux sont d'accord. Chaque étape est gardée dans l'historique.
 
 Un parent ne peut avoir qu'un espace à la fois, même fermé. Rien n'est effacé : pour supprimer vraiment les données, c'est l'administrateur du projet Supabase qui doit le faire.
+
+## Effacer un espace
+
+La page publique « Vos données » (`donnees.html`) indique à qui écrire pour faire effacer un espace. **Si vous installez votre propre copie, adaptez cette page** : nom, contact, mention « en test » (aussi dans `testNotice`, `app.js`), pays d'hébergement, services utilisés.
+
+À la réception d'une demande (réponse sous un mois au plus) :
+1. Vérifiez qu'elle vient de l'adresse du compte. Si l'autre parent a rejoint l'espace, **prévenez-le** et laissez-lui le temps de télécharger sa sauvegarde ou de s'y opposer.
+2. Dans **SQL Editor**, regardez ce qui serait effacé. Cette commande n'efface rien :
+   ```sql
+   select * from private.erase_household('adresse@exemple.fr');
+   ```
+3. S'il reste des justificatifs, effacez dans **Storage → receipts** le dossier indiqué.
+4. Effacez pour de bon. **C'est irréversible** et cela concerne les comptes des deux parents :
+   ```sql
+   select * from private.erase_household('adresse@exemple.fr', true);
+   ```
+
+Pour retirer seulement l'adresse d'une personne invitée qui n'a pas rejoint : `delete from public.invitations where email = 'adresse@exemple.fr' and used_at is null;` puis `delete from private.invitation_log where email = 'adresse@exemple.fr';`
 
 ## Exporter et importer (CSV)
 
@@ -281,13 +300,13 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Faites une **sauvegarde complète (ZIP)** chaque mois, elle contient aussi les justificatifs, et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut supprimer le facteur de la personne dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
-6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
+6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). La page « Vos données » (`donnees.html`) l'explique aux utilisateurs, et un espace peut être effacé à la demande (voir « Effacer un espace »). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
 
 ## Développement
 
 ```bash
 npm install
-npm test            # 117 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 118 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 018 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 019 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -496,6 +496,7 @@ test('migrations 003 à 018 : une base existante migrée est identique à schema
   const mig16 = readFileSync(new URL('../supabase/migrations/016_fermeture.sql', import.meta.url), 'utf8');
   const mig17 = readFileSync(new URL('../supabase/migrations/017_titre_notifications.sql', import.meta.url), 'utf8');
   const mig18 = readFileSync(new URL('../supabase/migrations/018_invitation_email.sql', import.meta.url), 'utf8');
+  const mig19 = readFileSync(new URL('../supabase/migrations/019_effacement.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -521,6 +522,7 @@ test('migrations 003 à 018 : une base existante migrée est identique à schema
   await old.exec(mig16);
   await old.exec(mig17);
   await old.exec(mig18);
+  await old.exec(mig19);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1470,4 +1472,47 @@ test('invitation : part toute seule, repart si l’adresse change, limitée ; l�
     await rejects(resend(I1), /household_full/);
     await q(`delete from private.push_queue`);
   });
+});
+
+// ---------------------------------------------------------------- effacement à la demande
+test('effacement : simulation d’abord, justificatifs avant, tout l’espace et rien que lui, réservé à l’administrateur', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [X1, X2, X3] = [id(31), id(32), id(33)];
+  Object.assign(EMAIL, { [X1]: 'x1@ex.fr', [X2]: 'x2@ex.fr', [X3]: 'x3@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'x1@ex.fr',now()), ($2,'x2@ex.fr',now()), ($3,'x3@ex.fr',now())`, [X1, X2, X3]);
+  const h = (await as(X1, () => q(`select public.create_household('À effacer', 'Xa', 'x2@ex.fr') as id`))).rows[0].id;
+  await as(X2, () => q(`select public.accept_invitation($1, 'Xb')`, [h]));
+  // Les références croisées : une dépense rattachée à un accord, une question sur une dépense, une correction.
+  const thread = async (who, kind, entry, cents) => (await as(who, () => q(`insert into public.threads (household_id, kind, title, entry_id, amount_cents, author_share_pct) values ($1,$2,'Sujet',$3,$4,$5) returning id`, [h, kind, entry, cents, cents ? 50 : null]))).rows[0].id;
+  const agr = await thread(X1, 'agreement', null, 5000);
+  await as(X2, () => q(`insert into public.thread_posts (thread_id, kind) values ($1, 'approved')`, [agr]));
+  const exp = (sup, a) => as(X1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct, supersedes, agreement_id) values ($1,'expense',5000,current_date,'Stage','loisirs',50,$2,$3) returning id`, [h, sup, a])).then((r) => r.rows[0].id);
+  const e1 = await exp(null, agr); const e2 = await exp(e1, agr);
+  await thread(X2, 'question', e2, null);
+  await as(X2, () => q(`insert into public.reviews (entry_id, decision) values ($1, 'accepted')`, [e2]));
+  await as(X1, () => q(`select public.propose_auto_accept(7)`));
+
+  const erase = (mail, ok) => q(`select * from private.erase_household($1, $2)`, [mail, ok]).then((r) => Object.fromEntries(r.rows.map((x) => [x.element, x.valeur])));
+  const tables = (await q(`select table_schema || '.' || table_name as t from information_schema.columns where column_name = 'household_id' and table_schema in ('public', 'private')`)).rows.map((r) => r.t);
+  const count = async (neg) => { const o = {}; for (const t of tables) o[t] = (await q(`select count(*)::int as n from ${t} where household_id ${neg ? '<>' : '='} $1`, [h])).rows[0].n; return o; };
+  const [mine, others] = [await count(false), await count(true)];
+  assert.ok(mine['public.entries'] === 2 && mine['public.threads'] === 2 && others['public.entries'] > 0);
+
+  await rejects(as(X1, () => q(`select * from private.erase_household('x1@ex.fr', true)`)), /permission denied/);
+  await rejects(erase('inconnu@ex.fr', true), /aucun compte/);
+  const sim = await erase(' X1@ex.fr ', false);
+  assert.equal(sim['Dépenses et autres écritures'], '2'); assert.match(sim['Résultat'], /simulation/); assert.deepEqual(await count(false), mine);
+  await q(`insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${h}/ticket.jpg`]);
+  await rejects(erase('x1@ex.fr', true), /il reste 1 justificatif/); assert.deepEqual(await count(false), mine);
+  await q(`delete from storage.objects where name = $1`, [`${h}/ticket.jpg`]);
+
+  assert.match((await erase('x2@ex.fr', true))['Résultat'], /effacé/);
+  assert.ok(Object.values(await count(false)).every((n) => n === 0)); assert.deepEqual(await count(true), others);
+  assert.equal((await q(`select count(*)::int as n from public.households where id = $1`, [h])).rows[0].n, 0);
+  assert.equal((await q(`select count(*)::int as n from auth.users where id in ($1, $2)`, [X1, X2])).rows[0].n, 0);
+  // Les gardes du journal sont revenus.
+  assert.equal((await q(`select count(*)::int as n from pg_trigger where not tgisinternal and tgenabled = 'D'`)).rows[0].n, 0);
+  await rejects(q(`delete from public.entries`), /ledger_is_append_only/);
+  // Un compte sans espace s'efface aussi.
+  await erase('x3@ex.fr', true); assert.equal((await q(`select count(*)::int as n from auth.users where id = $1`, [X3])).rows[0].n, 0);
 });

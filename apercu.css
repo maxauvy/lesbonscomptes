@@ -62,3 +62,15 @@
   .ap-aside { margin: -1rem auto 3.5rem; max-width: 34rem; text-align: center; position: relative; }
 }
 @media (prefers-reduced-motion: reduce) { .ap-paper { transform: none; } }
+
+/* Page « Vos données » (donnees.html) : du texte à lire. */
+.ap-prose { max-width: 42rem; line-height: 1.6; }
+.ap-prose h1 { font-size: clamp(2rem, 6vw, 2.6rem); line-height: 1.1; margin: 1rem 0 .8rem; }
+.ap-prose h2 { font-size: 1.3rem; line-height: 1.25; margin: 2.2rem 0 .5rem; }
+.ap-prose p { margin: 0 0 .8rem; }
+.ap-prose ul { margin: 0 0 .8rem; padding-left: 1.2rem; } .ap-prose li { margin-bottom: .5rem; }
+.ap-prose a { color: var(--p1-text); font-weight: 600; }
+.ap-prose .ap-lead { font-size: 1.1rem; }
+.ap-prose .ap-tip { padding: .9rem 1.1rem; border-radius: var(--r-lg); background: var(--p1-soft); }
+.ap-prose .ap-tip > :last-child { margin-bottom: 0; }
+.ap-prose .ap-note { margin-top: 2rem; color: var(--muted); font-size: .85rem; }
