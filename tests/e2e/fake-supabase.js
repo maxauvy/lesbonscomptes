@@ -325,6 +325,20 @@
         i.resent = i.email; i.emailed_at = nowIso(db); save(db); return ok(null);
       }
       if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); if (i.email !== a.p_partner_email) i.emailed_at = window.__NO_MAIL ? null : nowIso(db); i.email = a.p_partner_email; i.partner_name = (a.p_partner_name || '').trim() || i.partner_name; i.expires_at = new Date(Date.now() + 7 * 864e5).toISOString(); save(db); return ok(null); }
+      if (fn.startsWith('admin_')) {                  // données fixes : la page n'a rien d'autre à montrer
+        if (me.email !== 'admin@exemple.fr') return err('not_admin');
+        const d = (m, j, hh = 10) => new Date(Date.UTC(2026, m - 1, j, hh - 1)).toISOString();
+        if (fn === 'admin_overview') return ok({ accounts: 6, spaces: 3, waiting: 1, pairs: 1, ended: 1, active: 2, files: 14, bytes: 1310000, invitations: 3, reminders: 9, pushes: 41,
+          weeks: [['2026-11-09', 0], ['2026-11-16', 1], ['2026-11-23', 0], ['2026-11-30', 0], ['2026-12-07', 1], ['2026-12-14', 0], ['2026-12-21', 0], ['2026-12-28', 1]].map(([start, n]) => ({ start, n })),
+          journal: [{ at: d(12, 29), action: 'consultation' }], failures: [{ kind: 'invitation', at: d(12, 29), status: 401 }] });
+        if (fn === 'admin_lone_accounts') return ok({ total: 1, rows: [{ email: '<b>pas-du-html@exemple.fr', created_at: d(12, 20), last_sign_in_at: null }] });
+        const rows = [
+          { id: 'a', parents: ['camille@exemple.fr', 'julien@exemple.fr'], invited: null, invited_at: null, created_at: d(11, 18), ended_at: null, last_activity: d(12, 29), entries: 64, threads: 9, files: 12, bytes: 1200000 },
+          { id: 'b', parents: ['sasha.dupont-lemaire@exemple.fr'], invited: 'alex.martin@exemple.fr', invited_at: d(12, 28), created_at: d(12, 28), ended_at: null, last_activity: d(12, 28), entries: 2, threads: 0, files: 2, bytes: 110000 },
+          { id: 'c', parents: ['noa@exemple.fr', 'lou@exemple.fr'], invited: null, invited_at: null, created_at: d(12, 8), ended_at: d(12, 12), last_activity: d(12, 12), entries: 5, threads: 1, files: 0, bytes: 0 },
+        ].filter((r) => [...r.parents, r.invited].some((x) => x?.includes((a.p_search || '').toLowerCase())));
+        return ok({ total: rows.length, rows });
+      }
       return err('unknown rpc');
     };
     return {

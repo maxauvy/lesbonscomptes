@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Page publique mais vide : l'accès se décide dans la base (schema.sql, section 25). Même CSP que l'application. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/svg+xml" href="icons/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin.css">
+  <script src="theme.js"></script>
+  <title>Administration · Les Bons Comptes</title>
+</head>
+<body class="adm">
+  <div id="admin"></div>
+  <noscript><p>Cette page nécessite JavaScript.</p></noscript>
+  <script src="vendor/supabase.js"></script>
+  <script type="module" src="admin.js"></script>
+</body>
+</html>

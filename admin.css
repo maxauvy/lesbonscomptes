@@ -1,0 +1,33 @@
+/* Espace administrateur (admin.html). Couleurs et composants : styles.css. */
+.adm-login { max-width: 26rem; margin: 8vh auto 2rem; }
+.adm-page { max-width: 72rem; margin: 0 auto; padding: 1.2rem max(1rem, env(safe-area-inset-left)) 3rem; display: grid; gap: 1rem; }
+.adm-page > * { margin: 0; min-width: 0; }
+.adm-page h2 { margin: 0 0 .8rem; font-size: 1.15rem; }
+.adm-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
+.adm-top h1 { margin: 0; } .adm-top > div { display: flex; gap: .4rem; } .adm-top .btn { width: auto; }
+.adm-err { color: var(--bad); font-weight: 600; margin: 0; }
+.adm-field { display: grid; gap: .35rem; font-weight: 600; }
+.adm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.4rem, 1fr)); gap: 1.1rem; }
+.adm-tile { display: grid; align-content: start; }
+.adm-tile strong { font-family: var(--round); font-size: 1.8rem; line-height: 1.15; }
+.adm-tile small { color: var(--muted); }
+.adm-two { display: grid; gap: 1rem; } .adm-two > * { margin: 0; }
+.adm-weeks { width: 100%; border-collapse: collapse; }
+.adm-weeks th { text-align: left; font-weight: 400; color: var(--muted); white-space: nowrap; padding: .15rem .7rem .15rem 0; width: 1%; }
+.adm-weeks td { padding: .15rem 0; } .adm-weeks td:last-child { width: 2.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.adm-bar { display: block; height: .8rem; border-radius: 0 4px 4px 0; background: var(--p1); }
+.adm-fails { margin: 0 0 .6rem; padding-left: 1.1rem; }
+.adm-search { display: flex; gap: .5rem; margin-bottom: 1rem; } .adm-search input { flex: 1; min-width: 0; } .adm-search .btn { width: auto; }
+.adm-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.adm-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.adm-table th { text-align: left; color: var(--muted); font-size: .82rem; font-weight: 600; padding: 0 .8rem .5rem 0; }
+.adm-table td { border-top: 1px solid var(--line); padding: .6rem .8rem .6rem 0; vertical-align: top; overflow-wrap: anywhere; }
+@media (min-width: 760px) { .adm-two { grid-template-columns: 1fr 1fr; } }
+/* Téléphone : une fiche par ligne, chaque valeur avec son intitulé. */
+@media (max-width: 759px) {
+  .adm-table, .adm-table tbody, .adm-table tr { display: block; }
+  .adm-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .adm-table tr { border-top: 1px solid var(--line); padding: .7rem 0; }
+  .adm-table td { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); border: 0; padding: .12rem 0; }
+  .adm-table td::before { content: attr(data-label); color: var(--muted); font-size: .88rem; }
+}

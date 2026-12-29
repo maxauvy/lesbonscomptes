@@ -181,6 +181,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/017_titre_notifications.sql`** (après la 016) : le titre des notifications dit ce qui attend, au lieu de répéter le nom de l'application.
 - **`supabase/migrations/018_invitation_email.sql`** (après la 017) : l'invitation part toute seule par e-mail, et le premier parent reçoit une notification quand l'autre rejoint l'espace. Sans elle, l'application fonctionne, mais l'invitation reste à envoyer soi-même.
 - **`supabase/migrations/019_effacement.sql`** (après la 018) : fonction pour effacer un espace à la demande. Elle n'efface rien par elle-même, et l'application fonctionne sans.
+- **`supabase/migrations/020_admin_consulter.sql`** (après la 019) : espace administrateur, consultation. L'application fonctionne sans.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -213,6 +214,21 @@ Quand il n'y a plus de frais à partager : **Réglages → Nos règles → Ferme
 - **Rouvrir** : possible à tout moment, là aussi si les deux sont d'accord. Chaque étape est gardée dans l'historique.
 
 Un parent ne peut avoir qu'un espace à la fois, même fermé. Rien n'est effacé : pour supprimer vraiment les données, c'est l'administrateur du projet Supabase qui doit le faire.
+
+## Espace administrateur
+
+`admin.html` (à la suite de l'adresse de l'application) montre les comptes, les espaces, leur activité et les envois en échec. Elle n'affiche **que des adresses, des dates et des comptages** : aucune dépense, aucun montant, aucun échange, aucun prénom. La page est publique mais vide ; c'est la base qui vérifie, à chaque appel, que le compte est administrateur et a saisi son code de sécurité.
+
+Pour ajouter un administrateur :
+1. Choisissez une **adresse réservée à cet usage**, différente de celle d'un parent. Un alias (`nom+admin@…`) convient.
+2. Ouvrez `admin.html`, connectez-vous avec cette adresse et enregistrez l'application de codes. La page répond « Accès refusé » : c'est normal.
+3. Dans **SQL Editor** (la commande doit répondre avec une ligne) :
+   ```sql
+   insert into private.admins (user_id) select id from auth.users where email = 'adresse@exemple.fr' returning *;
+   ```
+4. Revenez sur la page et appuyez sur « Réessayer ».
+
+Pour retirer l'accès : `delete from private.admins where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`. La session est séparée de celle de l'application, et se termine en fermant l'onglet ou après 30 minutes sans activité.
 
 ## Effacer un espace
 
@@ -275,6 +291,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Valider sa propre dépense ou valider à la place de l'autre | **Refusé** |
 | Mettre en place ou changer seul la validation automatique, ou réécrire son historique | **Refusé** : une proposition ne s'applique que si l'autre parent l'accepte ; règle et historique ne se modifient qu'à travers ces deux étapes, historique en ajout seul |
 | Arrêter les comptes seul, à un solde faux, ou revenir sur une période arrêtée (ajout antidaté, correction, annulation, « Pas d'accord » tardif) | **Refusé** : la clôture ne s'applique que si l'autre parent l'accepte, au solde recalculé par la base ; ensuite, toute écriture ou validation jusqu'à cette date est refusée |
+| Ouvrir l'espace administrateur avec un compte de parent, ou se nommer administrateur | **Refusé** par la base : liste remplie uniquement dans le SQL Editor, second facteur exigé |
 | Se servir de l'invitation pour envoyer des e-mails en nombre ou un message de son cru | **Limité** : texte écrit par la base, prénom sans lien possible, 10 minutes entre deux envois à une adresse, 5 par jour et par espace, 50 par jour en tout |
 | Fermer l'espace seul, à un solde qui a changé, ou y écrire une fois fermé | **Refusé** : fermeture et réouverture demandent l'accord de l'autre parent, le solde est recalculé par la base, et l'espace fermé refuse toute écriture, validation, réponse, règle ou justificatif |
 | Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
@@ -306,7 +323,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ```bash
 npm install
-npm test            # 118 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 119 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
