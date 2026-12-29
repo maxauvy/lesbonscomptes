@@ -273,11 +273,28 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
 .cat[open] .cat-head .cat-name { font-weight: 600; }
 .cat-split { margin: .1rem 0 .4rem; font-size: .85rem; color: var(--muted); }
 .cat > summary:hover .bar { filter: brightness(1.06); }
-.table-view { margin-top: .4rem; }
+.table-view { margin-top: .4rem; overflow-x: auto; }
+@media (max-width: 359px) { .table-view table { font-size: .78rem; } .table-view th, .table-view td { padding-inline: .15rem; } }
 .table-view table { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
 .table-view th, .table-view td { padding: .35rem .3rem; border-bottom: 1px solid var(--line); text-align: right; }
 .table-view th:first-child { text-align: left; font-weight: 500; }
 .table-view thead th, .table-view tfoot th, .table-view tfoot td { font-weight: 700; }
+
+/* -- Bilan : dépenses par mois */
+.chart-month { margin: -.4rem 0 .7rem; font-weight: 700; color: var(--me-text); }
+.bilan > * + * { margin-top: 1rem; }
+.mc-read { display: flex; flex-direction: column; gap: .1rem; margin: 0; min-height: 4.4rem; font-variant-numeric: tabular-nums; }
+.mc-read span { font-size: .85rem; color: var(--muted); }
+.mc-plot { display: flex; gap: .4rem; margin-top: 1rem; }
+.mc-axis { display: flex; flex-direction: column; justify-content: space-between; height: 11.1rem; margin-top: -.55rem; font-size: .75rem; line-height: 1.1rem; color: var(--muted); text-align: right; white-space: nowrap; }
+.mc-cols { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 5rem / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 10rem / 100% 1px no-repeat; }
+.mc-col { display: flex; flex-direction: column; align-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--muted); cursor: pointer; }
+.mc-col:hover, .mc-col.on { background: color-mix(in srgb, var(--me) 12%, transparent); }
+.mc-col.on .mc-label { color: var(--ink); font-weight: 800; }
+.mc-stack { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; width: min(24px, 64%); height: 10rem; }
+.mc-bar { display: block; min-height: 2px; flex-shrink: 1; } .mc-bar:first-child { border-radius: 4px 4px 0 0; }
+.mc-bar.c1 { background: var(--c1); } .mc-bar.c2 { background: var(--c2); }
+.mc-label { padding: .3rem 0; font-size: .75rem; white-space: nowrap; }
 
 /* Questions / tâches : boîte de réception */
 .row-inline { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
@@ -618,6 +635,10 @@ details.more[open] > * + * { margin-top: 1rem; }
   .pane .add-amount { box-shadow: none; background: var(--paper); }
   .pane .round-btn { background: var(--paper); box-shadow: none; }
   .pane .add-foot { position: sticky; bottom: -1.2rem; margin: 1rem -1.3rem 0; padding: .75rem 1.3rem; background: var(--surface); }
+
+  .view-seg { width: 15rem; }
+  .bilan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; align-items: start; } .bilan > * + * { margin-top: 0; }
+  .bilan .mc-label { font-size: .8rem; }
 
   /* Réglages : les panneaux sur deux colonnes */
   .settings { columns: 2; column-gap: 1.5rem; } .settings > .page-title, .settings > .set-seg { column-span: all; } .settings > .set-seg { max-width: 30rem; } .settings > * { break-inside: avoid; margin: 0 0 1.2rem; }

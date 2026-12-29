@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
-  otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, statusGroups, balanceBreakdown, leftToRepay,
+  otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, spendByMonth, statusGroups, balanceBreakdown, leftToRepay,
   closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
   agreementState, agreementSpend, deName, childrenLabel, knownChildren, forChild, NO_CHILD, searchItems,
 } from './ledger.js';
@@ -143,7 +143,7 @@ const LS = {
 };
 const S = {
   sb: null, screen: 'boot', user: null, members: [], me: null, entries: [], reviews: [],
-  view: null, digest: null, tab: 'home', part: 'rules', filter: 'all', fcat: '', paneClosed: false, period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
+  view: null, digest: null, tab: 'home', part: 'rules', filter: 'all', fcat: '', bilan: false, month: '', paneClosed: false, period: 'year', openChart: new Set(), sheet: null, flash: null, busy: false,
   queue: LS.get('queue', []), draft: null, invites: [], offline: false, ctx: {}, lastSync: null,
   // Questions / tâches. threadsAvailable = false tant que la migration 002 n'est pas passée.
   threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
@@ -1329,8 +1329,9 @@ function periodRange(k) {
 }
 // Garde ouvertes les catégories dépliées malgré les rafraîchissements.
 const keepOpen = (key) => (ev) => { if (ev.target.open) S.openChart.add(key); else S.openChart.delete(key); };
-function categoryChart(items = S.view.items, child = '') {
-  const data = spendByCategory(items, periodRange(S.period));
+// `month` (AAAA-MM) : le mois choisi dans « Bilan », à la place de la période.
+function categoryChart(items = S.view.items, child = '', month = '') {
+  const data = spendByCategory(items, month ? { from: `${month}-01`, to: `${month}-31` } : periodRange(S.period));
   const [p1, p2] = [S.members.find((m) => m.slot === 1), S.members.find((m) => m.slot === 2)];
   const max = Math.max(1, ...data.rows.map((r) => r.total));
   const pct = (c, of) => Math.round((c / of) * 100);
@@ -1343,11 +1344,12 @@ function categoryChart(items = S.view.items, child = '') {
           seg(1, r.bySlot[1]), seg(2, r.bySlot[2]))),
       h('p', { class: 'cat-split' },
         `${p1.display_name} ${formatEuros(r.bySlot[1])} (${pct(r.bySlot[1], r.total)}\u00a0%) · ${p2.display_name} ${formatEuros(r.bySlot[2])} (${pct(r.bySlot[2], r.total)}\u00a0%)`),
-      isWide() ? h('button', { type: 'button', class: 'btn link cat-go', onclick: () => { S.tab = 'journal'; S.sheet = null; S.paneClosed = false; S.filter = 'all'; S.fcat = r.category; clearSearch(); render(); } }, 'Voir ces dépenses') : null)));
+      isWide() ? h('button', { type: 'button', class: 'btn link cat-go', onclick: () => { S.tab = 'journal'; S.bilan = false; S.sheet = null; S.paneClosed = false; S.filter = 'all'; S.fcat = r.category; clearSearch(); render(); } }, 'Voir ces dépenses') : null)));
   const node = h('section', { class: 'panel chart' },
     h('h2', {}, `Dépenses par catégorie${child}`),
-    h('div', { class: 'seg small-seg', role: 'tablist' }, PERIODS.map(([k, label]) =>
-      h('button', { type: 'button', class: S.period === k ? 'on' : '', 'aria-pressed': String(S.period === k), onclick: () => { S.period = k; render(); } }, label))),
+    month ? h('p', { class: 'chart-month' }, monthLabel(`${month}-01`)) : null,
+    h('div', { class: 'seg small-seg', role: 'group', 'aria-label': 'Période' }, PERIODS.map(([k, label]) =>
+      h('button', { type: 'button', class: !month && S.period === k ? 'on' : '', 'aria-pressed': String(!month && S.period === k), onclick: () => { S.period = k; S.month = ''; render(); } }, label))),
     data.rows.length ? [
       h('p', { class: 'chart-total' }, h('span', { class: 'amount' }, formatEuros(data.total)),
         h('span', { class: 'muted' }, ` dépensés, dont ${p1.display_name} ${pct(data.bySlot[1], data.total)}\u00a0% et ${p2.display_name} ${pct(data.bySlot[2], data.total)}\u00a0%`)),
@@ -1369,11 +1371,64 @@ function categoryChart(items = S.view.items, child = '') {
   return node;
 }
 
+// -- Bilan : dépenses de chaque mois (colonnes empilées par payeur). Toucher un mois montre ses catégories.
+function monthChart(items, child = '') {
+  const data = spendByMonth(items, todayLocal());
+  const [p1, p2] = [1, 2].map((s) => S.members.find((m) => m.slot === s));
+  const now = todayLocal().slice(0, 7);
+  const full = data.filter((d) => d.key !== now);          // le mois en cours n'est pas fini : hors moyenne
+  const mean = full.length ? Math.round(full.reduce((a, d) => a + d.total, 0) / full.length) : 0;
+  // Graduation du haut : 1, 2 ou 5 × 10ⁿ, doublée ; la ligne du milieu tombe donc sur un compte rond.
+  const max = Math.max(100, ...data.map((d) => d.total));
+  const pow = 10 ** Math.floor(Math.log10(max / 2));
+  const half = [1, 2, 5, 10].map((n) => n * pow).find((n) => n * 2 >= max);
+  const axis = (c) => `${(c / 100).toLocaleString('fr-FR')}\u00a0€`;
+  const say = (d) => `${p1.display_name} ${formatEuros(d.bySlot[1])}, ${p2.display_name} ${formatEuros(d.bySlot[2])}`;
+  const short = (k, style) => new Date(Number(k.slice(0, 4)), Number(k.slice(5)) - 1, 1).toLocaleDateString('fr-FR', { month: style }).replace('.', '');
+  const picked = data.find((d) => d.key === S.month);
+  const readout = h('p', { class: 'mc-read' });
+  const read = (d) => readout.replaceChildren(...(d
+    ? [h('strong', {}, `${monthLabel(`${d.key}-01`)}${d.key === now ? ' (en cours)' : ''} : ${formatEuros(d.total)}`), h('span', {}, say(d))]
+    : [h('strong', {}, full.length ? `En moyenne ${formatEuros(mean)} par mois` : 'Premier mois'), h('span', {}, full.length ? 'Hors mois en cours. Touchez un mois pour voir ses catégories.' : 'La comparaison commencera le mois prochain.')]));
+  read(picked);
+  const bar = (d, slot) => (d.bySlot[slot] ? h('span', { class: `mc-bar c${slot}`, 'data-h': (d.bySlot[slot] / (half * 2)) * 100 }) : null);
+  const node = h('section', { class: 'panel chart' },
+    h('h2', {}, `Dépenses par mois${child}`), readout,
+    h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'sw c1' }), p1.display_name), h('span', {}, h('i', { class: 'sw c2' }), p2.display_name)),
+    h('div', { class: 'mc-plot' },
+      h('div', { class: 'mc-axis', 'aria-hidden': 'true' }, [half * 2, half, 0].map((c) => h('span', {}, axis(c)))),
+      h('div', { class: 'mc-cols', role: 'group', 'aria-label': 'Choisir un mois', onpointerleave: () => read(picked) }, data.map((d) => h('button', {
+        type: 'button', class: `mc-col${picked === d ? ' on' : ''}`, 'data-keep': `month:${d.key}`, 'aria-pressed': String(picked === d),
+        'aria-label': `${monthLabel(`${d.key}-01`)} : ${formatEuros(d.total)}. ${say(d)}`,
+        onpointerenter: () => read(d), onfocus: () => read(d), onblur: () => read(picked),
+        onclick: () => { S.month = picked === d ? '' : d.key; render(); },
+      }, h('span', { class: 'mc-stack' }, bar(d, 2), bar(d, 1)),
+      h('span', { class: 'mc-label' }, short(d.key, data.length > 7 ? 'narrow' : 'short')))))),
+    h('details', { class: 'table-view', open: S.openChart.has('#months'), ontoggle: keepOpen('#months') }, h('summary', {}, 'Voir sous forme de tableau'),
+      h('table', {},
+        h('thead', {}, h('tr', {}, ['Mois', p1.display_name, p2.display_name, 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, data.map((d) => h('tr', {}, h('th', { scope: 'row' }, monthLabel(`${d.key}-01`)), [d.bySlot[1], d.bySlot[2], d.total].map((c) => h('td', {}, formatEuros(c)))))))));
+  node.querySelectorAll('.mc-bar').forEach((el) => { el.style.height = `${el.dataset.h}%`; });      // CSSOM : voir categoryChart
+  return node;
+}
+const journalSwitch = () => h('div', { class: 'seg view-seg', role: 'group', 'aria-label': 'Affichage' }, [[false, 'Liste'], [true, 'Bilan']].map(([k, label]) =>
+  h('button', { type: 'button', class: S.bilan === k ? 'on' : '', 'aria-pressed': String(S.bilan === k), onclick: () => openJournal(k) }, label)));
+function openJournal(bilan) { Object.assign(S, { tab: 'journal', bilan, month: '', sheet: null, paneClosed: false }); render(); }
+function viewBilan() {
+  const d = journalData();
+  const some = d.forKid.some((i) => i.kind === 'expense' && i.status !== 'contested');
+  return h('div', { class: 'stack' },
+    isWide() ? h('div', { class: 'page-head' }, h('h1', { class: 'page-title' }, 'Bilan des dépenses'), journalSwitch()) : journalSwitch(),
+    childFilter(d), childHint(d),
+    some ? h('div', { class: 'bilan' }, monthChart(d.forKid, d.childSuffix), categoryChart(d.forKid, d.childSuffix, S.month))
+      : h('p', { class: 'muted' }, d.child ? 'Il n’y a rien pour ce choix.' : 'Le bilan s’affichera dès la première dépense.'));
+}
+
 // Le formulaire d'ajout n'a plus d'onglet : on l'ouvre avec le bouton + de la barre du bas,
 // et on y revient après enregistrement ou abandon.
 function openAdd(kind, draft = null) {
   clearSearch();                                   // la nouvelle dépense doit être visible au retour
-  S.fcat = ''; S.sheet = null;
+  S.fcat = ''; S.bilan = false; S.sheet = null;
   S.draft = draft; S.ctx.kind = kind;
   S.addFrom = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
   S.tab = 'add'; render();
@@ -1653,7 +1708,7 @@ function monthSummary(items = S.view.items, child = '') {
       h('div', { class: 'ms-legend' }, who(S.me, mine, 'me'), who(o, theirs, 'them')),
     ] : h('p', { class: 'muted small' }, 'Aucune dépense ce mois-ci.'),
     items.some((i) => i.kind === 'expense')
-      ? h('button', { type: 'button', class: 'btn link ms-link', onclick: () => document.querySelector('.chart')?.scrollIntoView({ block: 'start' }) }, 'Voir par catégorie')
+      ? h('button', { type: 'button', class: 'btn link ms-link', onclick: () => openJournal(true) }, 'Voir le bilan')
       : null);
   // Largeurs posées via CSSOM (la CSP interdit les attributs style="…").
   node.querySelectorAll('.seg-bar').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
@@ -1669,6 +1724,7 @@ const monthLabel = (ymd) => {
 // Recherche : seuls les résultats sont redessinés pendant la frappe. Remplacer le
 // champ lui-même casserait la saisie des accents et les claviers Android.
 function viewJournal() {
+  if (S.bilan) return viewBilan();
   const results = h('div', { class: 'stack' });
   const filters = h('div', { class: 'j-filters' });
   const wide = isWide();
@@ -1682,9 +1738,10 @@ function viewJournal() {
     placeholder: 'Rechercher : cantine, 72,80…', 'aria-label': 'Rechercher dans les dépenses', value: searchText(), 'data-keep': 'search',
     oninput: (ev) => { S.compose.search = ev.target.value; update(); },
     onkeydown: (ev) => { if (ev.key === 'Enter') ev.target.blur(); } }) : null;          // referme le clavier du téléphone
-  if (!wide) return h('div', { class: 'stack' }, search, results);
+  const some = S.view.items.some((i) => i.kind === 'expense');
+  if (!wide) return h('div', { class: 'stack' }, some ? journalSwitch() : null, search, results);
   return h('div', { class: 'stack' },
-    h('div', { class: 'page-head' }, h('h1', { class: 'page-title' }, 'Dépenses'), h('p', { class: 'page-net' }, netSentence(S.view.confirmedNet))),
+    h('div', { class: 'page-head' }, h('h1', { class: 'page-title' }, 'Dépenses'), some ? journalSwitch() : null, h('p', { class: 'page-net' }, netSentence(S.view.confirmedNet))),
     h('div', { class: 'j-bar' }, search, filters), results);
 }
 const searchText = () => S.compose.search || '';
@@ -1761,14 +1818,13 @@ function journalResults(d) {
   return [
     childFilter(d),
     childHint(d),
-    // Pendant une recherche : le nombre de résultats et leur total, à la place du mois et du graphique.
+    // Pendant une recherche : le nombre de résultats et leur total, à la place du résumé du mois.
     q ? searchSummary(d) : monthSummary(items, childSuffix),
     statusFilter(d),
     groups.length ? groups.map((g) => h('section', { class: 'month-group' },
       h('h2', { class: 'month-head' }, h('span', {}, g.label), h('span', {}, countLabel(g.items))),
       h('ul', { class: 'list' }, g.items.map(itemRow)))) : journalEmpty(d),
     voidedList(d),
-    !q && items.some((i) => i.kind === 'expense') ? categoryChart(items, childSuffix) : null,
   ].flat().filter(Boolean);
 }
 // Version large : un tableau, un groupe de lignes par mois. Le résumé du mois et le graphique
@@ -2814,7 +2870,7 @@ function viewMain() {
     : h('button', { type: 'button', class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => goTab(k) },
       h('span', { class: 'tab-ic' }, icon(ic, 22), n ? h('span', { class: 'badge' }, n) : null), h('span', {}, label))));
   if (wide) {
-    const pane = PANE_LABEL[current];
+    const pane = current === 'journal' && S.bilan ? null : PANE_LABEL[current];      // Bilan : toute la largeur
     // Formulaire ouvert : la liste reste lisible mais inactive, pour ne pas perdre la saisie d'un clic.
     return h('div', { class: `shell wide${pane ? ' with-pane' : ''}` },
       h('div', { class: 'rail' }, logoMark(44), nav(), h('span', { class: 'who' }, avatar(S.me), S.me.display_name)),
@@ -2830,7 +2886,7 @@ function viewMain() {
 function goTab(k) {
   S.draft = null; S.sheet = null; S.paneClosed = false;
   if (S.tab !== k) { clearSearch(); S.fcat = ''; }
-  S.tab = k; render();
+  S.tab = k; S.bilan = false; S.month = ''; render();
 }
 
 // ---------------------------------------------------------------- volet de la version large
@@ -2849,11 +2905,11 @@ function settlePane() {
   if (S.screen !== 'main' || !isWide()) return;
   if (S.sheet) {
     const tab = paneTab(S.sheet);
-    if (tab) { S.tab = tab; S.paneClosed = false; }
+    if (tab) { S.tab = tab; S.bilan = false; S.paneClosed = false; }
     return;
   }
   if (S.paneClosed || S.tour) return;
-  if (S.tab === 'journal') {
+  if (S.tab === 'journal' && !S.bilan) {
     const { list } = journalData();
     const it = nextTodo(list) || list[0];
     if (it) S.sheet = { type: 'detail', id: it.id, auto: true };
@@ -3015,8 +3071,8 @@ function currentStep() {
   if (S.screen === 'mfa-enroll' && S.ctx.returnTo) return { key: 'mfa-enroll', once: true };
   if (S.screen !== 'main') return { key: 'out', out: true };
   const sheet = S.sheet && !(isWide() && paneTab(S.sheet)) ? S.sheet : null;      // le volet n'est pas une étape
-  return { key: `${S.tab}${sheet ? `|${sheet.type}:${sheet.id ?? sheet.entryId ?? ''}` : ''}`,
-    once: S.tab === 'add' || ONCE.includes(sheet?.type), tab: S.tab, addFrom: S.addFrom, sheet };
+  return { key: `${S.tab}${S.tab === 'journal' && S.bilan ? ':bilan' : ''}${sheet ? `|${sheet.type}:${sheet.id ?? sheet.entryId ?? ''}` : ''}`,
+    once: S.tab === 'add' || ONCE.includes(sheet?.type), tab: S.tab, bilan: S.bilan, addFrom: S.addFrom, sheet };
 }
 function syncHistory() {
   if (trail.moving) return;                // un recul est en cours : on reprend à son arrivée (popstate)
@@ -3050,7 +3106,7 @@ addEventListener('popstate', (ev) => {
   if (!step) { trail.steps = []; return syncHistory(); }     // étape oubliée : l'écran actuel en prend la place
   if (step.once || step.out) return was === trail.at ? undefined : moveTo(was);      // « avancer » ne rouvre pas un formulaire
   if (S.screen !== 'main') S.ctx = {};
-  Object.assign(S, { screen: 'main', draft: null, tour: null, tab: step.tab, addFrom: step.addFrom, sheet: step.sheet, paneClosed: false, keepScroll: true });
+  Object.assign(S, { screen: 'main', draft: null, tour: null, tab: step.tab, bilan: !!step.bilan, addFrom: step.addFrom, sheet: step.sheet, paneClosed: false, keepScroll: true });
   render();
 });
 
@@ -3135,7 +3191,7 @@ function render() {
     S.opener = null;
   }
   // Une autre page s'ouvre en haut ; un retour (« Retour », ajout terminé) retrouve sa position.
-  const place = S.screen !== 'main' ? S.screen : S.tab === 'settings' ? `settings:${S.part}` : S.tab;
+  const place = S.screen !== 'main' ? S.screen : S.tab === 'settings' ? `settings:${S.part}` : S.tab === 'journal' && S.bilan ? 'bilan' : S.tab;
   if (S.shown && S.shown !== place) S.scrolls[S.shown] = y;
   window.scrollTo(0, S.shown === place ? y : S.keepScroll ? S.scrolls[place] ?? 0 : 0);
   S.shown = place; S.keepScroll = false;
