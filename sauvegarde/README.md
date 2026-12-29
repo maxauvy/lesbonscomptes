@@ -3,7 +3,7 @@
 Chaque nuit, la base et les justificatifs de **tous les espaces** sont chiffrés, puis envoyés dans un dossier Dropbox. Le travail est fait par GitHub Actions, dans un **dépôt privé** distinct de celui-ci.
 
 - **Dropbox ne voit que des fichiers illisibles.** La clé qui les ouvre n'est ni dans Dropbox, ni sur GitHub, ni dans Supabase : seulement chez vous.
-- **Lecture seule** : le compte de base de données et la fonction `sauvegarde` ne permettent pas de modifier ou d'effacer quoi que ce soit.
+- **Lecture seule** : le compte de base de données et la fonction `sauvegarde` ne permettent pas de modifier ou d'effacer quoi que ce soit. Seule exception : le compte ajoute une ligne « sauvegarde réussie » (date et taille), affichée dans l'espace administrateur.
 - **Durée** : 30 jours, plus le temps pendant lequel Dropbox permet de récupérer un fichier supprimé (30 jours pour Basic, Plus et Family, 180 pour Professional). Si vous avez une offre à 180 jours, corrigez la durée dans `donnees.html`.
 - **Pas sauvegardés** : les seconds facteurs (chacun réenregistre le sien), les secrets du Vault et les réglages du projet.
 
@@ -36,6 +36,19 @@ Aucun de ces secrets ne va dans ce dépôt-ci, qui est public, ni dans une conve
    | Secrets | `DROPBOX_KEY`, `DROPBOX_SECRET`, `DROPBOX_REFRESH` | étape 2 |
 
 6. **Essayer** : onglet *Actions → Sauvegarde → Run workflow*. Le journal doit finir par « Ménage : 0 fichier(s) ». GitHub prévient par e-mail quand une sauvegarde échoue : vérifiez que c'est activé (*Settings → Notifications → Actions*).
+
+## La lancer depuis l'espace administrateur (facultatif, 5 minutes)
+
+La page affiche toujours la date de la dernière réussite. Pour ajouter le bouton « Sauvegarder maintenant » :
+
+1. Sur GitHub : *Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token*. *Repository access* : **Only select repositories**, le dépôt privé seul. *Permissions → Repositories* : **Actions**, en *Read and write*, et rien d'autre. Choisissez une durée d'un an au plus. Ce jeton ne donne accès ni aux secrets, ni au code, ni à l'autre dépôt.
+2. Dans le SQL Editor :
+   ```sql
+   select vault.create_secret('LE-JETON', 'backup_github_token');
+   insert into private.backup_settings (repository) values ('VOTRE-COMPTE/VOTRE-DEPOT-PRIVE');
+   ```
+
+À l'expiration, la page affiche « GitHub a refusé la demande ». Les sauvegardes de nuit, elles, continuent. Pour mettre un nouveau jeton : `select vault.update_secret((select id from vault.secrets where name = 'backup_github_token'), 'NOUVEAU-JETON');`
 
 ## Vérifier une sauvegarde (à faire une fois, puis de temps en temps)
 

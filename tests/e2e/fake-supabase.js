@@ -331,6 +331,13 @@
         if (fn === 'admin_overview') return ok({ accounts: 6, spaces: 3, waiting: 1, pairs: 1, ended: 1, active: 2, files: 14, bytes: 1310000, invitations: 3, reminders: 9, pushes: 41,
           weeks: [['2026-11-09', 0], ['2026-11-16', 1], ['2026-11-23', 0], ['2026-11-30', 0], ['2026-12-07', 1], ['2026-12-14', 0], ['2026-12-21', 0], ['2026-12-28', 1]].map(([start, n]) => ({ start, n })),
           journal: [{ at: d(12, 29), action: 'consultation' }], failures: [{ kind: 'invitation', at: d(12, 29), status: 401 }] });
+        if (fn === 'admin_backup') {
+          if (window.__NO_BACKUP) return { data: null, error: { code: 'PGRST202', message: 'introuvable' } };
+          const r = db.admin?.backup; const ago = (min) => new Date(Date.now() - min * 6e4).toISOString();
+          if (r && !r.done && window.__BACKUP_DONE) { r.done = true; r.at = nowIso(db); save(db); }
+          return ok({ last: { at: r?.done ? new Date(Date.parse(r.requested_at) + 6e4).toISOString() : ago(window.__OLD_BACKUP ? 3000 : 300), bytes: 35000, files: 14, sent: r?.done ? 1 : 0 }, can_request: !window.__NO_TOKEN, requested_at: r?.requested_at ?? null, status: window.__REFUSED ? 401 : null });
+        }
+        if (fn === 'admin_request_backup') { (db.admin ||= {}).backup = { requested_at: new Date().toISOString() }; save(db); return ok(null); }
         if (fn === 'admin_lone_accounts') return ok(db.admin?.lone ? { total: 0, rows: [] } : { total: 1, rows: [{ email: '<b>pas-du-html@exemple.fr', created_at: d(12, 20), last_sign_in_at: null }] });
         const all = [
           { id: 'a', parents: ['camille@exemple.fr', 'julien@exemple.fr'], invited: null, invited_at: null, created_at: d(11, 18), ended_at: null, last_activity: d(12, 29), entries: 64, threads: 9, files: 12, bytes: 1200000 },

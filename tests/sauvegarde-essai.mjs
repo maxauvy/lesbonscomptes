@@ -97,7 +97,7 @@ try {
   step('première sauvegarde : tout y est, tout est chiffré, rien dans le journal');
 
   // 2. le compte de sauvegarde ne peut pas écrire, même en levant la lecture seule
-  for (const q of ['delete from public.entries', 'update public.households set name = null', `insert into auth.users (id) values (gen_random_uuid())`, 'delete from storage.objects'])
+  for (const q of ['delete from public.entries', 'update public.households set name = null', `insert into auth.users (id) values (gen_random_uuid())`, 'delete from storage.objects', 'insert into private.backups (bytes, files, sent) values (1, 1, 1)'])
     assert.throws(() => psql(SOURCE, `set default_transaction_read_only = off; set transaction_read_only = off; ${q}`), /permission denied/);
   step('le compte de sauvegarde ne peut rien modifier');
 
@@ -109,7 +109,9 @@ try {
   const look = await restore(); assert.equal(look.code, 0, look.out); assert.match(look.out, /2 comptes, 1 espaces, 200 écritures, 3 justificatifs[^]*Rien n’a été écrit/);
   assert.equal((await counts(at('neuve')))['public.entries'], 0);
   const done = await restore(NEW); assert.equal(done.code, 0, done.out); assert.match(done.out, /toutes les lignes y sont/);
-  for (const t of Object.keys(await counts(at('origine')))) {
+  // La réussite est notée après l'export : elle n'est donc pas dans la sauvegarde elle-même.
+  assert.deepEqual(await sql(at('origine'), 'select files, sent, bytes from private.backups'), [{ files: 3, sent: 3, bytes: box.get('/base/2027-01-01.tgz.age').length }]);
+  for (const t of Object.keys(await counts(at('origine'))).filter((x) => x !== 'private.backups')) {
     const q = `select to_jsonb(x) as r from ${t} x order by to_jsonb(x)::text`;
     assert.deepEqual(await sql(at('neuve'), q), await sql(at('origine'), q), t);
   }
@@ -141,9 +143,13 @@ try {
   box.delete('/base/2027-03-15.tgz.age');
   step('en cas d’échec : code d’erreur, et aucune ancienne sauvegarde effacée');
 
+  assert.equal((await sql(at('origine'), 'select count(*)::int as n from private.backups'))[0].n, 4);   // aucun échec compté comme une réussite
+
   // 6. le ménage
   await good('2027-02-03T02:00:00Z');
   assert.deepEqual([...box.keys()].filter((k) => k.startsWith('/base/')).sort(), ['/base/2027-01-31.tgz.age', '/base/2027-02-03.tgz.age']);
   assert.ok(!box.has(`/justificatifs/${lost}.age`) && box.has(`/justificatifs/${H}/Deux.PDF.age`) && box.has(`/justificatifs/${H}/quatre.jpg.age`));
+  psql(at('origine'), 'revoke execute on function private.backup_done(bigint, integer, integer) from sauvegarde');
+  assert.match(await good('2027-02-04T02:00:00Z'), /Réussite non notée/);                    // la sauvegarde compte quand même
   step('ménage : anciennes sauvegardes et justificatif disparu effacés, le reste gardé');
 } finally { server.close(); }
