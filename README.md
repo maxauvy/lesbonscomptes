@@ -26,6 +26,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Remboursements entre parents** : un virement fait à l'autre se note de la même façon, et l'autre en confirme la réception.
 - **Corrections** : une correction crée une nouvelle version, à valider à nouveau. Une annulation reste visible dans « Annulées ».
 - **Questions et tâches** : « As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? ». Une question peut aussi porter sur une dépense, pour demander une précision sans la contester. Les deux parents échangent dans un fil, mais seul celui qui a posé la question la marque comme répondue ou faite. Questions et tâches se classent dans les mêmes catégories que les dépenses.
+- **À qui de jouer** : dans *Dépenses*, « À traiter » montre ce qui vous attend (à valider, ou à corriger après un « Pas d'accord »), « En attente » ce qui dépend de l'autre parent.
 - **Sur ordinateur**, à partir de 1080 pixels de large, l'affichage change : menu à gauche, accueil en colonnes, dépenses en tableau (avec un filtre par catégorie). Un volet à droite montre la fiche, la conversation ou le formulaire d'ajout, sans quitter la liste. Dans une fenêtre plus étroite, on retrouve l'affichage du téléphone.
 - **Hors ligne**, les ajouts sont gardés sur le téléphone et partent au retour du réseau.
 
