@@ -2,7 +2,7 @@
 // sur une période, présentable à un tiers (médiateur, avocat, juge).
 // Construit nœud par nœud : jamais d'innerHTML, le texte saisi est NON FIABLE.
 // Le même document sert à l'impression et, autonome, dans la sauvegarde ZIP.
-import { formatEuros, describeNet, monthLabel, deName, childrenLabel } from './ledger.js';
+import { formatEuros, describeNet, monthLabel, deName, childrenLabel, agreementState } from './ledger.js';
 
 function h(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -160,4 +160,49 @@ export function statementDocument(st, ctx) {
       h('p', { class: 'rl-muted' }, 'Ce code est calculé à partir de tout l’historique (saisies, corrections, validations). Les deux parents voient le même tant que rien n’a été modifié. '
         + 'En le comparant avec celui qu’affiche l’application de l’autre parent (Réglages → Documents → Vérifier que rien n’a été modifié), on peut confirmer que ce relevé n’a pas été retouché.'),
       h('p', { class: 'rl-muted' }, 'Document établi automatiquement à partir des saisies et des validations des deux parents. Il ne remplace ni un accord, ni une décision de justice.')));
+}
+
+/**
+ * Échanges imprimables : questions, tâches et demandes d'accord, mot pour mot.
+ * @param list  ledger.threadsBetween(...)
+ * @param ctx   { householdName, members, nameOf, me, digest (celui des discussions), entryOf, from, to, now }
+ */
+export function discussionsDocument(list, ctx) {
+  const { members, nameOf } = ctx;
+  const [a, b] = [1, 2].map((n) => members.find((m) => m.slot === n));
+  const KIND = { question: 'Question', task: 'Tâche', agreement: 'Demande d’accord' };
+  const AGREED = { waiting: 'Sans réponse', approved: 'Accord donné', done: 'Accord donné, terminée', declined: 'Refusée', withdrawn: 'Retirée' };
+  const state = (t) => (t.kind === 'agreement' ? AGREED[agreementState(t)]
+    : t.status === 'open' ? 'En cours' : t.status === 'withdrawn' ? 'Retirée' : t.kind === 'task' ? 'Faite' : 'Répondue');
+  const did = (t, p) => ({ reply: 'a répondu', approved: 'a donné son accord', declined: 'a refusé', withdrawn: 'a retiré sa demande', reopened: 'a rouvert l’échange',
+    resolved: `a marqué l’échange comme ${{ task: 'fait', agreement: 'terminé' }[t.kind] || 'répondu'}` })[p.kind];
+  const message = (x, verb) => h('div', { class: 'rl-msg' },
+    h('p', { class: 'rl-who' }, h('strong', {}, nameOf(x.author)), ` ${verb}, le ${stamp(x.created_at)}`),
+    x.body ? h('p', { class: 'rl-body' }, x.body) : null);
+  const facts = (t) => {
+    const e = t.entry_id ? ctx.entryOf(t.entryHead ?? t.entry_id) : null;
+    return [state(t), t.category,
+      t.kind === 'agreement' ? `Montant prévu : ${formatEuros(t.amount_cents)}, dont ${t.author_share_pct} % pour ${nameOf(t.author)}` : null,
+      t.due_on ? `${t.kind === 'agreement' ? 'Prévu' : 'À faire'} pour le ${day(t.due_on)}` : null,
+      e ? `À propos de « ${e.description || 'remboursement'} » du ${day(e.spent_on)} (${formatEuros(e.amount_cents)})` : null].filter(Boolean).join(' · ');
+  };
+  return h('article', { class: 'releve' },
+    h('header', {},
+      h('p', { class: 'rl-kicker' }, 'Les Bons Comptes · échanges'),
+      h('h1', {}, ctx.householdName || 'Frais des enfants'),
+      h('p', { class: 'rl-period' }, ctx.from ? `Période du ${day(ctx.from)} au ${day(ctx.to)}` : `Jusqu’au ${day(ctx.to)} (depuis le début)`),
+      h('p', { class: 'rl-muted' }, `Parents : ${a?.display_name} (${a?.email}) et ${b?.display_name} (${b?.email}). `
+        + `Établi le ${stamp(ctx.now || new Date().toISOString())} par ${ctx.me.display_name}.`),
+      h('p', { class: 'rl-muted' }, 'Questions, tâches et demandes d’accord, du plus ancien au plus récent, mot pour mot. Un échange actif pendant la période est reproduit en entier, même s’il a commencé avant ou continué après.')),
+    list.length ? list.map((t) => h('section', { class: 'rl-thread' },
+      h('h2', {}, `${KIND[t.kind]} : ${t.title}`),
+      h('p', { class: 'rl-muted' }, facts(t)),
+      message(t, { task: 'a créé cette tâche', agreement: 'a demandé cet accord' }[t.kind] || 'a posé cette question'),
+      t.posts.map((p) => message(p, did(t, p))))) : h('p', {}, 'Aucun échange sur la période.'),
+    h('footer', {},
+      h('h2', {}, 'Vérification'),
+      h('p', {}, 'Code de vérification des discussions : ', h('strong', { class: 'rl-code' }, ctx.digest?.short || '—'), ` (${ctx.digest?.count ?? 0} messages, tout l’historique).`),
+      ctx.digest?.hex ? h('p', { class: 'rl-muted rl-mono' }, `Empreinte complète (SHA-256 chaînée) : ${ctx.digest.hex}`) : null,
+      h('p', { class: 'rl-muted' }, 'Ce code est calculé à partir de tous les messages, qui ne peuvent être ni modifiés ni supprimés. En le comparant avec celui qu’affiche l’application de l’autre parent '
+        + '(Réglages → Documents → Vérifier que rien n’a été modifié), on peut confirmer que l’historique est le même des deux côtés.')));
 }

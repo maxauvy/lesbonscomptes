@@ -22,6 +22,11 @@
 .releve .rl-kv .rl-total th, .releve .rl-kv .rl-total td { font-weight: 800; font-size: 10pt; background: #eef4f4; }
 .releve a { color: #13777a; }
 .releve footer { margin-top: 1.2rem; }
+/* Échanges : le texte garde ses retours à la ligne ; un long mot se coupe. */
+.releve .rl-thread h2 { break-after: avoid; overflow-wrap: anywhere; }
+.releve .rl-msg { margin: .5rem 0; padding-left: .7rem; border-left: 2px solid #dde3e6; }
+.releve .rl-who { margin: 0; font-size: 9pt; break-after: avoid; }
+.releve .rl-body { margin: .1rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media screen {
   #print-root { display: none; }

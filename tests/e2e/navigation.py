@@ -254,6 +254,26 @@ with sync_playwright() as p:
     back(g); assert tab(g) == 'Accueil'
     print('Réglages OK')
 
+    # --- Échanges imprimables : aperçu, période, texte mot pour mot, impression, sauvegarde
+    import zipfile
+    m = start(390, 844); go(m, 'Réglages'); part(m, 'Documents'); m.evaluate("window.print = () => { window.__p = document.title }")
+    titles = m.evaluate("JSON.parse(localStorage.fake_db).threads.map((t) => t.title)"); body = m.evaluate("JSON.parse(localStorage.fake_db).thread_posts.find((p) => p.kind === 'reply').body")
+    m.click('button:has-text("Échanges imprimables")'); assert m.inner_text('.st-preview').startswith(f'{len(titles)} échanges'), m.inner_text('.st-preview')
+    m.wait_for_timeout(300); m.screenshot(path=f'{OUT}/99-echanges-choix.png')
+    m.fill('input[name=st_from]', '2020-01-01'); m.fill('input[name=st_to]', '2020-01-31'); m.press('input[name=st_to]', 'Tab')
+    m.wait_for_selector('.st-preview:has-text("Aucun échange")'); assert m.locator('.sheet button:has-text("Imprimer")').count() == 0
+    m.click('.sheet .pill:has-text("Tout")'); m.click('.sheet button:has-text("Imprimer")')
+    r = m.evaluate("document.querySelector('#print-root').textContent"); assert all(t in r for t in titles) and body in r and r.count('Code de vérification des discussions') == 1 and r.count('· échanges') == 1 and 'undefined' not in r and 'null' not in r
+    assert m.evaluate('window.__p').startswith('Échanges début au')
+    m.set_viewport_size({'width': 794, 'height': 1123}); m.emulate_media(media='print'); assert not m.is_visible('#app')
+    assert m.evaluate('document.documentElement.scrollWidth') <= 794
+    m.pdf(path=f'{OUT}/99-echanges.pdf', prefer_css_page_size=True); m.emulate_media(media='screen'); m.set_viewport_size({'width': 390, 'height': 844})
+    m.keyboard.press('Escape')
+    with m.expect_download() as dl: m.click('button:has-text("Sauvegarde complète")')
+    z = zipfile.ZipFile(dl.value.path()); f = [n for n in z.namelist() if n.startswith('echanges-')]; x = z.read(f[0]).decode()
+    assert len(f) == 1 and '<script' not in x and titles[0] in x and f[0] in z.read('LISEZMOI.txt').decode()
+    m.context.close(); print('Échanges imprimables OK')
+
     # Déconnexion : retour ne rouvre rien
     go(g, 'Réglages'); part(g, 'Mon compte'); g.click('button:has-text("Se déconnecter")'); g.wait_for_selector('input[name=email]'); g.wait_for_timeout(300)
     assert g.locator('nav.tabbar').count() == 0

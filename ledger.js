@@ -883,6 +883,18 @@ export function currentEntryId(entryId, entries, successor = successorMap(entrie
   return id;
 }
 
+/**
+ * Échanges à imprimer : ceux où il s'est passé quelque chose entre from et to
+ * (jours locaux inclus), du plus ancien au plus récent. Chacun reste ENTIER :
+ * une réponse sans sa question, ou coupée de la suite, tromperait le lecteur.
+ */
+export function threadsBetween(list, { from = null, to = null } = {}) {
+  const day = (iso) => new Date(iso).toLocaleDateString('sv');
+  const inside = (iso) => (!from || day(iso) >= from) && (!to || day(iso) <= to);
+  return list.filter((t) => [t, ...t.posts].some((x) => inside(x.created_at)))
+    .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+}
+
 export function buildThreads(threads, posts, userId, entries = []) {
   const successor = successorMap(entries);
   const entryById = new Map(entries.map((e) => [e.id, e]));

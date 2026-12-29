@@ -190,10 +190,13 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 
 À partir de deux enfants, le relevé peut se limiter à **un seul enfant** : ses dépenses et revenus, avec ce que chacun a payé et ce qui reste à sa charge. Une dépense commune à plusieurs enfants y figure en entier. Il n'indique pas de solde, car les remboursements entre parents portent sur l'ensemble des frais, et il signale combien de dépenses n'ont pas d'enfant précisé.
 
+**Réglages → Documents → Échanges imprimables (PDF)** : les questions, tâches et demandes d'accord de la période, avec toutes les réponses, mot pour mot et datées, et le code de vérification des discussions. Un échange actif pendant la période y figure en entier.
+
 **Réglages → Documents → Sauvegarde complète (ZIP)** télécharge une archive avec :
 - `LISEZMOI.txt` ;
 - le **CSV** décrit ci-dessous, réimportable ;
 - `releve-AAAA-MM-JJ.html` : le relevé de tout l'historique, à ouvrir dans un navigateur, avec des liens vers les justificatifs ;
+- `echanges-AAAA-MM-JJ.html` : tous les échanges, dans la même présentation que le document imprimable ;
 - `justificatifs/` : **toutes les photos et PDF joints**, toutes versions comprises, nommés « date description (code).jpg ». Le code court figure aussi dans le relevé (« oui · 1a2b3c4d »).
 
 Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque mois et gardez-en chacun une copie.
@@ -267,13 +270,13 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
 
 ## Idées pour la suite
-Export des discussions, fermeture de l'espace.
+Fermeture de l'espace.
 
 ## Développement
 
 ```bash
 npm install
-npm test            # 114 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 115 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

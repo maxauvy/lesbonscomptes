@@ -835,3 +835,18 @@ test('reste à rembourser : un remboursement pas encore confirmé est déduit, u
   assert.deepEqual(run([pay('v1', A, 2000)], [rev('oui', 'v1', B, 'accepted')]), { owed: 3000, sent: 0, left: 3000 });
   assert.equal(leftToRepay(buildState([exp('judo', B, 10000)], [rev('ok', 'judo', A, 'accepted')], members).items, B).left, 0);
 });
+
+// ------------------------------------------------------------ échanges imprimables
+import { threadsBetween } from '../ledger.js';
+test('échanges imprimables : ceux actifs sur la période, entiers, du plus ancien au plus récent', () => {
+  const at = (d) => `2026-${d}T12:00:00Z`;
+  const T = (id, d) => ({ id, author: A, kind: 'question', title: id, body: null, entry_id: null, created_at: at(d) });
+  const P = (id, thread_id, d) => ({ id, thread_id, author: B, kind: 'reply', body: id, created_at: at(d) });
+  const { list } = buildThreads([T('ancien', '09-01'), T('long', '10-01'), T('dedans', '11-10'), T('apres', '12-05')],
+    [P('p1', 'long', '10-02'), P('p2', 'long', '11-15'), P('p3', 'long', '12-20')], A);
+  const got = threadsBetween(list, { from: '2026-11-01', to: '2026-11-30' });
+  assert.deepEqual(got.map((t) => t.id), ['long', 'dedans']);
+  assert.deepEqual(got[0].posts.map((p) => p.id), ['p1', 'p2', 'p3']);                   // jamais coupé
+  assert.deepEqual(threadsBetween(list, { from: '2026-11-10', to: '2026-11-10' }).map((t) => t.id), ['dedans']);   // bornes incluses
+  assert.deepEqual(threadsBetween(list).map((t) => t.id), ['ancien', 'long', 'dedans', 'apres']);
+});
