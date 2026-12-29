@@ -74,7 +74,7 @@ with sync_playwright() as p:
             page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.banner.ok')
 
     def ask(kind, title, amount=None, due=None, cat=None):
-        page.click('nav button:has-text("Questions")'); page.click('button:has-text("Poser une question")')
+        page.click('nav button:has-text("Échanges")'); page.click('button:has-text("Poser une question")')
         page.click(f'.sheet .seg button:has-text("{kind}")'); page.fill('.sheet input[name=t_title]', title)
         if amount: page.fill('.sheet input[name=t_amount]', amount)
         if due: page.fill('.sheet input[name=t_due]', due)
@@ -105,7 +105,7 @@ with sync_playwright() as p:
     logout()
 
     # 3. Camille répond, et confie une tâche à Julien
-    login('camille@ex.fr', False); page.click('nav button:has-text("Questions")')
+    login('camille@ex.fr', False); page.click('nav button:has-text("Échanges")')
     page.click('.item-btn:has-text("licence")'); page.fill('textarea[name=reply]', 'Oui, jusqu’en juin, assurance comprise.')
     page.click('.sheet button.send'); page.wait_for_selector('.msg.mine'); page.click('.sheet button.back')
     ask('Tâche', 'Peux-tu prendre rendez-vous chez le dentiste ?', due=page.evaluate(
@@ -114,7 +114,7 @@ with sync_playwright() as p:
     logout()
 
     # Julien : sa liste, la réponse ; il la marque répondue et valide le judo
-    login('julien@ex.fr', False); page.click('nav button:has-text("Questions")'); page.evaluate('scrollTo(0, 0)'); shot('3a-questions')
+    login('julien@ex.fr', False); page.click('nav button:has-text("Échanges")'); page.evaluate('scrollTo(0, 0)'); shot('3a-questions')
     page.click('.item-btn:has-text("licence")'); page.wait_for_selector('.msg'); shot('3b-reponse')
     page.click('.sheet button:has-text("Marquer comme répondue")'); page.wait_for_selector('.banner.ok'); page.click('.sheet button.back')
     page.click('nav button:has-text("Accueil")')
@@ -136,7 +136,7 @@ with sync_playwright() as p:
     login('camille@ex.fr', False); page.wait_for_selector('.agreement-card')
     page.click('.agreement-card button:has-text("D’accord")'); page.wait_for_selector('.banner.ok')
     logout()
-    login('julien@ex.fr', False); page.click('nav button:has-text("Questions")')
+    login('julien@ex.fr', False); page.click('nav button:has-text("Échanges")')
     page.locator('.item-btn', has_text='Stage de ski de février').click(); page.wait_for_selector('.agreement-panel')
     page.click('.agreement-panel button:has-text("Saisir une dépense de cet accord")'); page.fill('input[name=amount]', '238')
     page.click('button:has-text("Enregistrer et envoyer")'); page.wait_for_selector('.banner.ok')

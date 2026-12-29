@@ -120,7 +120,7 @@ def main():
         page.fill('input[name=amount]', '42,80'); page.fill('input[name=desc]', 'Pharmacie (sirop + pansements)')
         page.evaluate('document.activeElement.blur()'); shot('05-ajout')  # options repliées : la saisie courante
         page.click('button:has-text("Retour")')
-        page.click('nav button:has-text("Questions")'); page.wait_for_selector('.item-btn'); shot('06-questions')
+        page.click('nav button:has-text("Échanges")'); page.wait_for_selector('.item-btn'); shot('06-questions')
         page.locator('.item-btn').first.click(); page.wait_for_selector('.sheet .bubble'); shot('07-discussion')
         page.click('.sheet button.back')
         page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Documents")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest'); shot('08-reglages')

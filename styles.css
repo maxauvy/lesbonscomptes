@@ -345,6 +345,10 @@ details > summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
   position: sticky; bottom: 0; z-index: 2; background: var(--surface); border-top: 1px solid var(--line);
   padding: .5rem .7rem calc(.6rem + env(safe-area-inset-bottom));
 }
+.new-kinds { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6rem; }
+.new-kind { display: flex; flex-direction: column; align-items: center; gap: .35rem; font: inherit; font-size: .9rem; font-weight: 700; line-height: 1.25; padding: .8rem .4rem; border: 0; border-radius: var(--r-md); background: var(--surface); color: var(--ink); box-shadow: var(--lift); cursor: pointer; }
+.new-kind .ic { color: var(--me-text); }
+.chat-actions .chat-note { margin: 0; align-self: center; text-align: left; }
 .chat-actions { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .45rem; }
 .pill {
   font: inherit; font-size: .85rem; font-weight: 600; white-space: nowrap; padding: .4rem .85rem; min-height: 2.3rem; border-radius: 99px;
@@ -552,6 +556,7 @@ details.more[open] > * + * { margin-top: 1rem; }
   .page-title { margin: 0; }
   .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1.5rem; }
   .page-head .btn { width: auto; }
+  .new-kinds { display: flex; flex-wrap: wrap; gap: .5rem; } .new-kind { flex-direction: row; padding: .7rem .8rem; font-size: .86rem; white-space: nowrap; }
   .page-net { margin: 0; font-family: var(--round); font-size: 1.15rem; font-weight: 800; color: var(--me-text); font-variant-numeric: tabular-nums; }
 
   /* Accueil : solde et mois côte à côte, puis deux colonnes */
