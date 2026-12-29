@@ -170,6 +170,7 @@ input[type=file] { padding: .5rem; }
 .seg button { font: inherit; border: 0; background: transparent; color: var(--ink); padding: .55rem; border-radius: 999px; cursor: pointer; min-height: 2.6rem; }
 .seg button.on { background: var(--surface); font-weight: 700; box-shadow: 0 1px 3px rgba(31, 42, 48, .15); }
 .seg button:disabled { cursor: default; }
+.status-seg { grid-auto-columns: auto; overflow-x: auto; scrollbar-width: none; } .status-seg button { padding-inline: .5rem; font-size: .87rem; white-space: nowrap; }
 .chips { display: flex; gap: .4rem; margin-bottom: .5rem; flex-wrap: wrap; }
 .chip-btn { font: inherit; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 99px; padding: .35rem .95rem; cursor: pointer; min-height: 2.4rem; }
 .chip-btn:hover { border-color: var(--me); }
@@ -186,6 +187,10 @@ input[type=file] { padding: .5rem; }
 }
 .sheet::before { content: ""; display: block; width: 2.6rem; height: 4px; border-radius: 4px; background: var(--line); margin: -.6rem auto .9rem; }
 .sheet > * + * { margin-top: .8rem; } .sheet h2 { margin: 0; overflow-wrap: anywhere; }
+.sheet:focus { outline: none; }
+.sheet-top { position: sticky; top: 0; z-index: 2; height: 0; display: flex; justify-content: flex-end; }
+.sheet > .sheet-top + * { margin-top: 0; } .sheet > .sheet-top + h2 { padding-right: 2.9rem; }
+.sheet-x { flex-shrink: 0; width: 2.75rem; height: 2.75rem; margin: -.6rem -.6rem 0 0; border: 0; border-radius: 50%; background: var(--paper); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 .big-amount { font-size: 2.1rem; font-weight: 800; margin: 0; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 0; padding: .8rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }

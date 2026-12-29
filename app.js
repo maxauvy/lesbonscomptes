@@ -155,6 +155,8 @@ const S = {
   refundsAvailable: false,
   // Accord avant de dépenser (migration 012) : colonne entries.agreement_id.
   agreementsAvailable: false,
+  // Défilement : page affichée, position de chacune, et s'il faut la retrouver (retour).
+  shown: null, scrolls: {}, keepScroll: false, opener: null,
 };
 let channel = null;
 let pollTimer = null;
@@ -1324,7 +1326,7 @@ function openAdd(kind) {
   S.addFrom = S.tab === 'add' ? (S.addFrom || 'journal') : S.tab;
   S.tab = 'add'; render();
 }
-function leaveAdd() { S.draft = null; S.tab = S.addFrom || 'journal'; }
+function leaveAdd() { S.draft = null; S.tab = S.addFrom || 'journal'; S.keepScroll = true; }
 function viewHome() {
   const v = S.view;
   const todo = v.items.filter((i) => i.status === 'pending' && !isMine(i));
@@ -1635,6 +1637,9 @@ function viewJournal() {
 }
 const searchText = () => S.compose.search || '';
 const clearSearch = () => { S.compose.search = ''; };
+// À qui de jouer : ce que l'autre a saisi se valide, ce qu'il a refusé se corrige ; et l'inverse.
+const onMe = (i) => (i.status === 'pending' ? !isMine(i) : i.status === 'contested' && isMine(i));
+const onOther = (i) => (i.status === 'pending' ? isMine(i) : i.status === 'contested' && !isMine(i));
 // Ce qui est affiché dans Dépenses, une fois appliqués la recherche et les filtres.
 function journalData() {
   const v = S.view;
@@ -1654,7 +1659,8 @@ function journalData() {
   const voided = searchItems(inCat(forChild(v.voided, child)), q, nameOf);
   const filters = {
     all: () => true,
-    todo: (i) => i.status === 'pending' || i.status === 'contested',
+    todo: onMe,
+    waiting: onOther,
     mine: (i) => isMine(i),
   };
   const list = items.filter(filters[f] || filters.all);
@@ -1665,7 +1671,7 @@ function journalData() {
     if (groups.at(-1)?.key !== key) groups.push({ key, label: monthLabel(it.spent_on), items: [] });
     groups.at(-1).items.push(it);
   }
-  return { q, f, kids, noChild, child, childSuffix, forKid, cats, cat, items, voided, list, groups, todoCount: items.filter(filters.todo).length };
+  return { q, f, kids, noChild, child, childSuffix, forKid, cats, cat, items, voided, list, groups, todoCount: items.filter(onMe).length, waitingCount: items.filter(onOther).length };
 }
 function childFilter({ kids, child, noChild }) {
   return kids.length > 1 ? h('label', { class: 'field cat-filter child-filter' }, h('span', { class: 'lbl' }, 'Enfant'),
@@ -1680,9 +1686,9 @@ function categoryFilter({ cats, cat }) {
       h('option', { value: '', selected: !cat }, 'Toutes'),
       cats.map((c) => h('option', { value: c, selected: cat === c }, c)))) : null;
 }
-function statusFilter({ f, todoCount }) {
-  return h('div', { class: 'seg', role: 'tablist' },
-    [['all', 'Tout'], ['todo', `À traiter${todoCount ? ` (${todoCount})` : ''}`], ['mine', 'Les miennes']].map(([k, label]) =>
+function statusFilter({ f, todoCount, waitingCount }) {
+  return h('div', { class: 'seg status-seg', role: 'group', 'aria-label': 'Afficher' },
+    [['all', 'Tout'], ['todo', `À traiter${todoCount ? ` (${todoCount})` : ''}`], ['waiting', `En attente${waitingCount ? ` (${waitingCount})` : ''}`], ['mine', 'Les miennes']].map(([k, label]) =>
       h('button', { type: 'button', class: f === k ? 'on' : '', 'aria-pressed': String(f === k), onclick: () => { S.filter = k; render(); } }, label)));
 }
 const childHint = ({ child }) => (child && child !== NO_CHILD ? h('p', { class: 'hint' }, 'Une dépense pour plusieurs enfants est comptée en entier pour chacun.') : null);
@@ -1696,7 +1702,7 @@ function voidedList({ voided, q }) {
 }
 function journalEmpty({ q, f, child, cat }) {
   if (q) return f !== 'all' || child || cat ? h('p', { class: 'muted' }, 'Essayez avec « Tout »' + (child ? ' et tous les enfants' : '') + (cat ? `${child ? ',' : ''} et toutes les catégories` : '') + '.') : null;
-  return h('p', { class: 'muted' }, f === 'todo' ? 'Vous n’avez rien à traiter, tout est validé.' : child || cat ? 'Il n’y a rien pour ce choix.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour ajouter une dépense.');
+  return h('p', { class: 'muted' }, f === 'todo' ? 'Vous n’avez rien à traiter.' : f === 'waiting' ? `Vous n’attendez rien ${deName(other().display_name)}.` : child || cat ? 'Il n’y a rien pour ce choix.' : 'Il n’y a rien pour l’instant. Appuyez sur + pour ajouter une dépense.');
 }
 function journalResults(d) {
   const { q, items, groups, childSuffix } = d;
@@ -2190,7 +2196,9 @@ function closeSheet() { S.sheet = null; S.paneClosed = true; render(); }
 function sheetWrap(...kids) {
   const close = closeSheet;
   return h('div', { class: 'overlay', onclick: (e) => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, ...kids, h('button', { type: 'button', class: 'btn link', onclick: close }, 'Fermer')));
+    h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'sheet-top' }, h('button', { type: 'button', class: 'sheet-x', onclick: close }, icon('cross', 20), h('span', { class: 'visually-hidden' }, 'Fermer'))),
+      ...kids));
 }
 // « Tout valider » : récapitulatif puis une validation par écriture (même chemin
 // que la validation unitaire, file d'attente hors ligne comprise). On ne valide
@@ -2627,8 +2635,7 @@ function threadSheet() {
   ta.addEventListener('input', grow);
   queueMicrotask(grow);
 
-  return h('div', { class: 'overlay chat-overlay', onclick: (ev) => { if (ev.target === ev.currentTarget) close(); },
-    onkeydown: (ev) => { if (ev.key === 'Escape') close(); } },
+  return h('div', { class: 'overlay chat-overlay', onclick: (ev) => { if (ev.target === ev.currentTarget) close(); } },
   h('div', { class: 'sheet chat-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t.title },
     h('header', { class: 'chat-head' },
       h('button', { type: 'button', class: 'back', 'aria-label': 'Retour', onclick: close }, '‹'),
@@ -2875,7 +2882,11 @@ function installPanel() {
 }
 
 function startTour() { S.tourPending = false; S.sheet = null; S.tab = 'home'; S.tour = { i: 0 }; scrollTo(0, 0); render(); }
-addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.tour) endTour(); });
+addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape' || ev.isComposing || ev.defaultPrevented) return;
+  if (S.tour) endTour();
+  else if (root.querySelector(':scope > .overlay')) closeSheet();      // une fenêtre ; le volet, lui, reste
+});
 function endTour() { S.tour = null; LS.set(`toured:${S.user.id}`, true); render(); }
 function tourView() {
   const steps = tourSteps();
@@ -2911,6 +2922,58 @@ const withKids = (node, ...kids) => { node.append(...kids.filter(Boolean)); retu
 // La position de la bulle dépend de la taille de l'écran.
 addEventListener('resize', () => { if (S.tour) render(); });
 
+// ---------------------------------------------------------------- bouton « retour » du téléphone
+// Chaque onglet, fiche ou formulaire ouvert ajoute une étape à l'historique du navigateur ; « retour »
+// la referme au lieu de quitter l'application. Le détail des étapes reste en mémoire (rien des
+// données dans l'historique). Revenir à une étape déjà passée, par un bouton de l'application,
+// recule jusqu'à elle : l'historique ne grossit pas, et depuis l'accueil « retour » quitte.
+const RUN = uuid();                      // les étapes d'avant un rechargement ne sont plus connues
+const trail = { steps: [], at: -1, moving: false };
+// Étapes où l'on ne revient pas une fois terminées (formulaires) : la suivante les remplace.
+const ONCE = ['review', 'void', 'new-thread', 'rec-edit', 'pension-pay', 'review-all', 'import', 'invite', 'welcome'];
+function currentStep() {
+  if (S.screen === 'mfa-enroll' && S.ctx.returnTo) return { key: 'mfa-enroll', once: true };
+  if (S.screen !== 'main') return { key: 'out', out: true };
+  const sheet = S.sheet && !(isWide() && paneTab(S.sheet)) ? S.sheet : null;      // le volet n'est pas une étape
+  return { key: `${S.tab}${sheet ? `|${sheet.type}:${sheet.id ?? sheet.entryId ?? ''}` : ''}`,
+    once: S.tab === 'add' || ONCE.includes(sheet?.type), tab: S.tab, addFrom: S.addFrom, sheet };
+}
+function syncHistory() {
+  if (trail.moving) return;                // un recul est en cours : on reprend à son arrivée (popstate)
+  const step = currentStep();
+  const cur = trail.steps[trail.at];
+  const put = (how, at) => {
+    trail.steps.length = at; trail.steps[at] = step; trail.at = at;
+    history[how]({ run: RUN, at }, '');
+    history.scrollRestoration = step.out ? 'auto' : 'manual';
+  };
+  if (!cur) return put('replaceState', 0);
+  if (cur.key === step.key) { trail.steps[trail.at] = step; return; }
+  // Déconnexion : on repart de la première étape.
+  const back = step.out ? 0 : trail.steps.findLastIndex((s, i) => i < trail.at && s.key === step.key);
+  if (back >= 0 && back < trail.at) { trail.steps[back] = step; return moveTo(back); }
+  if (cur.out || step.out || cur.once) return put('replaceState', trail.at);
+  put('pushState', trail.at + 1);
+}
+function moveTo(at) { trail.moving = true; history.go(at - trail.at); }
+addEventListener('popstate', (ev) => {
+  const st = ev.state;
+  if (!st?.run) return;                                     // ancre de page : pas une étape
+  if (st.run !== RUN) {                                     // étape d'avant un rechargement : on la passe
+    trail.steps = []; syncHistory();                        // (s'il n'y a plus rien avant, elle devient la première)
+    return history.back();
+  }
+  const was = trail.at;
+  trail.at = st.at;
+  if (trail.moving) { trail.moving = false; return syncHistory(); }
+  const step = trail.steps[trail.at];
+  if (!step) { trail.steps = []; return syncHistory(); }     // étape oubliée : l'écran actuel en prend la place
+  if (step.once || step.out) return was === trail.at ? undefined : moveTo(was);      // « avancer » ne rouvre pas un formulaire
+  if (S.screen !== 'main') S.ctx = {};
+  Object.assign(S, { screen: 'main', draft: null, tour: null, tab: step.tab, addFrom: step.addFrom, sheet: step.sheet, paneClosed: false, keepScroll: true });
+  render();
+});
+
 // ---------------------------------------------------------------- rendu
 function banner() {
   const kids = [];
@@ -2934,6 +2997,10 @@ function render() {
   const sel = focusKey ? [a.selectionStart, a.selectionEnd] : null;
   const oldSheet = root.querySelector('.sheet');
   const sheetKey = oldSheet?.dataset.key;
+  const oldOverlay = root.querySelector(':scope > .overlay');
+  const hadFocus = !!oldOverlay && oldOverlay.contains(a);
+  // Bouton qui ouvre la fenêtre : on y revient à la fermeture.
+  const from = !oldOverlay && a?.matches?.('button') && root.contains(a) ? { cls: a.className, text: a.textContent } : null;
   const sheetTop = oldSheet?.scrollTop ?? 0;
   const oldPane = root.querySelector('.pane-scroll');
   const paneWas = oldPane ? [oldPane.dataset.key, oldPane.scrollTop] : [];
@@ -2954,6 +3021,15 @@ function render() {
       if (key === sheetKey && !S.sheet.toBottom) sheet.scrollTop = sheetTop;
       else if (S.sheet.type === 'thread') sheet.scrollTop = sheet.scrollHeight;   // fil : derniers messages
       delete S.sheet.toBottom;
+      if (!pane) {
+        root.querySelector('.shell').inert = true;            // Tab reste dans la fenêtre
+        const title = sheet.querySelector('h2');
+        if (title && !sheet.hasAttribute('aria-label')) { title.id = 'sheet-t'; sheet.setAttribute('aria-labelledby', 'sheet-t'); }
+        sheet.tabIndex = -1;
+        if (!oldOverlay) S.opener = from;
+        if (key !== sheetKey) (sheet.querySelector('[autofocus]') || sheet).focus({ preventScroll: true });
+        else if (hadFocus && !focusKey) sheet.focus({ preventScroll: true });
+      }
     }
   }
   const emptyPane = root.querySelector('.pane:empty');
@@ -2965,15 +3041,25 @@ function render() {
     window.scrollTo(0, 0);
     root.append(tourView());
     root.querySelector('.tour-next')?.focus({ preventScroll: true });
+    syncHistory();
     return;
   }
   if (focusKey) {
     const n = [...root.querySelectorAll('[data-keep]')].find((x) => x.getAttribute('data-keep') === focusKey);
     if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(...sel); } catch { /* type sans sélection */ } }
   }
-  // Version large : une fiche ouverte depuis l'accueil change d'onglet, on repart alors du haut.
-  window.scrollTo(0, isWide() && S.shownTab && S.shownTab !== S.tab ? 0 : y);
-  S.shownTab = S.tab;
+  // Fenêtre fermée : le focus revient au bouton qui l'avait ouverte, s'il existe encore.
+  if (oldOverlay && !root.querySelector(':scope > .overlay')) {
+    const o = S.opener;
+    if (o && !focusKey) [...root.querySelectorAll('button')].find((x) => x.className === o.cls && x.textContent === o.text)?.focus({ preventScroll: true });
+    S.opener = null;
+  }
+  // Une autre page s'ouvre en haut ; un retour (« Retour », ajout terminé) retrouve sa position.
+  const place = S.screen === 'main' ? S.tab : S.screen;
+  if (S.shown && S.shown !== place) S.scrolls[S.shown] = y;
+  window.scrollTo(0, S.shown === place ? y : S.keepScroll ? S.scrolls[place] ?? 0 : 0);
+  S.shown = place; S.keepScroll = false;
+  syncHistory();
 }
 // Évite d'effacer un formulaire en cours de saisie quand des données arrivent.
 function rerender() { if (S.screen === 'main' && (S.sheet ? ['review', 'void'].includes(S.sheet.type) : S.tab === 'add')) { root.firstChild?.replaceWith(banner()); return; } render(); }

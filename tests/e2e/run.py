@@ -107,7 +107,7 @@ with sync_playwright() as p:
     shot('07-add-form')
     page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.seg button:has-text("Les miennes")'); page.wait_for_selector('.item')
     t = txt().replace('\u202f', ' ').replace('\xa0', ' ')
-    assert 'En attente' in t and 'À traiter (1)' in t and 'Vous 34,50 €' in t, t
+    assert 'En attente (1)' in t and 'À traiter (' not in t and 'Vous 34,50 €' in t, t
     assert page.locator('.month-head').count() == 1 and page.locator('button:has-text("Ajouter une dépense")').count() == 0
     shot('08-depenses-bob')
     # B ne peut pas valider sa propre dépense : le détail ne propose que Corriger / Annuler
