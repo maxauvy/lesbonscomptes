@@ -131,6 +131,16 @@ input[type=file] { padding: .5rem; }
 .bal-amount { margin: 0; font-family: var(--round); font-size: 2.75rem; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; color: var(--me-text); font-variant-numeric: tabular-nums; }
 .balance.even .bal-amount { color: var(--ok); }
 .bal-cap { display: flex; align-items: center; gap: .3rem; margin: .45rem 0 0; font-size: .85rem; font-weight: 600; color: var(--ok); }
+.bal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .9rem; margin-top: .5rem; } .bal-actions .btn { width: auto; min-height: 2.75rem; padding: .4rem .95rem; font-size: .95rem; } .bal-actions .bal-calc { padding-inline: 0; }
+/* -- calcul du solde */
+.bd { padding-block: .3rem; } .bd details + details { border-top: 1px solid var(--line); }
+.bd summary, .bd-row, .bd-total { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.bd summary { padding: .7rem 0; list-style: none; } .bd summary::-webkit-details-marker { display: none; }
+.bd .amount { white-space: nowrap; flex-shrink: 0; }
+.bd-n { display: block; color: var(--muted); font-size: .85rem; font-weight: 400; }
+.bd ul { padding-bottom: .5rem; } .bd li { margin: 0; }
+.bd-row { width: 100%; font: inherit; font-size: .92rem; color: inherit; text-align: left; background: none; border: 0; padding: .4rem 0 .4rem .8rem; cursor: pointer; } .bd-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.bd-total { margin: 0; padding: .8rem 0; border-top: 2px solid var(--ink); font-weight: 800; }
 .bal-next { margin: .2rem 0 0; font-size: .85rem; color: var(--muted); }
 
 /* -- « À vous de valider » : une carte par écriture, actions directement dessus */

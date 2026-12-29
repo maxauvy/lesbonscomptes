@@ -1,4 +1,4 @@
-"""Bouton « retour », fenêtres (Échap, focus, croix), filtres de Dépenses et défilement,
+"""Bouton « retour », fenêtres (Échap, focus, croix), filtres de Dépenses, défilement et solde (calcul, remboursement),
 sur l'espace de démo (demo/fake-db.json) avec le faux Supabase.
 Usage : pip install playwright ; CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/navigation.py
 """
@@ -19,15 +19,15 @@ errors = []
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get('CHROME_PATH') or None, args=['--no-sandbox'])
 
-    def start(width, height):
+    def start(width, height, email='camille@exemple.fr'):
         ctx = b.new_context(viewport={'width': width, 'height': height}, locale='fr-FR', timezone_id='Europe/Paris', service_workers='block')
         ctx.set_default_timeout(8000); g = ctx.new_page(); g.on('pageerror', lambda e: errors.append(str(e))); g.on('dialog', lambda d: d.accept())
         g.goto('about:blank'); g.goto(BASE)
-        login(g); g.wait_for_selector('.tour'); g.keyboard.press('Escape'); g.wait_for_selector('.tour', state='detached')
+        login(g, email); g.wait_for_selector('.tour'); g.keyboard.press('Escape'); g.wait_for_selector('.tour', state='detached')
         return g
 
-    def login(g):
-        g.fill('input[name=email]', 'camille@exemple.fr'); g.click('button:has-text("Recevoir un code")')
+    def login(g, email='camille@exemple.fr'):
+        g.fill('input[name=email]', email); g.click('button:has-text("Recevoir un code")')
         g.fill('input[name=code]', '123456'); g.click('button:has-text("Se connecter")')
         g.wait_for_selector('text=Code de sécurité'); g.fill('input[name=code]', '654321'); g.click('button:has-text("Valider")')
         g.wait_for_selector('nav.tabbar')
@@ -126,6 +126,34 @@ with sync_playwright() as p:
     d.wait_for_timeout(300); d.screenshot(path=f'{OUT}/74-large-volet-croix.png')
     back(d); assert tab(d) == 'Accueil'
     print('Version large OK')
+
+    # --- Solde : celui à qui on doit voit le calcul ; celui qui doit peut aussi noter son remboursement
+    norm = lambda t: t.replace('\u202f', ' ').replace('\xa0', ' ')
+    go(d, 'Accueil'); assert d.locator('.bal-pay').count() == 0
+    d.click('.bal-calc'); d.wait_for_timeout(300); d.screenshot(path=f'{OUT}/75-calcul-large.png'); d.keyboard.press('Escape')
+    j = start(390, 844, 'julien@exemple.fr'); due = norm(j.inner_text('.bal-amount'))
+    j.screenshot(path=f'{OUT}/76-solde-du.png')
+    j.click('.bal-calc'); j.wait_for_selector('.bd'); assert due in norm(j.inner_text('.bd-total')) and 'Vous devez à Camille' in j.inner_text('.bd-total')
+    cents = lambda t: int(norm(t).replace('−', '-').replace('+', '').replace('€', '').replace(' ', '').replace(',', ''))
+    lines = [cents(t) for t in j.locator('.bd summary .amount').all_inner_texts()]; assert sum(lines) == -cents(due), (lines, due)
+    for i, det in enumerate(j.locator('.bd details').all()):
+        det.locator('summary').click(); rows = [cents(t) for t in det.locator('.bd-row .amount').all_inner_texts()]; assert sum(rows) == lines[i], (rows, lines[i])
+        det.locator('summary').click()
+    j.locator('.bd summary').first.click(); j.wait_for_timeout(300); j.screenshot(path=f'{OUT}/77-calcul.png')
+    j.locator('.bd-row').first.click(); assert j.locator('.detail-hero').count() == 1
+    back(j); assert j.locator('.bd details[open]').count() == 1; back(j); assert sheets(j) == 0
+    j.click('.bal-pay'); assert j.input_value('input[name=amount]') + ' €' == due and 'Versé par vous à Camille' in j.inner_text('.add-form')
+    j.screenshot(path=f'{OUT}/78-noter-remboursement.png')
+    j.fill('input[name=amount]', '50'); j.click('.add-form button.primary'); j.wait_for_selector('.banner.ok')
+    assert 'Camille doit encore confirmer avoir reçu 50,00 €' in norm(j.inner_text('.balance'))
+    j.click('.bal-pay'); rest = j.input_value('input[name=amount]'); assert cents(rest + ' €' if ',' in rest else rest + ',00') == cents(due) - 5000, rest
+    j.click('.add-form button.primary'); j.wait_for_selector('.balance'); j.wait_for_timeout(200)
+    assert j.locator('.bal-pay').count() == 0 and due in norm(j.inner_text('.bal-amount'))      # tout est versé, à confirmer
+    j.screenshot(path=f'{OUT}/79-solde-verse.png')
+    for width in (320, 1080):
+        j.set_viewport_size({'width': width, 'height': 844}); j.click('.bal-calc'); assert j.evaluate('document.documentElement.scrollWidth <= innerWidth && document.querySelector(".sheet").scrollWidth <= document.querySelector(".sheet").clientWidth'), width
+        j.keyboard.press('Escape')
+    print('Solde OK')
     b.close()
 
 print('ERRORS:', errors or 'none')

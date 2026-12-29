@@ -354,6 +354,36 @@ export function statusGroups(items, userId) {
   return g;
 }
 
+/**
+ * Détail du solde validé, vu par `userId` : des lignes { key, items, cents } dont la
+ * somme est exactement le solde. cents > 0 : l'autre parent doit ; < 0 : userId doit.
+ * Tout ce qui précède un arrêt des comptes tient en une ligne (`closed`).
+ */
+export function balanceBreakdown(items, userId) {
+  const lines = ['closed', 'expenseMine', 'expenseOther', 'incomeMine', 'incomeOther', 'settlementMine', 'settlementOther']
+    .map((key) => ({ key, items: [], cents: 0 }));
+  for (const it of items) {
+    if (it.status !== 'accepted' || it.kind === 'pension') continue;
+    const mine = it.author === userId;
+    const line = lines.find((l) => l.key === (it.closed ? 'closed' : `${it.kind}${mine ? 'Mine' : 'Other'}`));
+    line.items.push(it);
+    line.cents += mine ? it.valueCents : -it.valueCents;
+  }
+  const kept = lines.filter((l) => l.items.length);
+  return { lines: kept, total: kept.reduce((n, l) => n + l.cents, 0) };
+}
+
+/**
+ * Ce que `userId` peut encore rembourser : le solde validé qu'il doit, moins ses
+ * remboursements que l'autre n'a pas encore confirmés (pour ne pas payer deux fois).
+ */
+export function leftToRepay(items, userId) {
+  const owed = Math.max(0, -balanceBreakdown(items, userId).total);
+  const sent = items.filter((i) => i.kind === 'settlement' && i.status === 'pending' && i.author === userId)
+    .reduce((n, i) => n + i.amount_cents, 0);
+  return { owed, sent, left: Math.max(0, owed - sent) };
+}
+
 /** Ce que doit l'utilisateur courant : > 0 il doit, < 0 on lui doit. */
 export function netForUser(net, members, userId) {
   const me = members.find((m) => m.user_id === userId);

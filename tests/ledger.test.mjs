@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest, discussionDigest, buildThreads, currentEntryId, statusGroups, closurePreview, closureChoices } from '../ledger.js';
+import { parseEuros, formatEuros, otherOwesCents, buildState, describeNet, netForUser, journalDigest, discussionDigest, buildThreads, currentEntryId, statusGroups, closurePreview, closureChoices, balanceBreakdown, leftToRepay } from '../ledger.js';
 
 const A = 'user-a', B = 'user-b';
 const members = [
@@ -780,4 +780,33 @@ test('recherche : tous les mots, sans accents ni majuscules, montants, mois, par
   assert.deepEqual(ids('cantine pediatre'), []);
   assert.deepEqual(ids('2,80'), []);
   assert.deepEqual(searchItems(voided, 'erreur').map((i) => i.id), ['Trottinette']);
+});
+
+test('calcul du solde : les lignes donnent exactement le solde, vu de chaque parent', () => {
+  const es = [
+    exp('cantine', A, 1001, 50), exp('judo', B, 9000, 30), exp('refusee', A, 5000), exp('attente', B, 4000),
+    { ...exp('caf', A, 20000, 50), kind: 'income' }, { ...exp('prime', B, 3333, 50), kind: 'income' },
+    { ...exp('virement', A, 2500), kind: 'settlement', author_share_pct: null }, { ...exp('pension', A, 15000), kind: 'pension', author_share_pct: null },
+    exp('ancienne', B, 700, 50, { spent_on: '2026-10-05' }),
+  ];
+  const rs = [['cantine', B], ['judo', A], ['caf', B], ['prime', A], ['virement', B], ['pension', B]].map(([id, by]) => rev(`r-${id}`, id, by, 'accepted'));
+  rs.push(rev('r-non', 'refusee', B, 'contested'));
+  const st = buildState(es, rs, members, { closedThrough: '2026-10-31' });
+  const a = balanceBreakdown(st.items, A), b = balanceBreakdown(st.items, B);
+  assert.equal(a.total, st.confirmedNet); assert.equal(b.total + a.total, 0);
+  assert.equal(a.lines.reduce((x, l) => x + l.cents, 0), a.total);
+  assert.deepEqual(a.lines.map((l) => [l.key, l.cents]), [['closed', -350], ['expenseMine', 501], ['expenseOther', -6300],
+    ['incomeMine', -10000], ['incomeOther', 1667], ['settlementMine', 2500]]);
+  assert.ok(!a.lines.some((l) => l.items.some((i) => ['refusee', 'attente', 'pension'].includes(i.id))));
+});
+
+test('reste à rembourser : un remboursement pas encore confirmé est déduit, un refusé non', () => {
+  const pay = (id, by, cents) => ({ ...exp(id, by, cents), kind: 'settlement', author_share_pct: null });
+  const run = (extra, rs = []) => leftToRepay(buildState([exp('judo', B, 10000), ...extra], [rev('ok', 'judo', A, 'accepted'), ...rs], members).items, A);
+  assert.deepEqual(run([]), { owed: 5000, sent: 0, left: 5000 });
+  assert.deepEqual(run([pay('v1', A, 2000)]), { owed: 5000, sent: 2000, left: 3000 });
+  assert.deepEqual(run([pay('v1', A, 6000)]), { owed: 5000, sent: 6000, left: 0 });
+  assert.deepEqual(run([pay('v1', A, 2000)], [rev('non', 'v1', B, 'contested')]), { owed: 5000, sent: 0, left: 5000 });
+  assert.deepEqual(run([pay('v1', A, 2000)], [rev('oui', 'v1', B, 'accepted')]), { owed: 3000, sent: 0, left: 3000 });
+  assert.equal(leftToRepay(buildState([exp('judo', B, 10000)], [rev('ok', 'judo', A, 'accepted')], members).items, B).left, 0);
 });
