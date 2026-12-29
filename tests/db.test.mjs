@@ -20,6 +20,8 @@ create role anon nologin; create role authenticated nologin;
 create schema auth;
 create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz,
   created_at timestamptz default now(), last_sign_in_at timestamptz);
+create table auth.mfa_factors (id serial primary key, user_id uuid references auth.users (id) on delete cascade);
+create table auth.sessions (id serial primary key, user_id uuid references auth.users (id) on delete cascade);
 create function auth.uid() returns uuid language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
                   (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
@@ -37,12 +39,12 @@ alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language plpgsql as $$
 declare p text[]; begin p := string_to_array(name, '/'); return p[1:array_length(p,1)-1]; end $$;
 grant usage on schema storage to authenticated;
-grant select, insert on storage.objects to authenticated;
+grant select, insert, delete on storage.objects to authenticated;
 `;
 
 // Exécute `fn` en tant qu'utilisateur Supabase "authenticated" (RLS appliquée).
-async function as(uid, fn, { aal = 'aal2' } = {}) {
-  const claims = JSON.stringify({ sub: uid, aal, role: 'authenticated', email: EMAIL[uid] });
+async function as(uid, fn, { aal = 'aal2', amr } = {}) {
+  const claims = JSON.stringify({ sub: uid, aal, role: 'authenticated', email: EMAIL[uid], amr });
   await db.query(`set role authenticated`);
   await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims]);
   try { return await fn(); }
@@ -267,7 +269,8 @@ test('storage : seuls les membres lisent/écrivent dans le dossier de leur foyer
   assert.equal((await as(E, () => q(`select * from storage.objects`))).rows.length, 0);
   assert.equal((await as(B, () => q(`select * from storage.objects`))).rows.length, 2);
   await rejects(as(A, () => q(`update storage.objects set name = 'x' where bucket_id='receipts'`)), /permission denied/);
-  await rejects(as(A, () => q(`delete from storage.objects where bucket_id='receipts'`)), /permission denied/);
+  assert.equal((await as(A, () => q(`delete from storage.objects where bucket_id='receipts'`))).affectedRows, 0);                    // droit accordé par Supabase, mais aucune règle ne l'ouvre
+  assert.equal((await as(B, () => q(`select * from storage.objects`))).rows.length, 2);
 });
 
 // ---------------------------------------------------------------- MFA & contraintes
@@ -479,7 +482,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 020 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 021 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -499,6 +502,7 @@ test('migrations 003 à 020 : une base existante migrée est identique à schema
   const mig18 = readFileSync(new URL('../supabase/migrations/018_invitation_email.sql', import.meta.url), 'utf8');
   const mig19 = readFileSync(new URL('../supabase/migrations/019_effacement.sql', import.meta.url), 'utf8');
   const mig20 = readFileSync(new URL('../supabase/migrations/020_admin_consulter.sql', import.meta.url), 'utf8');
+  const mig21 = readFileSync(new URL('../supabase/migrations/021_admin_agir.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -526,6 +530,7 @@ test('migrations 003 à 020 : une base existante migrée est identique à schema
   await old.exec(mig18);
   await old.exec(mig19);
   await old.exec(mig20);
+  await old.exec(mig21);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1567,4 +1572,93 @@ test('administration : réservée aux comptes ajoutés à la main, avec le secon
     const f = (await call(ADM, 'admin_overview()')).failures;
     assert.deepEqual(f.map((x) => [x.kind, x.status, Object.keys(x).length]), [['invitation', 401, 3]]);
   });
+});
+
+test('administration : suspendre, effacer en deux temps avec un code récent, dépanner', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [ADM, P1, P2, P3] = [id(51), id(52), id(53), id(54)];
+  Object.assign(EMAIL, { [ADM]: 'adm2@ex.fr', [P1]: 'sus1@ex.fr', [P2]: 'sus2@ex.fr', [P3]: 'sus3@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) select x.id, x.email, now() from jsonb_to_recordset($1::jsonb) as x(id uuid, email text)`,
+    [JSON.stringify([ADM, P1, P2, P3].map((i) => ({ id: i, email: EMAIL[i] })))]);
+  await q(`insert into private.admins (user_id) values ($1)`, [ADM]);
+  const amr = (min) => ({ amr: [{ method: 'otp', timestamp: Math.floor(Date.now() / 1000) }, { method: 'totp', timestamp: Math.floor(Date.now() / 1000) - min * 60 }] });
+  const run = (who, sql, args = [], o) => as(who, () => q(`select public.${sql} as r`, args), o).then((r) => r.rows[0].r);
+  const h = await run(P1, `create_household('Sus', 'Sam', 'sus2@ex.fr')`);
+  const state = async () => (await q(`select suspended_at is not null as s, erase_after is not null as e, erase_confirmed_at is not null as c from public.households where id = $1`, [h])).rows[0];
+
+  // Un parent ne peut rien de tout cela ; un administrateur sans second code non plus.
+  const calls = [['admin_suspend($1, true)', [h]], ['admin_schedule_erase($1)', [h]], ['admin_cancel_erase($1)', [h]], [`admin_confirm_erase($1, 'sus1@ex.fr')`, [h]], ['admin_erase($1)', [h]],
+    [`admin_erase_account('sus3@ex.fr')`, []], ['admin_resend_invitation($1)', [h]], [`admin_reset_mfa('sus2@ex.fr')`, []]];
+  for (const [sql, args] of calls) { await rejects(run(P1, sql, args, amr(0)), /not_admin/); await rejects(run(ADM, sql, args, { ...amr(0), aal: 'aal1' }), /mfa_required/); }
+  await rejects(as(P1, () => q(`update public.households set suspended_at = null`)), /permission denied/);
+
+  // Suspendu : on lit, on n'écrit plus, on ne rejoint plus.
+  await run(ADM, 'admin_suspend($1, true)', [h]); assert.deepEqual(await state(), { s: true, e: false, c: false });
+  const frozen = async () => {
+    await rejects(as(P1, () => addExpense(h)), /space_suspended/);
+    await rejects(run(P1, `add_child('Léo')`), /space_suspended/);
+    await rejects(run(P1, `renew_invitation('sus9@ex.fr')`), /space_suspended/);
+    await rejects(run(P2, `accept_invitation($1, 'Lou')`, [h]), /space_suspended/);
+    await rejects(as(P1, () => q(`insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${h}/x.jpg`])), /row-level security/);
+  };
+  await frozen(); assert.equal((await as(P1, () => q(`select suspended_at from public.households`))).rows.length, 1);
+  await run(ADM, 'admin_suspend($1, false)', [h]);
+  await run(P2, `accept_invitation($1, 'Lou')`, [h]); await as(P1, () => addExpense(h));
+  const file = `${h}/ticket.jpg`; await as(P1, () => q(`insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [file]));
+  const other = `${id(99)}/autre.jpg`; await q(`insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [other]);
+  const seen = () => as(ADM, () => q(`select name from storage.objects`)).then((r) => r.rows.map((x) => x.name));
+
+  await withNet(async (net) => {
+    const mails = async () => (await net()).map((c) => [c.body.to[0].email, c.body.subject]);
+    await q(`insert into vault.decrypted_secrets values ('brevo_api_key', 'k')`);
+    // Un espace suspendu n'envoie pas de rappel.
+    const due = `select private.send_reminders(now() + interval '9 days')`;
+    await q(`update public.households set suspended_at = now() where id = $1`, [h]); await q(due);
+    assert.ok(!(await mails()).some(([to]) => to === 'sus2@ex.fr'));
+    await q(`update public.households set suspended_at = null where id = $1`, [h]); await q(due);
+    assert.ok((await mails()).some(([to]) => to === 'sus2@ex.fr'));
+    await q(`delete from net.calls`);
+
+    // Programmer : suspendu, les deux parents prévenus, rien d'effacé avant la date.
+    await rejects(run(ADM, `admin_confirm_erase($1, 'sus1@ex.fr')`, [h], amr(0)), /not_scheduled/);
+    assert.equal(await run(ADM, 'admin_schedule_erase($1)', [h]), 2);
+    assert.deepEqual(await mails(), ['sus1@ex.fr', 'sus2@ex.fr'].map((m) => [m, 'Les Bons Comptes : votre espace va être effacé']));
+    assert.deepEqual(await state(), { s: true, e: true, c: false }); await rejects(as(P1, () => addExpense(h)), /space_suspended/);
+    await rejects(run(ADM, 'admin_suspend($1, false)', [h]), /erase_scheduled/); await rejects(run(ADM, 'admin_schedule_erase($1, true)', [h]), /erase_scheduled/);
+    await rejects(run(ADM, `admin_confirm_erase($1, 'sus1@ex.fr')`, [h], amr(0)), /erase_too_early/); await rejects(run(ADM, 'admin_erase($1)', [h]), /not_confirmed/);
+    assert.equal(await run(ADM, 'admin_cancel_erase($1)', [h]), 2); assert.deepEqual(await state(), { s: false, e: false, c: false });
+    await as(P1, () => addExpense(h));
+
+    // Réinitialiser un second facteur : code récent, personne prévenue, pas un administrateur.
+    await q(`insert into auth.mfa_factors (user_id) values ($1), ($2)`, [P1, P2]); await q(`insert into auth.sessions (user_id) values ($1), ($2)`, [P1, P2]);
+    await rejects(run(ADM, `admin_reset_mfa('sus2@ex.fr')`), /fresh_code/); await rejects(run(ADM, `admin_reset_mfa('sus2@ex.fr')`, [], amr(6)), /fresh_code/);
+    await rejects(run(ADM, `admin_reset_mfa('adm2@ex.fr')`, [], amr(0)), /admin_account/); await rejects(run(ADM, `admin_reset_mfa('zz@ex.fr')`, [], amr(0)), /account_unknown/);
+    assert.equal(await run(ADM, `admin_reset_mfa('Sus2@ex.fr')`, [], amr(1)), true);
+    assert.deepEqual((await q(`select user_id from auth.mfa_factors union all select user_id from auth.sessions`)).rows.map((r) => r.user_id), [P1, P1]);
+    assert.deepEqual((await mails()).at(-1), ['sus2@ex.fr', 'Les Bons Comptes : votre code de sécurité a été réinitialisé']);
+  });
+  assert.equal(await run(ADM, `admin_reset_mfa('sus2@ex.fr')`, [], amr(0)), false);                // e-mails non configurés : fait quand même, et dit
+
+  // Effacer : adresse retapée, code récent, fichiers d'abord ; l'accès aux fichiers ne s'ouvre qu'alors, et que pour cet espace.
+  await run(ADM, 'admin_schedule_erase($1, true)', [h]); assert.deepEqual(await seen(), []);
+  await rejects(run(ADM, `admin_confirm_erase($1, 'sus1@ex.fr')`, [h], amr(9)), /fresh_code/); await rejects(run(ADM, `admin_confirm_erase($1, 'sus3@ex.fr')`, [h], amr(0)), /email_mismatch/);
+  assert.deepEqual(await run(ADM, `admin_confirm_erase($1, ' Sus2@ex.fr')`, [h], amr(0)), [file]);
+  assert.deepEqual(await seen(), [file]); await rejects(run(ADM, 'admin_erase($1)', [h]), /il reste 1 justificatif/);
+  await q(`update public.households set erase_confirmed_at = now() - interval '2 hours' where id = $1`, [h]);
+  assert.deepEqual(await seen(), []); await rejects(run(ADM, 'admin_erase($1)', [h]), /not_confirmed/);
+  await run(ADM, `admin_confirm_erase($1, 'sus1@ex.fr')`, [h], amr(0));
+  await as(P1, () => q(`delete from storage.objects`)); assert.deepEqual(await seen(), [file]);    // un parent n'efface rien
+  await as(ADM, () => q(`delete from storage.objects`));
+  assert.equal((await q(`select count(*)::int as n from storage.objects where name = $1`, [other])).rows[0].n, 1);
+  await run(ADM, 'admin_erase($1)', [h]);
+  assert.equal((await q(`select count(*)::int as n from auth.users where id in ($1, $2)`, [P1, P2])).rows[0].n, 0);
+  await rejects(run(ADM, 'admin_suspend($1, true)', [h]), /space_unknown/);
+  assert.equal((await q(`select count(*)::int as n from pg_trigger where not tgisinternal and tgenabled = 'D'`)).rows[0].n, 0);
+
+  // Un compte sans espace ; pas un compte qui en a un.
+  await rejects(run(ADM, `admin_erase_account('sus3@ex.fr')`), /fresh_code/); await rejects(run(ADM, `admin_erase_account('a@ex.fr')`, [], amr(0)), /account_/);
+  await run(ADM, `admin_erase_account('sus3@ex.fr')`, [], amr(0)); assert.equal((await q(`select 1 from auth.users where id = $1`, [P3])).rows.length, 0);
+  // Le journal garde les actions, sans adresse.
+  const log = (await run(ADM, 'admin_overview()')).journal.map((j) => j.action).join('\n');
+  assert.match(log, /espace effacé/); assert.match(log, /second facteur réinitialisé/); assert.doesNotMatch(log, /@/);
 });
