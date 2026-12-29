@@ -168,7 +168,8 @@ with sync_playwright() as p:
         db.entries.push({ ...base, id: crypto.randomUUID(), spent_on: `${k}-12`, amount_cents: 9000 + i * 2100, author: db.members[i % 2].user_id, description: `Ancienne ${k}` }));
       localStorage.fake_db = JSON.stringify(db); }""")
     m.reload(); m.wait_for_selector('nav.tabbar'); go(m, 'Dépenses'); assert m.locator('.chart').count() == 0
-    m.click('text=Voir le bilan'); assert m.locator('.chart').count() == 2 and tab(m) == 'Dépenses' and 'En moyenne' in m.inner_text('.mc-read')
+    m.click('text=Voir le bilan'); m.mouse.move(5, 5); m.wait_for_timeout(150)      # sinon la souris peut survoler un mois, selon la police
+    assert m.locator('.chart').count() == 2 and tab(m) == 'Dépenses' and 'En moyenne' in m.inner_text('.mc-read')
     cols = m.locator('.mc-col'); assert cols.count() == 12, cols.count()
     m.screenshot(path=f'{OUT}/89-bilan.png', full_page=True)
     # Graduations en face des lignes, et rien ne bouge quand on choisit un mois
