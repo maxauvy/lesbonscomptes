@@ -18,7 +18,8 @@ const EMAIL = { [A]: 'a@ex.fr', [B]: 'b@ex.fr', [E]: 'eve@ex.fr', [C]: 'c@ex.fr'
 const MOCK = `
 create role anon nologin; create role authenticated nologin;
 create schema auth;
-create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
+create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz,
+  created_at timestamptz default now(), last_sign_in_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
                   (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
@@ -31,7 +32,7 @@ create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean,
   file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (id uuid primary key default gen_random_uuid(),
-  bucket_id text, name text, owner uuid);
+  bucket_id text, name text, owner uuid, metadata jsonb);
 alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language plpgsql as $$
 declare p text[]; begin p := string_to_array(name, '/'); return p[1:array_length(p,1)-1]; end $$;
@@ -478,7 +479,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 019 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 020 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -497,6 +498,7 @@ test('migrations 003 à 019 : une base existante migrée est identique à schema
   const mig17 = readFileSync(new URL('../supabase/migrations/017_titre_notifications.sql', import.meta.url), 'utf8');
   const mig18 = readFileSync(new URL('../supabase/migrations/018_invitation_email.sql', import.meta.url), 'utf8');
   const mig19 = readFileSync(new URL('../supabase/migrations/019_effacement.sql', import.meta.url), 'utf8');
+  const mig20 = readFileSync(new URL('../supabase/migrations/020_admin_consulter.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -523,6 +525,7 @@ test('migrations 003 à 019 : une base existante migrée est identique à schema
   await old.exec(mig17);
   await old.exec(mig18);
   await old.exec(mig19);
+  await old.exec(mig20);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1515,4 +1518,53 @@ test('effacement : simulation d’abord, justificatifs avant, tout l’espace et
   await rejects(q(`delete from public.entries`), /ledger_is_append_only/);
   // Un compte sans espace s'efface aussi.
   await erase('x3@ex.fr', true); assert.equal((await q(`select count(*)::int as n from auth.users where id = $1`, [X3])).rows[0].n, 0);
+});
+
+// ---------------------------------------------------------------- espace administrateur
+test('administration : réservée aux comptes ajoutés à la main, avec le second facteur, et sans aucun contenu', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [ADM, P1, P2, P3] = [id(41), id(42), id(43), id(44)];
+  Object.assign(EMAIL, { [ADM]: 'adm@ex.fr', [P1]: 'p1.stat@ex.fr', [P2]: 'p2.stat@ex.fr', [P3]: 'p3.stat@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) select x.id, x.email, now() from jsonb_to_recordset($1::jsonb) as x(id uuid, email text)`,
+    [JSON.stringify([ADM, P1, P2, P3].map((i) => ({ id: i, email: EMAIL[i] })))]);
+  const call = (who, fn, o) => as(who, () => q(`select public.${fn} as r`), o).then((r) => r.rows[0].r);
+  const FNS = ['admin_overview()', `admin_spaces('ex.fr')`, 'admin_lone_accounts()'];
+
+  const h = (await as(P1, () => q(`select public.create_household('NOM-SECRET', 'PRENOM-SECRET', 'p2.stat@ex.fr', 'AUTRE-SECRET') as id`))).rows[0].id;
+  await as(P1, () => addExpense(h, { desc: 'LIBELLE-SECRET', amount: 987654 }));
+  await as(P1, () => q(`insert into public.threads (household_id, kind, title, body) values ($1, 'question', 'TITRE-SECRET', 'CORPS-SECRET')`, [h]));
+  await q(`insert into storage.objects (bucket_id, name, metadata) values ('receipts', $1, '{"size": 1500}'), ('receipts', $2, null)`, [`${h}/a.jpg`, `${h}/b.jpg`]);
+
+  // Ni un parent, ni un compte pas encore ajouté, ni un administrateur sans son second code.
+  for (const f of FNS) { await rejects(call(P1, f), /not_admin/); await rejects(call(ADM, f), /not_admin/); }
+  await q(`insert into private.admins (user_id) values ($1)`, [ADM]);
+  for (const f of FNS) await rejects(call(ADM, f, { aal: 'aal1' }), /mfa_required/);
+  await db.query('set role anon'); for (const f of FNS) await rejects(q(`select public.${f}`), /permission denied/); await db.query('reset role');
+  // Personne ne s'ajoute, ni ne touche au journal, depuis l'application.
+  for (const who of [P1, ADM]) for (const sql of [`insert into private.admins (user_id) values ('${P1}')`, `select * from private.admins`, `delete from private.admin_log`, `select * from private.admin_space_stats()`, `select private.require_admin()`])
+    await rejects(as(who, () => q(sql)), /permission denied/);
+  // Être administrateur n'ouvre pas l'espace des autres.
+  assert.equal((await as(ADM, () => q(`select * from public.entries`))).rows.length, 0);
+
+  const s = await call(ADM, `admin_spaces(' P2.STAT@ ')`);                                    // par l'adresse invitée
+  assert.equal(s.total, 1);
+  const { id: sid, parents, invited, entries, threads, files, bytes, ended_at } = s.rows[0];
+  assert.deepEqual({ sid, parents, invited, entries, threads, files, bytes, ended_at }, { sid: h, parents: ['p1.stat@ex.fr'], invited: 'p2.stat@ex.fr', entries: 1, threads: 1, files: 2, bytes: 1500, ended_at: null });
+  assert.equal((await call(ADM, `admin_spaces('%')`)).total, 0);                              // pas un joker
+  const o = await call(ADM, 'admin_overview()'); const all = await call(ADM, 'admin_spaces()'); const lone = await call(ADM, 'admin_lone_accounts()');
+  assert.equal(o.spaces, o.waiting + o.pairs + o.ended); assert.equal(o.spaces, all.total);
+  assert.equal(o.weeks.length, 8); assert.equal(o.weeks.at(-1).n, o.spaces);
+  assert.equal(o.accounts, (await q(`select count(*)::int as n from auth.users`)).rows[0].n - 1);
+  assert.equal(o.failures, null);                                                             // pg_net absent
+  const emails = lone.rows.map((x) => x.email); assert.ok(emails.includes('p3.stat@ex.fr') && !emails.includes('adm@ex.fr') && !emails.includes('p1.stat@ex.fr'));
+  assert.doesNotMatch(JSON.stringify([o, all, lone]), /SECRET|987654/);
+  // Une seule ligne de consultation par demi-heure.
+  await call(ADM, 'admin_overview()'); assert.deepEqual((await call(ADM, 'admin_overview()')).journal.map((j) => j.action), ['consultation']);
+
+  await withNet(async () => {
+    await q(`insert into private.invitation_log (household_id, email, request_id) values ($1, 'p2.stat@ex.fr', 901), ($1, 'p2.stat@ex.fr', 902)`, [h]);
+    await q(`insert into net._http_response (id, status_code, content) values (901, 401, 'REPONSE-SECRET'), (902, 201, '')`);
+    const f = (await call(ADM, 'admin_overview()')).failures;
+    assert.deepEqual(f.map((x) => [x.kind, x.status, Object.keys(x).length]), [['invitation', 401, 3]]);
+  });
 });
