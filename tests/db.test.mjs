@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 014 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 015 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -492,6 +492,7 @@ test('migrations 003 à 014 : une base existante migrée est identique à schema
   const mig12 = readFileSync(new URL('../supabase/migrations/012_accords.sql', import.meta.url), 'utf8');
   const mig13 = readFileSync(new URL('../supabase/migrations/013_enfants.sql', import.meta.url), 'utf8');
   const mig14 = readFileSync(new URL('../supabase/migrations/014_partage_par_categorie.sql', import.meta.url), 'utf8');
+  const mig15 = readFileSync(new URL('../supabase/migrations/015_notifications.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -513,6 +514,7 @@ test('migrations 003 à 014 : une base existante migrée est identique à schema
   await old.exec(mig12);
   await old.exec(mig13);
   await old.exec(mig14);
+  await old.exec(mig15);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1147,4 +1149,188 @@ test('partage par catégorie : l’un propose, SEUL l’autre accepte ce qu’il
   // Revenir à moitié-moitié partout se propose aussi.
   await propose(A, {}); await answer(B, true, {});
   assert.equal((await rules(A)).length, 2);
+});
+
+// ---------------------------------------------------------------- notifications
+const KEY = 'B' + 'x'.repeat(86), AUTH = 'a'.repeat(22);
+const ep = (n) => `https://web.push.apple.com/${n}`;
+const savePush = (who, n, o) => as(who, () => q(`select public.save_push($1, $2, $3)`, [n.includes('/') ? n : ep(n), KEY, AUTH]), o);
+const devices = async (who, o) => (await as(who, () => q(`select endpoint from public.push_subscriptions order by created_at, endpoint`), o)).rows.map((r) => r.endpoint.split('/').pop());
+// Imitations de pg_net et du Vault de Supabase.
+async function withNet(fn) {
+  await db.exec(`
+    create schema net;
+    create table net.calls (id bigserial primary key, url text, headers jsonb, body jsonb);
+    create table net._http_response (id bigint, status_code integer, content text, created timestamptz default now());
+    create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}',
+      headers jsonb default '{}', timeout_milliseconds integer default 5000)
+      returns bigint language sql as $$ insert into net.calls (url, headers, body) values (url, headers, body) returning id $$;
+    create schema vault;
+    create table vault.decrypted_secrets (name text, decrypted_secret text);`);
+  try { await fn(async () => (await q(`select * from net.calls order by id`)).rows); }
+  finally { await db.exec(`drop schema net cascade; drop schema vault cascade; delete from private.push_settings; delete from private.push_log; delete from public.push_subscriptions;`); }
+}
+
+test('notifications : chacun ne voit et ne gère que ses appareils, avec le second facteur', async () => {
+  await savePush(A, 'a1'); await savePush(A, 'a2'); await savePush(B, 'b1');
+  assert.deepEqual(await devices(A), ['a1', 'a2']);
+  assert.deepEqual(await devices(B), ['b1']);
+  assert.deepEqual(await devices(A, { aal: 'aal1' }), []);
+  await rejects(savePush(A, 'a3', { aal: 'aal1' }), /mfa_required/);
+  await rejects(savePush(E, 'e1'), /not_a_member/);
+  for (const bad of ['http://web.push.apple.com/x', 'https://evil.fr/x', 'https://web.push.apple.com.evil.fr/x', 'https://evilpush.apple.com/x', 'https://a@web.push.apple.com/x', 'https://web.push.apple.com:81/x', ep('x'.repeat(1000)), ep('a b')]) await rejects(savePush(A, bad), /bad_push/);
+  await rejects(as(A, () => q(`select public.save_push($1, 'court', $2)`, [ep('z'), AUTH])), /bad_push/);
+  await rejects(as(A, () => q(`select public.save_push($1, $2, null)`, [ep('z'), KEY])), /bad_push/);
+  await rejects(as(A, () => q(`insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values ($1,$2,$3,$4)`, [B, ep('z'), KEY, AUTH])), /permission denied/);
+  await rejects(as(A, () => q(`delete from public.push_subscriptions`)), /permission denied/);
+  await as(A, () => q(`select public.delete_push($1)`, [ep('b1')]));                       // pas à soi : sans effet
+  assert.deepEqual(await devices(B), ['b1']);
+  await as(A, () => q(`select public.delete_push($1)`, [ep('a1')]));
+  assert.deepEqual(await devices(A), ['a2']);
+  // Appareil partagé : il passe au compte qui s'abonne, jamais aux deux.
+  await savePush(B, 'a2');
+  assert.deepEqual([await devices(A), await devices(B)], [[], ['b1', 'a2']]);
+  // 10 au plus : le plus ancien laisse la place.
+  for (let i = 0; i < 10; i++) await savePush(B, `n${i}`);
+  assert.deepEqual(await devices(B), Array.from({ length: 10 }, (_, i) => `n${i}`));
+  await q(`delete from public.push_subscriptions`);
+});
+
+test('notifications : le test ne vise que l’appareil demandé, une fois par minute, si tout est configuré', async () => {
+  const ask = (who, n, o) => as(who, () => q(`select public.test_push($1)`, [ep(n)]), o);
+  await withNet(async (calls) => {
+    await savePush(A, 'a1'); await savePush(A, 'a2'); await savePush(B, 'b1');
+    await rejects(ask(A, 'a1'), /push_not_configured/);
+    await q(`insert into private.push_settings (function_url) values ('https://f.supabase.co/functions/v1/push')`);
+    await rejects(ask(A, 'a1'), /push_not_configured/);                                       // il manque encore le secret
+    await q(`insert into vault.decrypted_secrets values ('push_secret', 's3cret')`);
+    await rejects(ask(A, 'b1'), /push_unknown/);
+    await rejects(ask(A, 'a1', { aal: 'aal1' }), /mfa_required/);
+    await ask(A, 'a1');
+    const [c, ...rest] = await calls();
+    assert.equal(rest.length, 0);
+    assert.equal(c.url, 'https://f.supabase.co/functions/v1/push');
+    assert.equal(c.headers['x-push-secret'], 's3cret');
+    assert.deepEqual(c.body.to.map((t) => [t.endpoint, t.p256dh, t.auth]), [[ep('a1'), KEY, AUTH]]);
+    assert.equal(c.body.message.to, 'accueil');
+    await rejects(ask(A, 'a2'), /push_too_soon/);
+    await ask(B, 'b1');                                                                      // chacun sa minute
+    await q(`update private.push_log set sent_at = sent_at - interval '61 seconds'`);
+    await ask(A, 'a2');
+    for (const t of ['push_settings', 'push_log']) await rejects(as(A, () => q(`select * from private.${t}`)), /permission denied/);
+    await rejects(as(A, () => q(`select private.push_post($1, null, 'test', '{}')`, [B])), /permission denied/);
+  });
+});
+
+test('notifications : heures calmes de 21 h à 8 h à Paris, été comme hiver', async () => {
+  const quiet = async (t) => (await q(`select private.push_quiet($1::timestamptz) as x`, [t])).rows[0].x;
+  for (const [t, want] of [['2027-01-15T19:59:59Z', false], ['2027-01-15T20:00:00Z', true], ['2027-01-15T23:30:00Z', true], ['2027-01-15T06:59:59Z', true], ['2027-01-15T07:00:00Z', false],   // hiver : UTC+1
+    ['2027-07-15T18:59:59Z', false], ['2027-07-15T19:00:00Z', true], ['2027-07-15T05:59:59Z', true], ['2027-07-15T06:00:00Z', false],                                                              // été : UTC+2
+    ['2027-03-28T05:59:59Z', true], ['2027-03-28T06:00:00Z', false], ['2027-10-31T06:59:59Z', true], ['2027-10-31T07:00:00Z', false]]) assert.equal(await quiet(t), want, t);                       // jours de changement d'heure
+});
+
+test('notifications : une seule, groupée, sur ce qui attend encore ; jamais pour ses propres gestes', async () => {
+  const [N1, N2] = ['00000000-0000-4000-8000-000000c0de01', '00000000-0000-4000-8000-000000c0de02'];
+  Object.assign(EMAIL, { [N1]: 'n1@ex.fr', [N2]: 'n2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'n1@ex.fr',now()), ($2,'n2@ex.fr',now())`, [N1, N2]);
+  const h = (await as(N1, () => q(`select public.create_household('Notif','Nina','n2@ex.fr') as id`))).rows[0].id;
+  await as(N2, () => q(`select public.accept_invitation($1, 'Noé')`, [h]));
+  await q(`update public.members set joined_at = '2025-01-01' where household_id = $1`, [h]);
+  const queue = async () => (await q(`select user_id from private.push_queue order by user_id`)).rows.map((r) => r.user_id);
+  // Midi à Paris, le jour de la file : on recale les heures de la file et des saisies, plutôt que l'horloge.
+  const NOON = '2026-01-15T11:00:00Z';
+  // Les saisies annoncées suivent la file ; les plus anciennes reculent d'un jour, pour rester hors du compte.
+  const age = async (first, last = first) => {
+    await db.exec(`set session_replication_role = replica`);        // le journal refuse sinon toute modification
+    try {
+      await q(`update public.entries set created_at = case when created_at >= (select min(first_at) from private.push_queue)
+                 then $1::timestamptz - make_interval(mins => $2) else created_at - interval '1 day' end where household_id = $3`, [NOON, first, h]);
+    } finally { await db.exec(`set session_replication_role = origin`); }
+    await q(`update private.push_queue set first_at = $1::timestamptz - make_interval(mins => $2), last_at = $1::timestamptz - make_interval(mins => $3)`, [NOON, first, last]);
+  };
+  const send = async (at = NOON) => (await q(`select private.send_pushes($1::timestamptz) as n`, [at])).rows[0].n;
+  // Texte de la notification pour ce qui est en file depuis la première saisie.
+  const text = async (who) => (await q(`select private.push_message(pq.user_id, pq.first_at, pq.proposal, now()) as m from private.push_queue pq where pq.user_id = $1`, [who])).rows[0]?.m;
+  const clear = () => q(`delete from private.push_queue`);
+
+  await withNet(async (calls) => {
+    await q(`insert into vault.decrypted_secrets values ('push_secret', 's3cret')`);
+    await savePush(N2, 'n2-tel'); await savePush(N2, 'n2-ordi');
+    await as(N1, () => addExpense(h)); assert.deepEqual(await queue(), []);                      // rien de configuré
+    await q(`insert into private.push_settings (function_url) values ('https://f.supabase.co/functions/v1/push')`);
+    await as(N1, () => addExpense(h)); assert.deepEqual(await queue(), []);                      // livré éteint
+    await q(`update private.push_settings set auto = true`);
+    await as(N2, () => addExpense(h)); assert.deepEqual(await queue(), []);                      // Nina n'a pas d'appareil
+    await savePush(N1, 'n1-tel');
+
+    // Deux dépenses de suite : une seule notification, sans montant ni libellé, sur les deux appareils.
+    const e1 = await as(N1, () => addExpense(h, { desc: 'Secret médical' }));
+    assert.deepEqual(await text(N2), { title: 'Les Bons Comptes', body: 'Nina a ajouté une dépense à valider.', to: 'depenses' });
+    const e2 = await as(N1, () => addExpense(h, { desc: 'Secret médical' }));
+    assert.deepEqual(await queue(), [N2]);                                                      // pas Nina, qui a saisi
+    assert.equal((await text(N2)).body, 'Nina a ajouté 2 dépenses à valider.');
+    // Délai : 5 min après la dernière, 15 min au plus après la première.
+    await age(9, 4); assert.equal(await send(), 0);
+    await age(5, 5); assert.equal(await send('2026-01-15T10:59:59Z'), 0);
+    await age(15, 1); assert.equal(await send('2026-01-15T10:59:59Z'), 0);
+    await age(5, 5); assert.equal(await send('2026-01-15T22:00:00Z'), 0);                        // heures calmes : reste en file
+    assert.deepEqual(await queue(), [N2]);
+    assert.equal(await send('2026-01-16T07:00:00Z'), 1);                                         // 8 h pile
+    const [c, ...rest] = await calls();
+    assert.equal(rest.length, 0);
+    assert.deepEqual(c.body.to.map((t) => t.endpoint.split('/').pop()).sort(), ['n2-ordi', 'n2-tel']);
+    assert.ok(!JSON.stringify(c.body).includes('Secret') && !c.body.message.body.includes('€'));
+    assert.deepEqual(await queue(), []); assert.equal(await send('2026-01-16T07:05:00Z'), 0);    // une fois, pas deux
+    await as(N1, () => addExpense(h)); await age(15, 1); assert.equal(await send(), 1);          // plafond de 15 min
+
+    // Traité avant l'envoi : rien à annoncer, donc rien ne part. Une validation ne notifie pas son auteur.
+    const review = (who, id, d) => as(who, () => q(`insert into public.reviews (entry_id, household_id, decision, comment) values ($1,$2,$3,'motif')`, [id, h, d]));
+    const e3 = await as(N1, () => addExpense(h)); await review(N2, e3, 'accepted');
+    assert.deepEqual(await queue(), [N2]); assert.equal(await text(N2), null);
+    const n0 = (await calls()).length; await age(5); assert.equal(await send(), 0);
+    assert.equal((await calls()).length, n0); assert.deepEqual(await queue(), []);
+    // « Pas d'accord », puis correction par son auteur.
+    await review(N2, e1, 'contested'); assert.deepEqual(await queue(), [N1]);
+    assert.deepEqual(await text(N1), { title: 'Les Bons Comptes', body: 'Noé n’est pas d’accord avec une de vos saisies.', to: 'depenses' });
+    await as(N1, () => addExpense(h, { supersedes: e1 })); assert.equal(await text(N1), null);
+    assert.equal((await text(N2)).body, 'Nina a ajouté une dépense à valider.');
+    await clear();
+    // Annulée aussitôt : rien.
+    await as(N1, () => q(`insert into public.entries (household_id, kind, supersedes) values ($1,'void',$2)`, [h, e2]));
+    assert.deepEqual(await queue(), []);
+
+    // Échanges, propositions, et tout à la fois.
+    const thread = (who) => as(who, () => q(`insert into public.threads (household_id, kind, title) values ($1,'question','Secret ?') returning id`, [h])).then((r) => r.rows[0].id);
+    const t1 = await thread(N1);
+    assert.deepEqual(await text(N2), { title: 'Les Bons Comptes', body: 'Nina attend votre réponse.', to: 'echanges' });
+    await thread(N1); assert.equal((await text(N2)).body, 'Nina attend votre réponse dans 2 échanges.');
+    await as(N1, () => addExpense(h)); await as(N1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on) values ($1,'settlement',500,'2026-12-01')`, [h]));
+    await as(N1, () => q(`select public.propose_shares('{"Santé":70}')`)); await as(N1, () => q(`select public.propose_auto_accept(14)`));
+    assert.deepEqual(await text(N2), { title: 'Les Bons Comptes', body: 'Nina a ajouté 2 opérations à valider, attend votre réponse dans 2 échanges et vous fait 2 propositions.', to: 'accueil' });
+    await as(N1, () => q(`select public.answer_auto_accept(false)`));                             // retirée
+    assert.match((await text(N2)).body, /vous fait une proposition\.$/);
+    await clear();
+    await as(N2, () => q(`select public.answer_shares(true, '{"Santé":70}')`)); assert.deepEqual(await queue(), []);   // accepter ne notifie pas
+    await as(N2, () => q(`insert into public.thread_posts (thread_id, household_id, kind, body) values ($1,$2,'reply','Oui')`, [t1, h]));
+    assert.equal((await text(N1)).body, 'Noé attend votre réponse.');
+
+    // Appareils disparus oubliés d'après les réponses ; une réponse illisible ne bloque rien.
+    await clear(); await as(N1, () => addExpense(h)); await age(5); await send();
+    const last = (await calls()).at(-1); const [x, y] = last.body.to;
+    await q(`insert into net._http_response (id, status_code, content) values ($1, 200, $2), ((select request_id from private.push_log order by id limit 1), 200, 'pas du json')`,
+      [last.id, JSON.stringify({ results: [{ id: x.id, status: 410 }, { id: y.id, status: 500 }] })]);
+    await send();
+    assert.deepEqual((await q(`select id from public.push_subscriptions where user_id = $1`, [N2])).rows.map((r) => r.id), [y.id]);
+
+    // Éteint : la file se vide, rien ne part.
+    await as(N1, () => addExpense(h)); await q(`update private.push_settings set auto = false`);
+    await age(5); assert.equal(await send(), 0); assert.deepEqual(await queue(), []);
+    await rejects(as(N1, () => q(`select private.send_pushes()`)), /permission denied/);
+    await rejects(as(N1, () => q(`select * from private.push_queue`)), /permission denied/);
+
+    // Une panne de la file n'empêche jamais d'enregistrer une dépense.
+    await q(`update private.push_settings set auto = true`); await q(`alter table private.push_queue rename to push_queue_x`);
+    try { assert.ok(await as(N1, () => addExpense(h))); } finally { await q(`alter table private.push_queue_x rename to push_queue`); }
+  });
+  await clear();
 });

@@ -3,7 +3,7 @@
   const KEY = 'fake_db';
   const load = () => {
     const db = JSON.parse(localStorage.getItem(KEY) || 'null') || (window.__FAKE_SEED && structuredClone(window.__FAKE_SEED)) || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
-    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= []; db.pension_terms ||= []; db.share_rules ||= [];
+    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= []; db.pension_terms ||= []; db.share_rules ||= []; db.push_subscriptions ||= [];
     return db;
   };
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
@@ -162,6 +162,7 @@
           const row = hhRow(db, hh); save(db);
           return ok(q.single ? row : [row]);
         }
+        if (name === 'push_subscriptions') return ok(db.push_subscriptions.filter((r) => aal2(db) && r.user_id === db.session.uid));
         const src = { share_rules: db.share_rules, pension_terms: db.pension_terms, recurrences: db.recurrences, members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
         const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
         return q.single ? ok(rows[0] || null) : ok(rows);
@@ -248,6 +249,17 @@
           Object.assign(h, { pension_proposed_by: null, pension_proposed_payer: null, pension_proposed_amount: null, pension_proposed_from: null, pension_proposed_due_day: null });
         }
         save(db); return ok(null);
+      }
+      if (fn === 'save_push' || fn === 'delete_push') {
+        db.push_subscriptions = db.push_subscriptions.filter((r) => r.endpoint !== a.p_endpoint || (fn === 'delete_push' && r.user_id !== me.uid));
+        if (fn === 'save_push') db.push_subscriptions.push({ id: uid(), user_id: me.uid, endpoint: a.p_endpoint, p256dh: a.p_p256dh, auth: a.p_auth, created_at: nowIso(db) });
+        save(db); return ok(null);
+      }
+      if (fn === 'test_push') {
+        const r = db.push_subscriptions.find((x) => x.endpoint === a.p_endpoint && x.user_id === me.uid);
+        if (!r) return err('push_unknown');
+        if (r.tested) return err('push_too_soon');
+        r.tested = true; save(db); return ok(null);
       }
       if (fn === 'propose_shares' || fn === 'answer_shares') {
         const hid = myHh(db); if (!hid) return err('not_a_member');

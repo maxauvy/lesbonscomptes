@@ -2,7 +2,7 @@
 // Règle d'or côté sécurité : ce fichier N'EST PAS une frontière de confiance.
 // Toutes les règles (identité, validation, immuabilité, isolation) sont
 // imposées par la base (supabase/schema.sql). Ici on ne fait que de l'affichage.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import * as CONFIG from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
   otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, spendByMonth, shareRuleAt, agreedShare, statusGroups, balanceBreakdown, leftToRepay,
@@ -12,6 +12,8 @@ import {
 import { makeZip } from './zip.js';
 import { statementDocument } from './releve.js';
 
+const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
+const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
 const root = document.getElementById('app');
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i.test(SUPABASE_URL || '') && !!SUPABASE_ANON_KEY && !/VOTRE/.test(SUPABASE_ANON_KEY);
 
@@ -110,6 +112,10 @@ const ERR = {
   threads_title_check: 'Indiquez un titre (120 caractères maximum).',
   threads_due_only_tasks: 'Seules les tâches et les demandes d’accord peuvent avoir une date.',
   threads_category_check: 'Catégorie invalide.',
+  bad_push: 'Ce navigateur utilise un service de notifications que l’application ne connaît pas.',
+  push_unknown: 'Cet appareil n’est plus abonné. Activez à nouveau les notifications.',
+  push_too_soon: 'Un test vient de partir. Attendez une minute avant d’en demander un autre.',
+  push_not_configured: 'L’envoi des notifications n’est pas encore configuré (README, étape 7).',
   bad_shares: 'Chaque part doit être un nombre entier entre 0 et 100.',
   shares_changed: 'Cette proposition vient d’être modifiée. Actualisez la page pour voir la nouvelle.',
   no_change: 'C’est déjà la règle en vigueur.',
@@ -249,6 +255,8 @@ async function loadHousehold() {
   if (!LS.get(`toured:${S.user.id}`, false)) S.tourPending = true;   // première arrivée sur cet appareil
   show('main');
   maybeWelcome();
+  openFromNotification();
+  syncPush();
 }
 
 // Le premier parent peut commencer seul. En attendant l'autre, on le représente
@@ -271,7 +279,7 @@ function teardown() {
   if (channel) { S.sb.removeChannel(channel); channel = null; }
   clearInterval(pollTimer);
   Object.assign(S, {
-    user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null,
+    user: null, members: [], me: null, entries: [], reviews: [], view: null, digest: null, push: null,
     tab: 'home', part: 'rules', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
     recurrences: [], recurrencesAvailable: false,
@@ -954,6 +962,113 @@ function childrenPanel() {
     h('p', { class: 'muted small' }, 'À partir de deux enfants, vous pouvez indiquer pour qui est chaque dépense (un ou plusieurs), puis filtrer la liste et le relevé. '
       + 'Cette liste est commune aux deux parents. La modifier ne change pas les dépenses déjà enregistrées.'));
 }
+// ---------------------------------------------------------------- notifications (migration 015)
+// Un abonnement appartient à un navigateur, sur un appareil, pour le compte qui l'a demandé
+// (LS « push »). S.push : ce que ce navigateur permet et l'état réel, relu à chaque ouverture.
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64uBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+// « ready » n'aboutit jamais sans service worker (http, navigation privée) : on n'attend pas plus de 4 s.
+const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('sw_missing')), 4000))]);
+const savePush = async (sub) => {
+  const { keys } = sub.toJSON();
+  const { error } = await S.sb.rpc('save_push', { p_endpoint: sub.endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth });
+  if (error) throw error;
+};
+async function syncPush() {
+  if (!VAPID_KEY || S.offline) return;
+  const { data, error } = await S.sb.from('push_subscriptions').select('*');
+  if (error || !S.user) return;                          // base pas encore à jour : le panneau ne s'affiche pas
+  const st = { on: false, endpoint: null };
+  try {
+    const sub = pushSupported() ? await (await swReady()).pushManager.getSubscription() : null;
+    if (sub && LS.get('push', null) !== S.user.id) await sub.unsubscribe();           // reste d'un autre compte
+    else if (sub) {
+      if (!data.some((r) => r.endpoint === sub.endpoint)) await savePush(sub);        // adresse renouvelée par le navigateur
+      Object.assign(st, { on: true, endpoint: sub.endpoint });
+    }
+  } catch { /* état inconnu : on propose d'activer */ }
+  S.push = st;
+  if (S.tab === 'settings') rerender();
+}
+function enablePush() {
+  // La demande d'autorisation doit suivre directement le geste : rien d'asynchrone avant.
+  const asked = Notification.requestPermission();
+  busy(async () => {
+    if (await asked !== 'granted') return flash('err', 'Les notifications ne sont pas autorisées sur cet appareil.');
+    try {
+      const { pushManager } = await swReady();
+      // Un abonnement fait avec une ancienne clé empêcherait d'en créer un nouveau.
+      await (await pushManager.getSubscription())?.unsubscribe();
+      const sub = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_KEY) });
+      try { await savePush(sub); } catch (e) { await sub.unsubscribe(); throw e; }
+      LS.set('push', S.user.id);
+      S.push = { on: true, endpoint: sub.endpoint };
+      flash('ok', 'Notifications activées sur cet appareil.');
+    } catch (e) { console.error(e); flash('err', e?.message && ERR[e.message] ? errText(e) : 'Ce navigateur n’a pas pu activer les notifications. Vérifiez votre connexion, puis réessayez.'); }
+  });
+}
+// Désabonne cet appareil : la base l'oublie, et l'adresse cesse de fonctionner même si la base ne répond pas.
+async function dropPush() {
+  if (!pushSupported() || LS.get('push', null) == null) return;
+  LS.del('push');
+  const sub = await (await swReady()).pushManager.getSubscription();
+  if (!sub) return;
+  await Promise.allSettled([S.sb.rpc('delete_push', { p_endpoint: sub.endpoint }), sub.unsubscribe()]);
+}
+const disablePush = () => busy(async () => {
+  try { await dropPush(); } catch { /* déjà désabonné */ }
+  S.push = { on: false, endpoint: null };
+  flash('ok', 'Notifications désactivées sur cet appareil.');
+});
+const testPush = () => busy(async () => {
+  const { error } = await S.sb.rpc('test_push', { p_endpoint: S.push.endpoint });
+  if (error) return flash('err', errText(error));
+  flash('ok', 'Test envoyé. La notification devrait arriver dans quelques secondes.');
+});
+// Se déconnecter désabonne l'appareil, sans jamais bloquer la déconnexion.
+async function logout() {
+  await Promise.race([dropPush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+  await S.sb.auth.signOut();
+}
+function pushPanel() {
+  if (!VAPID_KEY || !S.push) return null;
+  const panel = (...kids) => h('section', { class: 'panel push-panel' }, h('h2', {}, 'Notifications'), ...kids);
+  const why = h('p', { class: 'muted small' }, `Une notification regroupe ce qui attend votre réponse, environ 5 minutes après la dernière saisie ${deName(other().display_name)}. Rien entre 21 h et 8 h. Elle n’indique ni montant ni libellé.`);
+  if (S.push.on) {
+    return panel(h('p', {}, h('strong', {}, 'Activées sur cet appareil.')), why,
+      h('div', { class: 'row' }, btn('Envoyer un test', testPush, 'btn'), btn('Désactiver', disablePush, 'btn')));
+  }
+  // iPhone et iPad : seulement depuis l'application installée sur l'écran d'accueil.
+  if (installPlatform() === 'ios' && !isStandalone()) return panel(why, h('p', {}, 'Sur iPhone et iPad, installez d’abord l’application (voir plus bas), puis ouvrez-la depuis son icône pour activer les notifications.'));
+  if (!pushSupported()) return panel(h('p', {}, installPlatform() === 'ios' ? 'Les notifications demandent iOS 16.4 ou une version plus récente.' : 'Ce navigateur ne permet pas les notifications. Les rappels par e-mail restent actifs.'));
+  if (Notification.permission === 'denied') return panel(h('p', {}, 'Les notifications sont bloquées pour cette application. Autorisez-les dans les réglages de l’appareil ou du navigateur, puis rouvrez l’application.'));
+  return panel(why, btn('Activer sur cet appareil', enablePush, 'btn'));
+}
+// Ouverture depuis une notification : « #voir=… » (application fermée) ou message de sw.js (déjà ouverte).
+// L'écran demandé attend la connexion s'il le faut.
+const NOTIF_TO = { depenses: () => { S.tab = 'journal'; S.filter = 'todo'; }, echanges: () => { S.tab = 'questions'; S.qfilter = 'open'; }, accueil: () => { S.tab = 'home'; } };
+let notifTo = null;
+function noteNotification(to) { if (Object.hasOwn(NOTIF_TO, to)) notifTo = to; }
+function openFromNotification() {
+  if (!notifTo || S.screen !== 'main') return;
+  // Une saisie en cours n'est pas interrompue : la notification a rempli son rôle.
+  const typing = S.tab === 'add' || (S.sheet && !S.sheet.auto && S.sheet.type !== 'detail');
+  const go = NOTIF_TO[notifTo];
+  notifTo = null;
+  if (typing) return;
+  Object.assign(S, { sheet: null, bilan: false, month: '', fcat: '', paneClosed: false, tour: null });
+  clearSearch(); go(); render();
+}
+{
+  const m = /^#voir=([a-z]+)$/.exec(location.hash);
+  if (m) { noteNotification(m[1]); history.replaceState(null, '', location.pathname + location.search); }
+  navigator.serviceWorker?.addEventListener('message', (ev) => {
+    if (!ev.data?.goto) return;
+    noteNotification(ev.data.goto);
+    if (S.screen === 'main') { openFromNotification(); refreshData(); }
+  });
+}
+
 function remindersPanel() {
   if (typeof S.me?.email_reminders !== 'boolean') return null;   // base pas encore à jour
   const on = S.me.email_reminders;
@@ -2358,7 +2473,7 @@ function viewSettings() {
     ],
     // Ce qui ne concerne que vous.
     account: () => [
-      remindersPanel(), installPanel(),
+      pushPanel(), remindersPanel(), installPanel(),
       h('section', { class: 'panel' }, h('h2', { id: 'theme-h' }, 'Apparence'),
         h('div', { class: 'seg', role: 'group', 'aria-labelledby': 'theme-h' }, THEMES.map(([k, label]) => {
           const on = (document.documentElement.dataset.theme || 'auto') === k;
@@ -2371,7 +2486,7 @@ function viewSettings() {
           btn('Revoir la visite guidée', startTour, 'btn'),
           btn('Se déconnecter', () => {
             if (S.queue.length && !confirm(`${S.queue.length > 1 ? `${S.queue.length} ajouts n’ont pas encore été envoyés et seront perdus` : 'Un ajout n’a pas encore été envoyé et sera perdu'}. Voulez-vous vraiment vous déconnecter ?`)) return;
-            LS.del('cache'); S.queue = []; saveQueue(); S.sb.auth.signOut();
+            LS.del('cache'); S.queue = []; saveQueue(); logout();
           }, 'btn danger'))),
       h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')),
     ],
