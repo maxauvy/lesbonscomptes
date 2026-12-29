@@ -6,4 +6,4 @@ export const SUPABASE_URL = 'https://zrwgvuxdbtermhkasnfy.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_ltE4Y1YEjpVpueRsozb96Q_Ay1OZrvq';
 // Notifications (facultatif) : clé PUBLIQUE affichée par « node supabase/cles-push.mjs »
 // (README, étape 7). Vide : l'application ne propose pas les notifications.
-export const VAPID_PUBLIC_KEY = '';
+export const VAPID_PUBLIC_KEY = 'BFlytkHHS3b1n7SFld2La6sJiE55mdn0lLRHcbZD3IPj8Xn01wBzQX0opRtH4R69Gdb6ahDvrPhkF42UP4VUFCo';
