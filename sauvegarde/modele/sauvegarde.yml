@@ -1,0 +1,41 @@
+# À copier dans le dépôt PRIVÉ, sous .github/workflows/ (sauvegarde/README.md).
+name: Sauvegarde
+
+on:
+  schedule:
+    - cron: '17 2 * * *'          # chaque nuit, vers 3 h ou 4 h à Paris
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sauvegarde
+
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Installer pg_dump 17 et age
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y postgresql-client-17 age >/dev/null
+      - name: Sauvegarder
+        run: node sauvegarder.mjs
+        env:
+          PG_DUMP: /usr/lib/postgresql/17/bin/pg_dump
+          PSQL: /usr/lib/postgresql/17/bin/psql
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+          BACKUP_URL: ${{ vars.BACKUP_URL }}
+          BACKUP_SECRET: ${{ secrets.BACKUP_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DROPBOX_KEY: ${{ secrets.DROPBOX_KEY }}
+          DROPBOX_SECRET: ${{ secrets.DROPBOX_SECRET }}
+          DROPBOX_REFRESH: ${{ secrets.DROPBOX_REFRESH }}

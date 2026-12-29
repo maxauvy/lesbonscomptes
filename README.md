@@ -206,7 +206,7 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 - `echanges-AAAA-MM-JJ.html` : tous les échanges, dans la même présentation que le document imprimable ;
 - `justificatifs/` : **toutes les photos et PDF joints**, toutes versions comprises, nommés « date description (code).jpg ». Le code court figure aussi dans le relevé (« oui · 1a2b3c4d »).
 
-Comme l'offre gratuite de Supabase n'a pas de sauvegarde, faites-en une chaque mois et gardez-en chacun une copie.
+L'administrateur peut aussi mettre en place une **sauvegarde automatique** chiffrée de tous les espaces, chaque nuit, dans Dropbox : voir [`sauvegarde/README.md`](sauvegarde/README.md). Elle ne remplace pas la vôtre : faites-en une chaque mois et gardez-en chacun une copie.
 
 ## Fermer l'espace
 
@@ -331,7 +331,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 1. **Celui qui administre la base ou le dépôt peut tout faire techniquement** (voir « Avant de commencer »). Un administrateur déterminé pourrait, par exemple, insérer une écriture en se faisant passer pour l'autre ; elle serait toutefois **visible** dans le journal de l'autre parent, avec sa date. En plus d'une administration partagée entre les deux parents, le **code de vérification des dépenses** (*Réglages → Documents → Vérifier que rien n'a été modifié*, techniquement une empreinte du journal) permet de détecter une réécriture du passé : c'est une empreinte cryptographique de tout l'historique. À événements identiques, les deux parents voient la même. Notez-la ensemble de temps en temps (par exemple à chaque règlement) : si le passé est réécrit, elle change. Un second code, pour les **discussions**, fait de même pour les questions et réponses ; elle est séparée pour que discuter ne change pas le premier. Option la plus stricte : faire héberger le projet par un tiers que les deux jugent neutre (médiateur, proche commun).
 2. **Cela ne remplace pas un accord ni un conseil juridique.** L'outil trace et fait valider ; il ne dit pas qui doit quoi au sens du jugement ou de la convention de divorce. Les parts par défaut (50 %) sont proposées, à vous de les convenir.
-3. **Pas de sauvegarde automatique sur l'offre gratuite**, et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Faites une **sauvegarde complète (ZIP)** chaque mois, elle contient aussi les justificatifs, et gardez-en chacun une copie.
+3. **Pas de sauvegarde automatique sur l'offre gratuite** de Supabase, sauf à mettre en place [celle de ce dépôt](sauvegarde/README.md), et les projets gratuits sont **mis en pause après environ une semaine sans activité** (restaurables depuis le tableau de bord pendant un délai limité). L'usage normal de l'application suffit à l'éviter. Faites une **sauvegarde complète (ZIP)** chaque mois, elle contient aussi les justificatifs, et gardez-en chacun une copie.
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut réinitialiser son code depuis l'espace administrateur, ou dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). La page « Vos données » (`donnees.html`) l'explique aux utilisateurs, et un espace peut être effacé à la demande (voir « Effacer un espace »). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
@@ -340,7 +340,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ```bash
 npm install
-npm test            # 122 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 124 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
@@ -358,8 +358,8 @@ Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mo
 
 **Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Julien, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
 
-**Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et les parcours dans Chromium (job « Parcours complet dans un navigateur »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les deux vérifications.
+**Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et les parcours dans Chromium (job « Parcours complet dans un navigateur ») et un essai de sauvegarde puis de restauration sur un vrai Postgres (job « Sauvegarde et restauration »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les trois vérifications.
 
 `vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`.
 
-Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `tests/`.
+Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `sauvegarde/` et `supabase/functions/sauvegarde/` (sauvegarde de nuit) · `tests/`.
