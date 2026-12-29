@@ -35,6 +35,8 @@ const ERR = {
   space_suspended: 'Espace suspendu : rétablissez-le d’abord.',
   invite_too_soon: 'Invitation déjà envoyée il y a peu. Réessayez dans quelques minutes.',
   invite_not_configured: 'L’envoi d’e-mails n’est pas configuré (README, étape 6).',
+  backup_too_soon: 'Une sauvegarde a déjà été demandée il y a moins de 10 minutes.',
+  backup_not_configured: 'Le lancement depuis cette page n’est pas configuré (sauvegarde/README.md).',
   no_invitation: 'Il n’y a pas d’invitation en attente.',
   not_admin: 'Ce compte n’est pas administrateur.',
   mfa_required: 'Le code de sécurité est nécessaire. Reconnectez-vous.',
@@ -70,12 +72,13 @@ async function route() {
   A.factor = data; A.screen = 'enroll';
 }
 async function load() {
-  const [o, s, l] = await Promise.all([sb.rpc('admin_overview'), sb.rpc('admin_spaces', { p_search: A.search }), sb.rpc('admin_lone_accounts')]);
+  const [o, s, l, b] = await Promise.all([sb.rpc('admin_overview'), sb.rpc('admin_spaces', { p_search: A.search }), sb.rpc('admin_lone_accounts'), sb.rpc('admin_backup')]);
   const error = o.error || s.error || l.error;
   if (error) { A.data = null; A.screen = String(error.message).includes('not_admin') ? 'denied' : 'error'; fail(error); return; }
-  A.data = { overview: o.data, spaces: s.data, lone: l.data, at: new Date() };
+  A.data = { overview: o.data, spaces: s.data, lone: l.data, backup: b.error ? null : b.data, at: new Date() };   // null : migration 023 pas passée
   if (A.space) A.space = s.data.rows.find((x) => x.id === A.space.id) || null;
   A.screen = A.space ? 'space' : 'main';
+  followBackup();
 }
 async function signOut() { await sb.auth.signOut({ scope: 'local' }); Object.assign(A, { screen: 'login', data: null, factor: null, search: '', email: '', space: null, ask: null, done: null }); }
 
@@ -225,6 +228,41 @@ function viewSpace() {
         ])]);
 }
 
+// Où en est la sauvegarde demandée : 'refused', 'running', 'late' (rien au bout de 20 minutes), ou null.
+function backupState(b) {
+  if (!b?.requested_at || (b.last && b.last.at >= b.requested_at)) return null;
+  if (b.status >= 300) return 'refused';
+  return Date.now() - new Date(b.requested_at) < 20 * 60000 ? 'running' : 'late';
+}
+// Tant qu'une sauvegarde tourne, on demande des nouvelles, sans déranger une saisie en cours.
+let follow;
+function followBackup() {
+  clearTimeout(follow);
+  if (backupState(A.data?.backup) !== 'running') return;
+  follow = setTimeout(async () => {
+    if (!A.data) return;
+    const { data } = await sb.rpc('admin_backup');
+    if (!A.data) return;
+    if (data) A.data.backup = data;
+    if (A.screen === 'main' && !A.busy && !A.ask && backupState(A.data.backup) !== 'running') document.getElementById('sauvegarde')?.replaceWith(viewBackup(A.data.backup));
+    followBackup();
+  }, 10000);
+}
+function viewBackup(b) {
+  const st = backupState(b); const old = b?.last && Date.now() - new Date(b.last.at) > 36 * 3600000;
+  const when = b?.requested_at && stamp(b.requested_at);
+  return h('section', { class: 'panel stack', id: 'sauvegarde' }, h('h2', {}, 'Sauvegarde'),
+    !b ? h('p', { class: 'muted' }, 'Information indisponible : passez la migration 023.') : [
+      b.last ? h('p', {}, 'Dernière sauvegarde réussie : ', h('strong', {}, stamp(b.last.at)), `. Base : ${size(b.last.bytes)}. Justificatifs : ${nb(b.last.files)}, dont ${nb(b.last.sent)} nouveau${b.last.sent > 1 ? 'x' : ''}.`)
+        : h('p', { class: 'muted' }, 'Aucune sauvegarde réussie enregistrée pour l’instant.'),
+      old ? h('p', { class: 'adm-err' }, 'Rien depuis plus de 36 heures. Regardez l’onglet Actions du dépôt de sauvegarde sur GitHub.') : null,
+      st === 'running' ? h('p', { role: 'status' }, `Sauvegarde demandée le ${when}. Elle prend une à deux minutes, et le résultat s’affichera ici.`) : null,
+      st === 'refused' ? h('p', { class: 'adm-err' }, `GitHub a refusé la demande du ${when} (${b.status}). Le jeton a peut-être expiré.`) : null,
+      st === 'late' ? h('p', { class: 'adm-err' }, `La sauvegarde demandée le ${when} n’a pas abouti. Regardez l’onglet Actions du dépôt de sauvegarde sur GitHub.`) : null,
+      b.can_request ? (st === 'running' ? null : h('div', { class: 'adm-row' }, act('Sauvegarder maintenant', async () => { await rpc('admin_request_backup'); await done('Sauvegarde demandée.'); })))
+        : h('p', { class: 'muted small' }, 'Pour la lancer d’ici, il manque un jeton GitHub (sauvegarde/README.md).')]);
+}
+
 function viewMain() {
   const { overview: o, spaces, lone, at } = A.data;
   const max = Math.max(1, ...o.weeks.map((w) => w.n));
@@ -241,6 +279,8 @@ function viewMain() {
       tile(size(o.bytes), 'de justificatifs', `${nb(o.files)} fichiers`),
       tile(nb(o.invitations + o.reminders), 'e-mails sur 30 jours', `${nb(o.invitations)} invitations, ${nb(o.reminders)} rappels. Codes de connexion non comptés.`),
       tile(nb(o.pushes), 'notifications', 'sur 30 jours'))),
+
+    viewBackup(A.data.backup),
 
     h('div', { class: 'adm-two' },
       h('section', { class: 'panel' }, h('h2', {}, 'Espaces créés par semaine'),

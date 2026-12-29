@@ -16,6 +16,7 @@ const today = now.toISOString().slice(0, 10);
 const seal = (buf) => run(BIN.age, ['-r', e.AGE_RECIPIENT], { input: buf });
 
 async function main() {
+  let base;
   const box = await dropbox({ key: e.DROPBOX_KEY, secret: e.DROPBOX_SECRET, refresh: e.DROPBOX_REFRESH }, { api: e.DROPBOX_API, content: e.DROPBOX_CONTENT });
   const dir = await mkdtemp(join(tmpdir(), 'sauvegarde-'));
   try {
@@ -33,7 +34,7 @@ async function main() {
     await dump('comptes.sql', ['--data-only', '-t', 'auth.users', '-t', 'auth.identities']);
     await writeFile(join(dir, 'manifeste.json'), JSON.stringify({ date: now.toISOString(), lignes: before }, null, 1));
     await run(BIN.tar, ['-czf', join(dir, 'base.tgz'), '-C', dir, 'structure.sql', 'donnees.sql', 'comptes.sql', 'manifeste.json']);
-    const base = await seal(await readFile(join(dir, 'base.tgz')));
+    base = await seal(await readFile(join(dir, 'base.tgz')));
     await box.upload(`/base/${today}.tgz.age`, base);
     console.log(`Base : ${Object.keys(before).length} tables, ${Math.ceil(base.length / 1000)} ko, envoyée et vérifiée.`);
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -72,5 +73,11 @@ async function main() {
   for (const [p, since] of Object.entries(absent)) if (since < limit) { await box.remove(p); delete absent[p]; removed++; }
   await box.upload('/absents.json', Buffer.from(JSON.stringify(absent)));
   console.log(`Ménage : ${removed} fichier(s) de plus de ${KEEP} jours effacé(s).`);
+
+  // 4. Le dire à l'espace administrateur. La sauvegarde est faite : si cette note échoue, ce n'est pas un échec.
+  try {
+    await run(BIN.psql, ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-c', 'set default_transaction_read_only = off',
+      '-c', `select private.backup_done(${base.length}, ${names.length}, ${sent})`], { env: pgEnv(e.DATABASE_URL) });
+  } catch (x) { console.log(`Réussite non notée dans l’administration (migration 023 ?) : ${x.message}`); }
 }
 main().catch((x) => { console.error(`ÉCHEC : ${x.message}`); process.exit(1); });

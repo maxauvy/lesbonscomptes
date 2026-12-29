@@ -457,7 +457,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 022 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 023 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -479,6 +479,7 @@ test('migrations 003 à 022 : une base existante migrée est identique à schema
   const mig20 = readFileSync(new URL('../supabase/migrations/020_admin_consulter.sql', import.meta.url), 'utf8');
   const mig21 = readFileSync(new URL('../supabase/migrations/021_admin_agir.sql', import.meta.url), 'utf8');
   const mig22 = readFileSync(new URL('../supabase/migrations/022_delai_suspension.sql', import.meta.url), 'utf8');
+  const mig23 = readFileSync(new URL('../supabase/migrations/023_suivi_sauvegarde.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -508,6 +509,7 @@ test('migrations 003 à 022 : une base existante migrée est identique à schema
   await old.exec(mig20);
   await old.exec(mig21);
   await old.exec(mig22);
+  await old.exec(mig23);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1682,4 +1684,39 @@ test('validation d’office : le délai s’arrête pendant une suspension, comm
   await as(P1, () => addExpense(h, { desc: 'Neuve' }));
   assert.deepEqual(await waiting(0), [['Neuve', 7], ['Récente', 4]]);
   await rejects(as(P1, () => q(`update public.households set pauses = '[]'`)), /permission denied/);
+});
+
+test('administration : date de la dernière sauvegarde, et demande d’une nouvelle à GitHub', async () => {
+  const [ADM, P1] = [71, 72].map((n) => `00000000-0000-4000-8000-000000c0de${n}`);
+  Object.assign(EMAIL, { [ADM]: 'sauv0@ex.fr', [P1]: 'sauv1@ex.fr' });
+  for (const u of [ADM, P1]) await q(`insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())`, [u, EMAIL[u]]);
+  await q(`insert into private.admins (user_id) values ($1)`, [ADM]);
+  const call = (fn, who = ADM, o) => as(who, () => q(`select public.${fn}() as r`), o).then((r) => r.rows[0].r);
+  for (const f of ['admin_backup', 'admin_request_backup']) { await rejects(call(f, P1), /not_admin/); await rejects(call(f, ADM, { aal: 'aal1' }), /mfa_required/); }
+  for (const who of [P1, ADM]) for (const s of ['select private.backup_done(1, 1, 1)', 'select * from private.backups', 'select * from private.backup_settings']) await rejects(as(who, () => q(s)), /permission denied/);
+
+  assert.deepEqual(await call('admin_backup'), { last: null, can_request: false, requested_at: null, status: null });
+  await q(`select private.backup_done(1000, 3, 3)`); await q(`select private.backup_done(2000, 4, 1)`);
+  const { at, ...last } = (await call('admin_backup')).last;
+  assert.deepEqual(last, { bytes: 2000, files: 4, sent: 1 }); assert.ok(Date.now() - new Date(at) < 60000);
+
+  await rejects(call('admin_request_backup'), /backup_not_configured/);
+  await rejects(q(`insert into private.backup_settings (repository) values ('moi/depot/../autre')`), /check constraint/);
+  await q(`insert into private.backup_settings (repository) values ('moi/depot-prive')`);
+  assert.equal((await call('admin_backup')).can_request, false);                              // ni Vault ni pg_net
+  await withNet(async (calls) => {
+    await rejects(call('admin_request_backup'), /backup_not_configured/);                     // il manque le jeton
+    await q(`insert into vault.decrypted_secrets values ('backup_github_token', 'JETON-SECRET')`);
+    assert.equal((await call('admin_backup')).can_request, true);
+    await call('admin_request_backup');
+    const [c, ...rest] = await calls(); assert.equal(rest.length, 0);
+    assert.equal(c.url, 'https://api.github.com/repos/moi/depot-prive/actions/workflows/sauvegarde.yml/dispatches');
+    assert.deepEqual(c.body, { ref: 'main' }); assert.equal(c.headers.authorization, 'Bearer JETON-SECRET'); assert.ok(c.headers['user-agent']);
+    await rejects(call('admin_request_backup'), /backup_too_soon/);
+    await q(`insert into net._http_response (id, status_code) values ($1, 401)`, [c.id]);
+    const b = await call('admin_backup'); assert.equal(b.status, 401); assert.ok(b.requested_at);
+    assert.ok(!JSON.stringify([b, await call('admin_overview')]).match(/JETON|depot-prive/));  // la page ne les reçoit jamais
+    await q(`update private.backup_settings set requested_at = now() - interval '11 minutes'`); await call('admin_request_backup');
+    assert.equal((await calls()).length, 2);
+  });
 });

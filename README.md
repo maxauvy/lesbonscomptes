@@ -184,6 +184,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/020_admin_consulter.sql`** (après la 019) : espace administrateur, consultation. L'application fonctionne sans.
 - **`supabase/migrations/021_admin_agir.sql`** (après la 020) : suspendre ou effacer un espace, et dépanner, depuis l'espace administrateur. À passer avant de publier la nouvelle page.
 - **`supabase/migrations/022_delai_suspension.sql`** (après la 021) : le délai de validation d'office s'arrête pendant une suspension. L'application fonctionne sans, mais le délai continue alors de courir.
+- **`supabase/migrations/023_suivi_sauvegarde.sql`** (après la 022) : date de la dernière sauvegarde de nuit et bouton pour en lancer une, dans l'espace administrateur. L'application fonctionne sans.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -239,6 +240,8 @@ Le bouton « Gérer » d'un espace permet de :
 - **effacer** : voir « Effacer un espace » ;
 - **renvoyer une invitation** ;
 - **réinitialiser le code de sécurité** d'une personne qui a perdu son téléphone. **Vérifiez d'abord que la demande vient d'elle, par un autre moyen que l'e-mail** : quelqu'un qui a pris le contrôle de sa boîte mail ferait la même demande.
+
+La partie « Sauvegarde » donne la date de la dernière [sauvegarde de nuit](sauvegarde/README.md) réussie, signale un retard de plus de 36 heures, et permet d'en lancer une si le jeton GitHub est configuré.
 
 Effacer et réinitialiser exigent un code de sécurité saisi à l'instant. Chaque action est notée dans le journal, sans adresse.
 
@@ -340,7 +343,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ```bash
 npm install
-npm test            # 124 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 125 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.

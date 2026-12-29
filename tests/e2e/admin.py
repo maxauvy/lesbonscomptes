@@ -44,6 +44,21 @@ with sync_playwright() as p:
         g.fill('input[type=search]', 'personne'); g.click('button:has-text("Rechercher")'); g.wait_for_selector('text=Aucun espace pour cette adresse')
         g.context.close()
 
+    # --- Sauvegarde : date, demande suivie jusqu'au bout sans perdre une saisie, retard, refus, rien de configuré
+    g = start('admin@exemple.fr', 390); g.wait_for_selector('#sauvegarde:has-text("Dernière sauvegarde réussie")'); box = lambda: g.inner_text('#sauvegarde').replace('\xa0', ' ').replace('\u202f', ' ')
+    assert 'Base : 35 ko. Justificatifs : 14, dont 0 nouveau.' in box() and '36 heures' not in box(), box()
+    g.clock.install(); g.click('button:has-text("Sauvegarder maintenant")'); g.wait_for_selector('.adm-ok:has-text("Sauvegarde demandée")'); assert 'une à deux minutes' in box() and g.locator('button:has-text("Sauvegarder maintenant")').count() == 0
+    g.fill('input[type=search]', 'saisie'); g.evaluate('window.__BACKUP_DONE = 1'); g.clock.run_for(11000); g.wait_for_selector('#sauvegarde:has-text("dont 1 nouveau")')
+    assert g.input_value('input[type=search]') == 'saisie' and g.locator('button:has-text("Sauvegarder maintenant")').count() == 1; g.fill('input[type=search]', '')
+    again = lambda js: (g.evaluate(js), g.click('button:has-text("Actualiser")'), g.wait_for_selector('button:has-text("Actualiser"):not([disabled])'))
+    g.evaluate('window.__BACKUP_DONE = 0'); g.click('button:has-text("Sauvegarder maintenant")'); g.wait_for_selector('#sauvegarde:has-text("une à deux minutes")')
+    again('window.__REFUSED = 1'); assert 'GitHub a refusé la demande' in box() and '(401)' in box(), box()
+    again('window.__REFUSED = 0'); g.clock.run_for(21 * 60000); again('window.__OLD_BACKUP = 1'); assert 'n’a pas abouti' in box() and '36 heures' in box(), box()
+    g.screenshot(path=f'{OUT}/114-admin-sauvegarde.png', full_page=True)
+    again('window.__NO_TOKEN = 1'); assert 'il manque un jeton' in box() and g.locator('button:has-text("Sauvegarder maintenant")').count() == 0
+    again('window.__NO_BACKUP = 1'); assert 'migration 023' in box() and g.locator('.adm-tiles').count() == 1
+    g.context.close(); print('Sauvegarde OK')
+
     # --- Agir : suspendre, programmer, annuler, dépanner, effacer
     g = start('admin@exemple.fr', 390); g.wait_for_selector('.adm-tiles')
     manage = lambda who: g.click(f'button[aria-label^="Gérer l’espace de {who}"]')
