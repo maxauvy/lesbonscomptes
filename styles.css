@@ -478,7 +478,8 @@ details.more[open] > * + * { margin-top: 1rem; }
 /* Démarrer seul : encart d'invitation sur l'accueil */
 .invite-callout p { margin: 0 0 .5rem; }
 .invite-callout .warn { color: var(--bad); font-weight: 600; }
-.invite-callout .btn { margin-top: .3rem; background: var(--surface); }
+.invite-callout .btn { margin-top: .3rem; }
+.invite-callout .btn:not(.link) { background: var(--surface); }
 
 /* ---------------------------------------------------------------- page d'accueil */
 .landing { margin: 0 auto 2.5rem; }

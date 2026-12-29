@@ -80,6 +80,13 @@ with sync_playwright() as p:
     assert 'sont bloquées' in pan.inner_text() and pan.locator('button').count() == 0
     g.context.close(); print('Panneau OK')
 
+    # --- En attendant l'autre parent : proposer d'être prévenu de son arrivée
+    g = start(); g.evaluate('''() => { const d = JSON.parse(localStorage.fake_db); const [a] = d.members; d.members = [a];
+      d.invitations = [{ household_id: a.household_id, email: 'julien@exemple.fr', invited_by: a.user_id, expires_at: '2099-01-01T00:00:00Z', partner_name: 'Julien', emailed_at: '2026-12-18T10:00:00Z' }]; localStorage.fake_db = JSON.stringify(d); }''')
+    g.reload(); g.wait_for_selector('.invite-callout button:has-text("Recevoir une notification")'); g.wait_for_timeout(300); g.screenshot(path=f'{OUT}/106-invitation-envoyee.png')
+    g.click('.invite-callout button:has-text("Recevoir une notification")'); g.click('.push-panel button:has-text("Activer")'); g.wait_for_selector('.push-panel:has-text("Activées")')
+    g.click('nav button:has-text("Accueil")'); assert g.locator('.invite-callout button').count() == 1; g.context.close(); print('Arrivée OK')
+
     # --- Cas impossibles
     g = start(init='', user_agent=IPHONE); account(g); g.wait_for_selector('.push-panel:has-text("installez d’abord")'); assert g.locator('.push-panel button').count() == 0; g.context.close()
     g = start(init='delete window.PushManager;'); account(g); g.wait_for_selector('.push-panel:has-text("ne permet pas les notifications")'); g.context.close()

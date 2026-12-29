@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 017 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 018 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -495,6 +495,7 @@ test('migrations 003 à 017 : une base existante migrée est identique à schema
   const mig15 = readFileSync(new URL('../supabase/migrations/015_notifications.sql', import.meta.url), 'utf8');
   const mig16 = readFileSync(new URL('../supabase/migrations/016_fermeture.sql', import.meta.url), 'utf8');
   const mig17 = readFileSync(new URL('../supabase/migrations/017_titre_notifications.sql', import.meta.url), 'utf8');
+  const mig18 = readFileSync(new URL('../supabase/migrations/018_invitation_email.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -519,6 +520,7 @@ test('migrations 003 à 017 : une base existante migrée est identique à schema
   await old.exec(mig15);
   await old.exec(mig16);
   await old.exec(mig17);
+  await old.exec(mig18);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1407,4 +1409,65 @@ test('fermeture : d’un commun accord, au solde vérifié, puis lecture seule j
   assert.deepEqual(ev, ['fermer:proposed', 'fermer:refused', 'fermer:proposed', 'fermer:withdrawn', 'fermer:proposed', 'fermer:accepted', 'rouvrir:proposed', 'rouvrir:accepted']);
   await rejects(q(`delete from public.household_end_events`), /append_only/);
   assert.equal((await as(E, () => q(`select * from public.household_end_events`))).rows.length, 0);
+});
+
+// ---------------------------------------------------------------- invitation par e-mail
+test('invitation : part toute seule, repart si l’adresse change, limitée ; l’arrivée notifie le premier parent', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [I1, I2, I3] = [id(21), id(22), id(23)];
+  Object.assign(EMAIL, { [I1]: 'i1@ex.fr', [I2]: 'i2@ex.fr', [I3]: 'i3@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'i1@ex.fr',now()), ($2,'i2@ex.fr',now()), ($3,'i3@ex.fr',now())`, [I1, I2, I3]);
+  const create = (who, name, to) => as(who, () => q(`select public.create_household('Secret familial', $1, $2, 'Iris') as id`, [name, to])).then((r) => r.rows[0].id);
+  const resend = (who, o) => as(who, () => q(`select public.resend_invitation()`), o);
+  const renew = (to) => as(I1, () => q(`select public.renew_invitation($1)`, [to]));
+  const emailed = async (who = I1) => (await as(who, () => q(`select emailed_at is not null as x from public.invitations`))).rows[0]?.x;
+  const later = () => q(`update private.invitation_log set sent_at = sent_at - interval '11 minutes'`);
+
+  await create(I3, 'Ida', 'seul@ex.fr');                                                     // pg_net absent : l'espace se crée quand même
+  assert.equal(await emailed(I3), false);
+  await withNet(async (calls) => {
+    const mails = async () => (await calls()).filter((c) => c.url.includes('brevo'));
+    await rejects(resend(I3), /invite_not_configured/);                                      // pas de clé
+    await q(`insert into vault.decrypted_secrets values ('brevo_api_key', 'xkeysib-test'), ('push_secret', 's3cret')`);
+
+    const h = await create(I1, 'Inès <b> evil.com', 'Faux@ex.fr');
+    let [m, ...rest] = await mails();
+    assert.equal(rest.length, 0); assert.equal(await emailed(), true);
+    assert.deepEqual(m.body.to, [{ email: 'faux@ex.fr' }]); assert.equal(m.body.replyTo.email, 'i1@ex.fr');
+    assert.equal(m.body.subject, 'Inès <b> evil com vous invite à partager les frais des enfants');
+    for (const part of [m.body.htmlContent, m.body.textContent]) assert.ok(part.includes('https://exemple.fr/app/') && part.includes('faux@ex.fr') && part.includes('i1@ex.fr') && !part.includes('evil.com') && !part.includes('Secret familial'));
+    assert.ok(!m.body.htmlContent.includes('<b>') && m.body.htmlContent.includes('&lt;b&gt;'));
+
+    // Écrire prolonge l'invitation sans la renvoyer ; renouveler la même adresse non plus.
+    await as(I1, () => addExpense(h)); await renew('faux@ex.fr'); assert.equal((await mails()).length, 1);
+    await rejects(resend(I1), /invite_too_soon/);
+    await renew('i2@ex.fr'); assert.equal((await mails()).at(-1).body.to[0].email, 'i2@ex.fr'); assert.equal((await mails()).length, 2);
+    await later(); await resend(I1); assert.equal((await mails()).length, 3);
+    // Expirée puis renouvelée : elle repart.
+    await later(); await q(`update public.invitations set expires_at = now() - interval '1 hour' where household_id = $1`, [h]);
+    await renew('i2@ex.fr'); assert.equal((await mails()).length, 4);
+    // 5 par jour ; au-delà, une nouvelle adresse n'est pas annoncée comme prévenue.
+    await later(); await resend(I1); await later(); await rejects(resend(I1), /invite_too_soon/);
+    await renew('autre@ex.fr'); assert.equal((await mails()).length, 5); assert.equal(await emailed(), false);
+    await q(`update private.invitation_log set sent_at = sent_at - interval '1 day'`); await renew('i2@ex.fr');
+    await rejects(resend(I2), /not_creator/); await rejects(resend(I1, { aal: 'aal1' }), /mfa_required/);
+    await rejects(as(I1, () => q(`select private.send_invitation($1)`, [h])), /permission denied/);
+    await rejects(as(I1, () => q(`select * from private.invitation_log`)), /permission denied/);
+    await rejects(as(I1, () => q(`update public.invitations set emailed_at = now()`)), /permission denied/);
+
+    // L'autre parent rejoint : notification au premier, pas à la personne qui arrive.
+    await q(`insert into private.push_settings (function_url, auto) values ('https://f.supabase.co/functions/v1/push', true)`);
+    await savePush(I1, 'i1-tel');
+    const n = (await mails()).length;
+    await as(I2, () => q(`select public.accept_invitation($1, 'Iris')`, [h]));
+    assert.equal((await mails()).length, n);                                                 // accepter n'envoie pas d'e-mail
+    const msg = async () => (await q(`select user_id, private.push_message(user_id, first_at, proposal, now()) as m from private.push_queue`)).rows;
+    assert.deepEqual(await msg(), [{ user_id: I1, m: { title: 'Vous êtes deux', body: 'Iris a rejoint l’espace.', to: 'accueil' } }]);
+    await as(I2, () => addExpense(h));
+    assert.equal((await msg())[0].m.body, 'Iris a rejoint l’espace et a ajouté une dépense à valider.');
+    await q(`delete from private.push_queue`); await as(I2, () => addExpense(h));
+    assert.equal((await msg())[0].m.title, 'À valider');                                     // annoncée une seule fois
+    await rejects(resend(I1), /household_full/);
+    await q(`delete from private.push_queue`);
+  });
 });

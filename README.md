@@ -104,7 +104,7 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 2. **Settings → Pages → Deploy from a branch → `main` / `(root)`**. L'adresse sera de la forme `https://votre-nom.github.io/nom-du-depot/`.
 3. **Authentication → URL Configuration** → *Site URL* = cette adresse, avec le `/` final (le logo des e-mails de code en dépend).
 
-### 6. Activer les rappels par e-mail (5 minutes)
+### 6. Activer les e-mails : invitation et rappels (5 minutes)
 Le schéma programme déjà l'envoi, chaque matin à 7 h UTC (`pg_cron`, appel HTTP par `pg_net`). Rien ne part tant que les deux réglages ci-dessous manquent.
 1. **Brevo → SMTP & API → API Keys** : créez une clé API (elle commence par `xkeysib-`). L'adresse d'expédition doit être un expéditeur validé dans Brevo (*Senders, Domains*) : celle qui envoie déjà les codes de connexion convient.
 2. **SQL Editor** (la clé va dans le coffre-fort chiffré de Supabase, le Vault ; ni l'une ni l'autre ligne n'est lisible par l'application) :
@@ -151,7 +151,7 @@ La page d'accueil explique l'application avant toute inscription : comment ça m
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
 2. Scanne le QR code avec une application d'authentification (Google/Microsoft Authenticator, 2FAS, Aegis, Bitwarden…). **Conseil : « Recevoir aussi les codes sur un autre téléphone » dans Réglages → Mon compte**, pour ne pas être bloqué en cas de perte du téléphone.
 3. Crée l'espace partagé en indiquant le **prénom** (provisoire) et l'**e-mail de l'autre parent** (vérifiez-le bien).
-4. Peut **commencer tout de suite**, sans attendre l'autre parent : tout ce qu'il saisit reste en attente de validation. L'encart « Inviter » de l'accueil propose un **message tout prêt** (lien + étapes) à envoyer par SMS, WhatsApp ou e-mail. L'invitation est prolongée de 7 jours à chaque écriture, et peut être renouvelée depuis cet encart.
+4. Peut **commencer tout de suite**, sans attendre l'autre parent : tout ce qu'il saisit reste en attente de validation. L'**invitation part toute seule par e-mail** à la création (si l'étape 6 est faite) ; elle dit seulement qui invite, avec le lien et les étapes. L'encart de l'accueil permet de la renvoyer, ou propose un **message tout prêt** (lien + étapes) à envoyer par SMS, WhatsApp ou e-mail. L'invitation est prolongée de 7 jours à chaque écriture, et peut être renouvelée depuis cet encart.
 
 **Parent 2**
 1. Ouvre la même adresse, se connecte avec **son** e-mail, configure son second facteur. Sur téléphone, un bouton ouvre directement l'application d'authentification : pas besoin de scanner un QR code.
@@ -179,6 +179,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/015_notifications.sql`** (après la 014) : les notifications, puis l'étape 7 de l'installation. Sans elle, l'application fonctionne et ne les propose pas.
 - **`supabase/migrations/016_fermeture.sql`** (après la 015) : fermer l'espace d'un commun accord. Sans elle, l'application fonctionne, sans ce réglage.
 - **`supabase/migrations/017_titre_notifications.sql`** (après la 016) : le titre des notifications dit ce qui attend, au lieu de répéter le nom de l'application.
+- **`supabase/migrations/018_invitation_email.sql`** (après la 017) : l'invitation part toute seule par e-mail, et le premier parent reçoit une notification quand l'autre rejoint l'espace. Sans elle, l'application fonctionne, mais l'invitation reste à envoyer soi-même.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -255,6 +256,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Valider sa propre dépense ou valider à la place de l'autre | **Refusé** |
 | Mettre en place ou changer seul la validation automatique, ou réécrire son historique | **Refusé** : une proposition ne s'applique que si l'autre parent l'accepte ; règle et historique ne se modifient qu'à travers ces deux étapes, historique en ajout seul |
 | Arrêter les comptes seul, à un solde faux, ou revenir sur une période arrêtée (ajout antidaté, correction, annulation, « Pas d'accord » tardif) | **Refusé** : la clôture ne s'applique que si l'autre parent l'accepte, au solde recalculé par la base ; ensuite, toute écriture ou validation jusqu'à cette date est refusée |
+| Se servir de l'invitation pour envoyer des e-mails en nombre ou un message de son cru | **Limité** : texte écrit par la base, prénom sans lien possible, 10 minutes entre deux envois à une adresse, 5 par jour et par espace, 50 par jour en tout |
 | Fermer l'espace seul, à un solde qui a changé, ou y écrire une fois fermé | **Refusé** : fermeture et réouverture demandent l'accord de l'autre parent, le solde est recalculé par la base, et l'espace fermé refuse toute écriture, validation, réponse, règle ou justificatif |
 | Modifier ou annuler une écriture de l'autre | **Refusé** (seul l'auteur corrige/annule, et jamais en écrasant : nouvelle version) |
 | Modifier, supprimer ou réécrire le passé | **Impossible** par l'API ; les triggers bloquent même un `UPDATE`/`DELETE` lancé depuis le tableau de bord |
@@ -285,7 +287,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ```bash
 npm install
-npm test            # 116 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 117 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
