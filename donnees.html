@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Page publique, sans compte. À adapter si vous installez votre propre copie : contact, pays d'hébergement, services utilisés. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#13777a">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Ce que Les Bons Comptes enregistre, où, qui peut le voir, et comment le faire effacer.">
+  <link rel="icon" type="image/svg+xml" href="icons/logo.svg">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="apercu.css">
+  <script src="theme.js"></script>
+  <title>Vos données · Les Bons Comptes</title>
+</head>
+<body class="ap">
+<header class="ap-top">
+  <a class="ap-brand" href="./"><svg class="logo" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><circle class="logo-p1" cx="24" cy="32" r="18"/><circle class="logo-p2" cx="40" cy="32" r="18"/><path class="logo-lens" d="M32 15.9 A18 18 0 0 1 32 48.1 A18 18 0 0 1 32 15.9 Z"/><path class="logo-check" d="M27.2 32.4 L30.6 35.8 L36.9 28.6" fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Les Bons Comptes</a>
+  <a class="ap-start" href="./">Retour</a>
+</header>
+
+<main class="ap-wrap ap-prose">
+  <h1>Vos données</h1>
+  <p class="ap-lead">Les Bons Comptes est géré bénévolement par un particulier. L’application est gratuite, sans publicité et sans outil de mesure d’audience. Vos données ne sont ni vendues, ni utilisées à autre chose qu’à faire fonctionner l’application.</p>
+  <p>Pour toute question ou demande : <a href="mailto:maxime@open-freax.fr">maxime@open-freax.fr</a>.</p>
+
+  <h2>Qui peut voir vos données</h2>
+  <ul>
+    <li><strong>Vous et l’autre parent</strong>, à égalité : vous voyez tous les deux tout ce qui est dans votre espace. Les autres utilisateurs n’y ont pas accès.</li>
+    <li><strong>La personne qui gère l’application</strong> a techniquement accès à la base de données, justificatifs compris. Vos données ne sont pas chiffrées de façon à l’en empêcher. Elle s’engage à ne les consulter que pour résoudre un problème ou répondre à votre demande.</li>
+  </ul>
+  <p>Si cette personne est l’autre parent ou un de ses proches, tenez-en compte avant de vous inscrire.</p>
+
+  <h2>Ce qui est enregistré</h2>
+  <ul>
+    <li>Votre adresse e-mail et votre prénom, ainsi que l’adresse et le prénom de l’autre parent quand vous l’invitez.</li>
+    <li>Ce que vous saisissez : prénoms des enfants, dépenses, revenus, pension, remboursements, réponses, échanges et justificatifs.</li>
+    <li>La date des e-mails envoyés et, si vous activez les notifications, l’identifiant technique de votre appareil.</li>
+  </ul>
+  <p>Votre appareil garde aussi une copie de l’espace, pour fonctionner sans connexion. Le bouton « Se déconnecter » l’efface.</p>
+  <p class="ap-tip"><strong>Un conseil :</strong> n’écrivez que le nécessaire. « Pharmacie » suffit, sans préciser le traitement, et vous pouvez masquer les détails médicaux d’un justificatif avant de le photographier.</p>
+
+  <h2>Où elles sont, et par où elles passent</h2>
+  <ul>
+    <li><strong>Supabase</strong> héberge la base de données et les justificatifs, à Zurich, en Suisse. L’Union européenne reconnaît à la Suisse un niveau de protection équivalent.</li>
+    <li><strong>Brevo</strong>, société française, envoie les e-mails : codes de connexion, invitations et rappels. Les rappels contiennent des prénoms, des libellés et des montants. Vous pouvez les désactiver dans les Réglages.</li>
+    <li><strong>GitHub</strong> héberge les pages de l’application, mais pas ce que vous y saisissez. Comme tout hébergeur, il reçoit votre adresse IP.</li>
+    <li><strong>Apple, Google, Mozilla ou Microsoft</strong>, selon votre navigateur, transmettent les notifications si vous les activez. Leur contenu est chiffré : ces services ne peuvent pas le lire.</li>
+  </ul>
+
+  <h2>Combien de temps elles sont gardées</h2>
+  <p>Tant que l’espace existe, y compris après sa fermeture : chacun peut avoir besoin de l’historique plus tard. C’est aussi pourquoi une dépense corrigée ou annulée reste visible.</p>
+
+  <h2>Récupérer ou faire effacer vos données</h2>
+  <p><strong>Pour les récupérer</strong>, téléchargez une sauvegarde complète depuis les Réglages, partie Documents. Faites-le régulièrement : ne comptez pas sur l’application comme seule copie.</p>
+  <p><strong>Pour les faire effacer</strong>, écrivez à <a href="mailto:maxime@open-freax.fr?subject=Effacer%20mon%20espace">maxime@open-freax.fr</a> depuis l’adresse de votre compte. Vous aurez une réponse sous un mois au plus.</p>
+  <ul>
+    <li>Si l’autre parent n’a pas encore rejoint l’espace, tout est effacé.</li>
+    <li>S’il l’a rejoint, l’historique est aussi le sien. Il est donc prévenu, pour pouvoir télécharger sa sauvegarde ou s’y opposer s’il a besoin de cet historique, par exemple pour une procédure en cours.</li>
+  </ul>
+  <p>L’effacement est définitif. Il concerne les deux comptes, les dépenses, les échanges et les justificatifs, mais pas les copies que l’un de vous a déjà téléchargées ni les e-mails déjà reçus.</p>
+  <p>Vous pouvez aussi demander à consulter ou à corriger vos données, ou vous opposer à leur utilisation. Si la réponse ne vous convient pas, vous pouvez saisir la <a href="https://www.cnil.fr/fr/plaintes" rel="noreferrer">CNIL</a>.</p>
+  <p>Vous avez reçu une invitation et ne souhaitez pas y donner suite ? Écrivez à la même adresse pour faire retirer la vôtre.</p>
+
+  <p class="ap-note">Dernière mise à jour : 29 décembre 2026.</p>
+</main>
+</body>
+</html>

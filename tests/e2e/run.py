@@ -44,6 +44,11 @@ with sync_playwright() as p:
     page.screenshot(path=f'{OUT}/01c-apercu-full.png', full_page=True)
     page.click('.ap-end a:has-text("Commencer")'); page.wait_for_selector('input[name=email]')
     print('Page « À quoi ça ressemble » OK')
+    # --- Page publique « Vos données » : depuis l'accueil, sans compte
+    page.click('.lp-foot a:has-text("Vos données")'); page.wait_for_selector('h1:has-text("Vos données")')
+    assert page.locator('a[href^="mailto:"]').count() == 2 and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.screenshot(path=f'{OUT}/01e-donnees.png', full_page=True)
+    page.click('.ap-top a:has-text("Retour")'); page.wait_for_selector('input[name=email]')
 
     # --- Parent A : connexion, MFA, création
     login('a@ex.fr')
