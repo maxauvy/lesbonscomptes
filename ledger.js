@@ -250,6 +250,27 @@ export function spendByCategory(items, { from = null, to = null } = {}) {
 }
 
 /**
+ * Dépenses de chaque mois, jusqu'au mois de `today` : `max` mois au plus, en partant
+ * du premier mois qui a une dépense. Mêmes règles que `spendByCategory`.
+ * @returns [{ key: 'AAAA-MM', total, bySlot: {1, 2} }]  du plus ancien au plus récent, mois vides compris.
+ */
+export function spendByMonth(items, today, max = 12) {
+  const key = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
+  const counted = items.filter((i) => i.kind === 'expense' && i.status !== 'contested');
+  if (!counted.length) return [];
+  const first = counted.reduce((a, i) => (i.spent_on < a ? i.spent_on : a), today).slice(0, 7);
+  const out = [];
+  let [y, m] = today.split('-').map(Number);
+  while (out.length < max && key(y, m) >= first) {
+    const k = key(y, m);
+    const { total, bySlot } = spendByCategory(counted, { from: `${k}-01`, to: `${k}-31` });
+    out.push({ key: k, total, bySlot });
+    m -= 1; if (!m) { m = 12; y -= 1; }
+  }
+  return out.reverse();
+}
+
+/**
  * Contenu d'un relevé sur une période (bornes AAAA-MM-JJ incluses ; `from`
  * null = depuis le début). Mêmes règles que le solde : seul ce qui est
  * validé compte ; en attente et « Pas d'accord » sont listés à part.

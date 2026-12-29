@@ -160,6 +160,41 @@ with sync_playwright() as p:
     g.wait_for_timeout(250); g.locator('.item-btn').nth(18).click(); y = top(g); g.keyboard.press('Escape'); assert top(g) == y
     print('Défilement OK')
 
+    # --- Bilan : par mois et par catégorie ; « retour » revient à la liste
+    m = start(390, 844)
+    # Un an d'historique, pour voir douze colonnes
+    m.evaluate("""() => { const db = JSON.parse(localStorage.fake_db); const base = db.entries.find((e) => e.kind === 'expense' && !e.supersedes && !e.voided_at);
+      ['2025-10', '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-08'].forEach((k, i) =>
+        db.entries.push({ ...base, id: crypto.randomUUID(), spent_on: `${k}-12`, amount_cents: 9000 + i * 2100, author: db.members[i % 2].user_id, description: `Ancienne ${k}` }));
+      localStorage.fake_db = JSON.stringify(db); }""")
+    m.reload(); m.wait_for_selector('nav.tabbar'); go(m, 'Dépenses'); assert m.locator('.chart').count() == 0
+    m.click('text=Voir le bilan'); assert m.locator('.chart').count() == 2 and tab(m) == 'Dépenses' and 'En moyenne' in m.inner_text('.mc-read')
+    cols = m.locator('.mc-col'); assert cols.count() == 12, cols.count()
+    m.screenshot(path=f'{OUT}/89-bilan.png', full_page=True)
+    # Graduations en face des lignes, et rien ne bouge quand on choisit un mois
+    mids = m.evaluate("(() => { const p = document.querySelector('.mc-stack').getBoundingClientRect(); return [...document.querySelectorAll('.mc-axis span')].map((s, i) => { const r = s.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - (p.top + p.height * i / 2)); }); })()")
+    assert max(mids) < 1.5, mids
+    plot_y = m.evaluate("document.querySelector('.mc-plot').getBoundingClientRect().top + scrollY")
+    nov = m.locator('.mc-col[aria-label^="Novembre"]'); nov.click(); assert abs(m.evaluate("document.querySelector('.mc-plot').getBoundingClientRect().top + scrollY") - plot_y) < 1; assert nov.get_attribute('aria-pressed') == 'true'
+    amount = m.inner_text('.mc-read strong').split(' : ')[1]
+    assert m.inner_text('.chart-month').startswith('Novembre') and amount == m.inner_text('.chart-total .amount'), amount      # les deux graphiques disent la même chose
+    m.mouse.move(5, 5); m.screenshot(path=f'{OUT}/90-bilan-mois.png', full_page=True)
+    m.click('.small-seg button:has-text("Tout")'); assert m.locator('.chart-month, .mc-col.on').count() == 0
+    back(m); assert m.locator('.chart').count() == 0 and tab(m) == 'Dépenses'; back(m); assert tab(m) == 'Accueil'
+    go(m, 'Dépenses'); m.click('.view-seg button:has-text("Bilan")'); go(m, 'Dépenses'); assert m.locator('.item').count() > 20      # l'onglet ramène à la liste
+    m.click('.view-seg button:has-text("Bilan")')
+    for s in m.locator('.table-view summary').all(): s.click()
+    for width in (320, 1080, 1440):
+        m.set_viewport_size({'width': width, 'height': 844}); m.wait_for_timeout(150)
+        for font in ('', 'Verdana, "DejaVu Sans"'):
+            m.evaluate('(f) => { document.body.style.fontFamily = f; }', font); m.wait_for_timeout(80)
+            out = m.evaluate("[...document.querySelectorAll('main *')].filter((e) => (!e.closest('table') && e.getBoundingClientRect().right > innerWidth + .5) || (e.matches('.mc-label') && e.getBoundingClientRect().width > e.parentNode.getBoundingClientRect().width + 1)).map((e) => `${e.className} ${e.textContent.slice(0, 20)}`)")
+            assert not out and m.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, font, out)
+        m.evaluate("document.body.style.fontFamily = ''; scrollTo(0, 0)"); m.screenshot(path=f'{OUT}/91-bilan-{width}.png')
+    assert m.locator('.pane').count() == 0; m.emulate_media(color_scheme='dark'); m.wait_for_timeout(300); m.screenshot(path=f'{OUT}/92-bilan-sombre.png')
+    m.locator('.cat summary').first.click(); m.click('.cat-go'); assert m.locator('table.journal').count() == 1 and m.locator('.pane .sheet').count() == 1
+    m.context.close(); print('Bilan OK')
+
     # --- Réglages : trois parties, chacune ouverte en haut, retrouvée après un détour, sans étape de retour
     go(g, 'Réglages'); part(g, 'Nos règles'); heads = {}
     for name in ('Nos règles', 'Documents', 'Mon compte'):

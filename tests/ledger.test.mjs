@@ -381,7 +381,7 @@ test('jeux de démo : parent 1, parent 2, puis parent 1 à nouveau importent tou
 });
 
 // ------------------------------------------------------------ dépenses par catégorie
-import { spendByCategory } from '../ledger.js';
+import { spendByCategory, spendByMonth } from '../ledger.js';
 
 test('spendByCategory : par catégorie et par payeur, contestées et virements exclus, période', () => {
   const items = [
@@ -397,6 +397,19 @@ test('spendByCategory : par catégorie et par payeur, contestées et virements e
   const dec = spendByCategory(items, { from: '2026-12-01', to: '2026-12-31' });
   assert.deepEqual(dec.rows.map((r) => [r.category, r.total]), [['Scolarité', 5000], ['Santé', 1000]]);
   assert.equal(spendByCategory([], {}).rows.length, 0);
+});
+
+test('spendByMonth : mois vides compris, à partir du premier mois, 12 au plus, année franchie', () => {
+  const e = (spent_on, amount_cents, authorSlot = 1, more = {}) => ({ kind: 'expense', category: 'Santé', status: 'accepted', spent_on, amount_cents, authorSlot, ...more });
+  const items = [e('2026-11-30', 3000), e('2026-11-02', 1000, 2, { status: 'pending' }), e('2027-01-31', 5000, 1, { refundedCents: 2000 }),
+    e('2026-09-01', 9999, 1, { status: 'contested' }), { ...e('2026-08-01', 7777), kind: 'settlement' }];
+  assert.deepEqual(spendByMonth(items, '2027-01-31'), [
+    { key: '2026-11', total: 4000, bySlot: { 1: 3000, 2: 1000 } },
+    { key: '2026-12', total: 0, bySlot: { 1: 0, 2: 0 } },
+    { key: '2027-01', total: 3000, bySlot: { 1: 3000, 2: 0 } }]);
+  const long = spendByMonth([e('2024-01-01', 100), ...items], '2027-01-31');
+  assert.deepEqual([long.length, long[0].key, long.at(-1).key], [12, '2026-02', '2027-01']);
+  assert.deepEqual(spendByMonth([], '2027-01-31'), []);
 });
 
 test('statusGroups : groupes vus par chaque parent, cohérents avec les soldes', () => {

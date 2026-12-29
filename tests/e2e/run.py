@@ -595,9 +595,10 @@ with sync_playwright() as p:
     kadd('7', 'Essence'); ksave(); assert 'children' not in kentries()[-1]
     kp.click('nav button:has-text("Dépenses")')
     assert 'Léa et Tom' in ktxt('.item:has-text("Manteaux")'), ktxt()
-    # Filtre : liste, résumé du mois et graphique.
+    # Filtre : liste, résumé du mois et bilan.
     kp.select_option('select[name=child]', 'Tom'); t = ktxt()
-    assert 'Manteaux' in t and 'Piscine' in t and 'Judo' not in t and 'Essence' not in t and '85,00 €' in ktxt('.month') and 'Tom' in ktxt('.chart h2'), t
+    assert 'Manteaux' in t and 'Piscine' in t and 'Judo' not in t and 'Essence' not in t and '85,00 €' in ktxt('.month'), t
+    kp.click('.view-seg button:has-text("Bilan")'); assert all('Tom' in x for x in kp.locator('.chart h2').all_inner_texts()) and '85,00 €' in ktxt('.chart-total'), ktxt(); kp.click('.view-seg button:has-text("Liste")')
     kp.screenshot(path=f'{OUT}/62-enfants-filtre.png')
     kp.select_option('select[name=child]', label='Non précisé'); t = ktxt(); assert 'Essence' in t and 'Piscine' not in t, t
     kp.select_option('select[name=child]', '')
