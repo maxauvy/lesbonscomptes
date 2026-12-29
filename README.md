@@ -216,7 +216,7 @@ Un parent ne peut avoir qu'un espace à la fois, même fermé. Rien n'est effac�
 
 ## Effacer un espace
 
-La page publique « Vos données » (`donnees.html`) indique à qui écrire pour faire effacer un espace. **Si vous installez votre propre copie, adaptez cette page** : contact, pays d'hébergement, services utilisés.
+La page publique « Vos données » (`donnees.html`) indique à qui écrire pour faire effacer un espace. **Si vous installez votre propre copie, adaptez cette page** : nom, contact, mention « en test » (aussi dans `testNotice`, `app.js`), pays d'hébergement, services utilisés.
 
 À la réception d'une demande (réponse sous un mois au plus) :
 1. Vérifiez qu'elle vient de l'adresse du compte. Si l'autre parent a rejoint l'espace, **prévenez-le** et laissez-lui le temps de télécharger sa sauvegarde ou de s'y opposer.

@@ -72,4 +72,5 @@
 .ap-prose a { color: var(--p1-text); font-weight: 600; }
 .ap-prose .ap-lead { font-size: 1.1rem; }
 .ap-prose .ap-tip { padding: .9rem 1.1rem; border-radius: var(--r-lg); background: var(--p1-soft); }
+.ap-prose .ap-tip > :last-child { margin-bottom: 0; }
 .ap-prose .ap-note { margin-top: 2rem; color: var(--muted); font-size: .85rem; }

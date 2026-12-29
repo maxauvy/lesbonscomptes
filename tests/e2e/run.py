@@ -45,6 +45,7 @@ with sync_playwright() as p:
     page.click('.ap-end a:has-text("Commencer")'); page.wait_for_selector('input[name=email]')
     print('Page « À quoi ça ressemble » OK')
     # --- Page publique « Vos données » : depuis l'accueil, sans compte
+    assert 'Application en test, sans garantie' in page.inner_text('.lp-hero')
     page.click('.lp-foot a:has-text("Vos données")'); page.wait_for_selector('h1:has-text("Vos données")')
     assert page.locator('a[href^="mailto:"]').count() == 2 and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=f'{OUT}/01e-donnees.png', full_page=True)
@@ -56,7 +57,7 @@ with sync_playwright() as p:
     assert page.locator('a[href^="otpauth://"]').count() == 0  # ordinateur : QR code, pas de lien
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
     page.wait_for_selector('text=Créer votre espace partagé'); shot('03-create')
-    page.fill('input[name=me]', 'Alice'); page.fill('input[name=pname]', 'Bob'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
+    assert page.locator('.test-notice').count() == 1; page.fill('input[name=me]', 'Alice'); page.fill('input[name=pname]', 'Bob'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
     # Première arrivée : visite guidée (6 bulles), une seule fois par appareil.
     page.wait_for_selector('.tour'); assert 'Bienvenue, Alice' in page.inner_text('.tour'); shot('04a-tour-start')
     titles = []

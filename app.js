@@ -584,6 +584,9 @@ function viewLogin() {
 // Page d'accueil : ce qu'est l'application, avant de donner son adresse. Le
 // formulaire reste en haut ; le reste se lit en faisant défiler.
 const dataLink = (text = 'Vos données : qui les voit, où elles sont') => h('a', { href: 'donnees.html' }, text);
+// Dit avant l'inscription, pas seulement dans la page « Vos données ».
+const testNotice = () => h('p', { class: 'muted small test-notice' }, h('strong', {}, 'Application en test, sans garantie. '),
+  'Un espace peut être suspendu ou effacé sans préavis : téléchargez régulièrement une sauvegarde. ', h('a', { href: 'donnees.html' }, 'En savoir plus'));
 function landing(form) {
   const step = (n, ic, title, text) => h('li', { class: 'lp-step' },
     h('span', { class: `lp-num p${n === 2 ? 2 : 1}`, 'aria-hidden': 'true' }, icon(ic, 20)),
@@ -595,7 +598,8 @@ function landing(form) {
       h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
       h('p', { class: 'lp-lead' }, 'Une application pensée pour les parents séparés. Chacun note ce qu’il a payé pour les enfants, l’autre parent valide, et vous savez toujours où vous en êtes.'),
       form,
-      h('p', { class: 'muted small' }, 'Vous n’avez pas de mot de passe à retenir : à chaque connexion, y compris la première, vous recevez un code par e-mail.')),
+      h('p', { class: 'muted small' }, 'Vous n’avez pas de mot de passe à retenir : à chaque connexion, y compris la première, vous recevez un code par e-mail.'),
+      testNotice()),
     // Avant de s'inscrire : la page « À quoi ça ressemble », annoncée par trois mini-écrans.
     h('a', { class: 'lp-preview', href: 'apercu.html' },
       h('span', { class: 'lp-thumbs', 'aria-hidden': 'true' },
@@ -609,7 +613,7 @@ function landing(form) {
         step(2, 'check', 'L’autre parent valide ou répond « Pas d’accord »', 'S’il est d’accord, il valide en un clic. Sinon, il explique pourquoi, et la dépense peut être corrigée.'),
         step(1, 'home', 'Les comptes restent à jour', 'Seules les dépenses validées sont prises en compte dans le solde. Et si vous avez une simple question sur une dépense, vous pouvez la poser sans la refuser.')),
       h('p', { class: 'lp-tour' }, h('a', { href: 'apercu.html' }, 'Voir un exemple en images'))),
-    h('section', { class: 'lp-block' }, h('h2', {}, 'Ce que l’application garantit'),
+    h('section', { class: 'lp-block' }, h('h2', {}, 'Les règles, les mêmes pour vous deux'),
       h('ul', { class: 'lp-promises' },
         h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Chacun valide ce que l’autre a noté. '), 'Il est impossible de valider ses propres dépenses.')),
         h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'L’historique est conservé. '), 'Si une dépense est corrigée ou annulée, l’ancienne version reste consultable. Vous voyez tous les deux exactement le même historique.')),
@@ -774,6 +778,7 @@ function viewCreate() {
     field('Si l’autre parent ne répond pas', h('select', { name: 'auto' },
       h('option', { value: 0 }, 'Tout valider à la main'), [7, 15, 30].map((d) => h('option', { value: d }, `Valider d’office après ${d} jours`))),
       'L’autre parent devra accepter cette proposition. Vous pourrez changer de règle ensemble plus tard, dans les Réglages.'),
+    testNotice(),
     h('p', { class: 'muted small' }, dataLink()),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Créer l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));
@@ -799,6 +804,7 @@ function viewJoin() {
     },
     field('Votre prénom (affiché à l’autre parent)', h('input', { name: 'me', required: true, maxlength: 40, autocomplete: 'given-name', value: inv.suggested_name || '' }),
       inv.suggested_name ? `C’est le prénom indiqué par ${inv.inviter_name}. Modifiez-le si besoin.` : null),
+    testNotice(),
     h('p', { class: 'muted small' }, dataLink()),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Rejoindre l’espace'),
     h('button', { type: 'button', class: 'btn link', onclick: () => S.sb.auth.signOut() }, 'Se déconnecter')));

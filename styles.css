@@ -661,3 +661,6 @@ details.more[open] > * + * { margin-top: 1rem; }
 }
 @media (min-width: 1080px) and (max-width: 1359px) { .journal .c-more { display: none; } }
 @media (min-width: 1360px) { .shell.wide.with-pane { grid-template-columns: 6.5rem minmax(0, 1fr) 26rem; } }
+
+/* Liens dans une petite note : couleurs de l’application, pas le bleu du navigateur (illisible en sombre). */
+.muted.small a { color: var(--me-text); font-weight: 600; }
