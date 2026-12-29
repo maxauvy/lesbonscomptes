@@ -5,7 +5,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
 const root = document.getElementById('admin');
 const IDLE = 30 * 60 * 1000;                       // déconnexion après 30 minutes sans activité
-const A = { screen: 'loading', msg: null, busy: false, email: '', factor: null, search: '', data: null };
+const A = { screen: 'loading', msg: null, busy: false, email: '', factor: null, search: '', data: null, space: null, ask: null, done: null };
 let sb;
 
 // Le texte passe toujours par des nœuds texte : une adresse ne peut pas devenir du HTML.
@@ -21,10 +21,25 @@ function h(tag, attrs = {}, ...kids) {
 }
 
 const ERR = {
+  fresh_code: 'Saisissez le code qui s’affiche en ce moment dans votre application de codes.',
+  erase_too_early: 'Le délai de 7 jours n’est pas encore écoulé.',
+  erase_scheduled: 'Un effacement est programmé : annulez-le d’abord.',
+  not_scheduled: 'Aucun effacement n’est programmé pour cet espace.',
+  not_confirmed: 'La confirmation a expiré. Recommencez.',
+  email_mismatch: 'Cette adresse n’est pas celle d’un parent de cet espace.',
+  'il reste': 'Des justificatifs n’ont pas pu être effacés, donc l’espace non plus. Réessayez.',
+  admin_account: 'Impossible : c’est le compte d’un administrateur.',
+  account_in_space: 'Ce compte appartient à un espace : effacez l’espace.',
+  account_unknown: 'Ce compte n’existe plus.',
+  space_unknown: 'Cet espace n’existe plus.',
+  space_suspended: 'Espace suspendu : rétablissez-le d’abord.',
+  invite_too_soon: 'Invitation déjà envoyée il y a peu. Réessayez dans quelques minutes.',
+  invite_not_configured: 'L’envoi d’e-mails n’est pas configuré (README, étape 6).',
+  no_invitation: 'Il n’y a pas d’invitation en attente.',
   not_admin: 'Ce compte n’est pas administrateur.',
   mfa_required: 'Le code de sécurité est nécessaire. Reconnectez-vous.',
   not_authenticated: 'Votre session a expiré. Reconnectez-vous.',
-  PGRST202: 'La base n’est pas à jour : passez la migration 020 (README, « Espace administrateur »).',
+  PGRST202: 'La base n’est pas à jour : passez les migrations 020 et 021 (README, « Espace administrateur »).',
   mfa_verification_failed: 'Ce code n’est pas le bon. Saisissez celui qui s’affiche en ce moment.',
   otp_expired: 'Ce code est faux ou a expiré.',
   over_email_send_rate_limit: 'Trop de codes demandés. Attendez quelques minutes.',
@@ -34,7 +49,7 @@ const fail = (e) => { A.msg = errText(e); };
 
 async function busy(fn) {
   if (A.busy) return;
-  A.busy = true; A.msg = null;
+  A.busy = true; A.msg = A.done = null;
   for (const b of root.querySelectorAll('button')) b.disabled = true;
   try { await fn(); } catch (e) { fail(e); } finally { A.busy = false; render(); }
 }
@@ -58,9 +73,11 @@ async function load() {
   const [o, s, l] = await Promise.all([sb.rpc('admin_overview'), sb.rpc('admin_spaces', { p_search: A.search }), sb.rpc('admin_lone_accounts')]);
   const error = o.error || s.error || l.error;
   if (error) { A.data = null; A.screen = String(error.message).includes('not_admin') ? 'denied' : 'error'; fail(error); return; }
-  A.data = { overview: o.data, spaces: s.data, lone: l.data, at: new Date() }; A.screen = 'main';
+  A.data = { overview: o.data, spaces: s.data, lone: l.data, at: new Date() };
+  if (A.space) A.space = s.data.rows.find((x) => x.id === A.space.id) || null;
+  A.screen = A.space ? 'space' : 'main';
 }
-async function signOut() { await sb.auth.signOut({ scope: 'local' }); Object.assign(A, { screen: 'login', data: null, factor: null, search: '', email: '' }); }
+async function signOut() { await sb.auth.signOut({ scope: 'local' }); Object.assign(A, { screen: 'login', data: null, factor: null, search: '', email: '', space: null, ask: null, done: null }); }
 
 const card = (...kids) => h('main', { class: 'adm-login card stack' }, h('p', { class: 'muted small' }, 'Les Bons Comptes · Administration'), ...kids);
 const message = () => (A.msg ? h('p', { class: 'adm-err', role: 'alert' }, A.msg) : null);
@@ -72,6 +89,18 @@ function form(label, attrs, submit, fn) {
 }
 const CODE = { inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,10}' };
 const digits = (v) => v.replace(/\s/g, '');
+
+// Vérifie un code sur chaque appareil enregistré. Sert à la connexion, puis avant chaque action irréversible.
+async function checkCode(v) {
+  const { data: f, error: e } = await sb.auth.mfa.listFactors();
+  if (e) throw e;
+  let error = { code: 'mfa_verification_failed', message: '' };
+  for (const { id } of f.totp.filter((x) => x.status === 'verified')) {
+    ({ error } = await sb.auth.mfa.challengeAndVerify({ factorId: id, code: digits(v) }));
+    if (error?.code !== 'mfa_verification_failed') break;
+  }
+  if (error) throw error;
+}
 
 const screens = {
   loading: () => card(h('p', {}, 'Chargement…')),
@@ -88,17 +117,7 @@ const screens = {
       await route();
     }), h('button', { type: 'button', class: 'btn link', onclick: () => { A.screen = 'login'; A.msg = null; render(); } }, 'Changer d’adresse')),
   code: () => card(h('h1', {}, 'Code de sécurité'), message(),
-    form('Code affiché par votre application de codes', CODE, 'Valider', async (v) => {
-      const { data: f, error: e } = await sb.auth.mfa.listFactors();
-      if (e) throw e;
-      let error;
-      for (const { id } of f.totp.filter((x) => x.status === 'verified')) {
-        ({ error } = await sb.auth.mfa.challengeAndVerify({ factorId: id, code: digits(v) }));
-        if (error?.code !== 'mfa_verification_failed') break;
-      }
-      if (error) throw error;
-      await route();
-    }), outBtn()),
+    form('Code affiché par votre application de codes', CODE, 'Valider', async (v) => { await checkCode(v); await route(); }), outBtn()),
   enroll: () => card(h('h1', {}, 'Sécuriser ce compte'), message(),
     h('p', {}, 'Scannez ce QR code avec votre application de codes, puis saisissez le code affiché.'),
     h('div', { class: 'qr' }, h('img', { src: A.factor.totp.qr_code, alt: 'QR code à scanner', width: 200, height: 200 })),
@@ -114,6 +133,7 @@ const screens = {
   error: () => card(h('h1', {}, 'Impossible d’afficher la page'), message(),
     h('button', { type: 'button', class: 'btn', onclick: () => busy(route) }, 'Réessayer'), outBtn()),
   main: viewMain,
+  space: viewSpace,
 };
 
 // ---------------------------------------------------------------- consultation
@@ -122,7 +142,7 @@ const size = (b) => (b >= 1e6 ? `${(b / 1e6).toLocaleString('fr-FR', { maximumFr
 const day = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'jamais');
 const stamp = (d) => new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const tile = (value, label, hint) => h('div', { class: 'adm-tile' }, h('strong', {}, value), h('span', {}, label), hint ? h('small', {}, hint) : null);
-const status = (s) => (s.ended_at ? 'Fermé' : s.parents.length < 2 ? 'En attente' : 'À deux');
+const status = (s) => (s.erase_after ? 'À effacer' : s.suspended_at ? 'Suspendu' : s.ended_at ? 'Fermé' : s.parents.length < 2 ? 'En attente' : 'À deux');
 
 function table(caption, heads, rows) {
   return h('table', { class: 'adm-table' }, h('caption', { class: 'adm-hidden' }, caption),
@@ -131,6 +151,80 @@ function table(caption, heads, rows) {
 }
 const more = (d) => (d.total > d.rows.length ? h('p', { class: 'muted small' }, `Les ${d.rows.length} premiers sur ${nb(d.total)}. Affinez la recherche pour voir les autres.`) : null);
 
+// ---------------------------------------------------------------- actions
+async function rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
+const act = (label, fn, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: () => busy(fn) }, label);
+const open = (label, ask, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: () => { A.ask = ask; A.msg = A.done = null; render(); } }, label);
+const done = async (text) => { A.ask = null; await load(); if (!A.msg) A.done = text; };
+const notified = (n, s) => (n === s.parents.length ? 'Les parents sont prévenus par e-mail.' : `Attention : ${s.parents.length - n} parent(s) n’ont pas pu être prévenus par e-mail. Écrivez-leur vous-même.`);
+
+// Les fichiers d'abord (l'accès s'ouvre pour une heure), l'espace ensuite : la base refuse s'il en reste.
+async function eraseSpace(id, email) {
+  const files = await rpc('admin_confirm_erase', { p_household: id, p_email: email });
+  for (let i = 0; i < files.length; i += 100) {
+    const { error } = await sb.storage.from('receipts').remove(files.slice(i, i + 100));
+    if (error) throw error;
+  }
+  await rpc('admin_erase', { p_household: id });
+}
+// Une question avant d'agir : ce qui va se passer, puis ce qu'il faut saisir.
+function ask({ title, text, email, code, submit, run }) {
+  return h('form', { class: 'stack adm-ask', onsubmit: (ev) => {
+    ev.preventDefault(); const fd = new FormData(ev.target);
+    busy(async () => { if (code) await checkCode(String(fd.get('code'))); await run(String(fd.get('email') || '').trim()); });
+  } }, h('h3', {}, title), h('p', {}, text),
+  email ? h('label', { class: 'adm-field' }, h('span', {}, 'Retapez l’adresse d’un des parents'), h('input', { name: 'email', type: 'email', required: true, autocomplete: 'off', autofocus: true })) : null,
+  code ? h('label', { class: 'adm-field' }, h('span', {}, 'Code affiché par votre application de codes'), h('input', { name: 'code', required: true, ...CODE, autofocus: !email })) : null,
+  h('div', { class: 'adm-row' }, h('button', { class: 'btn danger' }, submit), h('button', { type: 'button', class: 'btn link', onclick: () => { A.ask = A.msg = null; render(); } }, 'Annuler')));
+}
+const ASK = {
+  schedule: (s) => ({ title: 'Programmer l’effacement ?', submit: 'Programmer', text: 'L’espace passe en lecture seule et les parents reçoivent un e-mail. Vous pourrez l’effacer dans 7 jours, ou annuler d’ici là.',
+    run: async () => done(`Effacement programmé. ${notified(await rpc('admin_schedule_erase', { p_household: s.id }), s)}`) }),
+  now: (s) => ({ title: 'Effacer tout de suite ?', submit: 'Effacer définitivement', email: true, code: true, text: 'À réserver à un espace de test : personne n’est prévenu, et rien ne pourra être récupéré.',
+    run: async (email) => {
+      if (!s.parents.some((p) => p.toLowerCase() === email.toLowerCase())) throw { message: 'email_mismatch' };
+      if (!s.erase_after) {
+        await rpc('admin_schedule_erase', { p_household: s.id, p_now: true });
+        s.erase_after = s.suspended_at = new Date().toISOString();       // si la suite échoue, on pourra reprendre ici
+      }
+      await eraseSpace(s.id, email); A.space = null; await done('Espace effacé.');
+    } }),
+  erase: (s) => ({ title: 'Effacer définitivement ?', submit: 'Effacer définitivement', email: true, code: true, text: `Les ${s.parents.length > 1 ? 'deux comptes' : 'données du compte'}, ${nb(s.entries)} écritures, ${nb(s.threads)} échanges et ${nb(s.files)} justificatifs seront perdus. Rien ne pourra être récupéré.`,
+    run: async (email) => { await eraseSpace(s.id, email); A.space = null; await done('Espace effacé.'); } }),
+  mfa: (s, email) => ({ title: `Réinitialiser le code de sécurité de ${email} ?`, submit: 'Réinitialiser', code: true, text: 'À faire seulement si cette personne a perdu son téléphone, et après avoir vérifié que la demande vient bien d’elle, par un autre moyen que l’e-mail. Elle sera déconnectée partout, et prévenue par e-mail.',
+    run: async () => { const ok = await rpc('admin_reset_mfa', { p_email: email }); await done(`Code réinitialisé. ${ok ? 'La personne est prévenue par e-mail.' : 'L’e-mail n’a pas pu partir : prévenez-la vous-même.'}`); } }),
+  account: (_, email) => ({ title: `Effacer le compte ${email} ?`, submit: 'Effacer ce compte', code: true, text: 'Ce compte n’a pas d’espace. La personne pourra s’inscrire de nouveau.',
+    run: async () => { await rpc('admin_erase_account', { p_email: email }); await done('Compte effacé.'); } }),
+};
+const doneNote = () => (A.done ? h('p', { class: 'adm-ok', role: 'status' }, A.done) : null);
+const asking = () => (A.ask ? ask(ASK[A.ask[0]](A.space, A.ask[1])) : null);
+
+function viewSpace() {
+  const s = A.space;
+  const ready = s.erase_after && new Date(s.erase_after) <= new Date();
+  return h('main', { class: 'adm-page adm-narrow' },
+    h('div', {}, h('button', { type: 'button', class: 'btn link adm-back', onclick: () => { A.space = A.ask = A.msg = A.done = null; A.screen = 'main'; render(); } }, '‹ Tous les espaces')),
+    h('h1', {}, s.parents.join(' et ')), message(), doneNote(),
+    h('section', { class: 'panel' }, h('dl', { class: 'adm-dl' }, [
+      ['État', s.erase_after ? `Suspendu, effacement ${ready ? 'possible depuis' : 'prévu à partir'} ${ready ? 'le' : 'du'} ${day(s.erase_after)}` : s.suspended_at ? `Suspendu depuis le ${day(s.suspended_at)}` : status(s)],
+      ['Créé le', day(s.created_at)], ['Dernière activité', day(s.last_activity)],
+      ['Contenu', `${nb(s.entries)} écritures, ${nb(s.threads)} échanges, ${nb(s.files)} justificatifs`],
+      s.invited ? ['Personne invitée', s.invited] : null].filter(Boolean).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))),
+    A.ask ? h('section', { class: 'panel' }, asking()) : [
+      h('section', { class: 'panel stack' }, h('h2', {}, 'Dépanner'),
+        s.invited && !s.suspended_at ? act(`Renvoyer l’invitation à ${s.invited}`, async () => { await rpc('admin_resend_invitation', { p_household: s.id }); await done('Invitation renvoyée.'); }) : null,
+        s.parents.map((p) => open(`Téléphone perdu : réinitialiser le code de ${p}`, ['mfa', p]))),
+      h('section', { class: 'panel stack' }, h('h2', {}, 'Suspendre ou effacer'),
+        s.erase_after ? [
+          act('Annuler l’effacement et rétablir l’espace', async () => done(`Effacement annulé. ${notified(await rpc('admin_cancel_erase', { p_household: s.id }), s)}`)),
+          ready ? open('Effacer définitivement', ['erase'], 'btn danger') : h('p', { class: 'muted small' }, `Vous pourrez l’effacer à partir du ${day(s.erase_after)}. Rien ne s’efface tout seul.`),
+        ] : [
+          act(s.suspended_at ? 'Rétablir l’espace' : 'Suspendre (lecture seule)', async () => { await rpc('admin_suspend', { p_household: s.id, p_suspend: !s.suspended_at }); await done(s.suspended_at ? 'Espace rétabli.' : 'Espace suspendu. Les parents le voient en ouvrant l’application.'); }),
+          open('Programmer l’effacement (7 jours)', ['schedule'], 'btn danger'),
+          open('Effacer tout de suite (espace de test)', ['now'], 'btn link'),
+        ])]);
+}
+
 function viewMain() {
   const { overview: o, spaces, lone, at } = A.data;
   const max = Math.max(1, ...o.weeks.map((w) => w.n));
@@ -138,7 +232,7 @@ function viewMain() {
   return h('main', { class: 'adm-page' },
     h('header', { class: 'adm-top' }, h('h1', {}, 'Administration'),
       h('div', {}, h('button', { type: 'button', class: 'btn', onclick: () => busy(load) }, 'Actualiser'), outBtn())),
-    h('p', { class: 'muted small' }, `${A.email} · chiffres de ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`), message(),
+    h('p', { class: 'muted small' }, `${A.email} · chiffres de ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`), message(), doneNote(),
 
     h('section', { class: 'panel' }, h('h2', {}, 'Vue d’ensemble'), h('div', { class: 'adm-tiles' },
       tile(nb(o.accounts), 'comptes', `dont ${nb(lone.total)} sans espace`),
@@ -162,13 +256,16 @@ function viewMain() {
     h('section', { class: 'panel' }, h('h2', {}, `Espaces (${nb(spaces.total)})`),
       h('form', { class: 'adm-search', role: 'search', onsubmit: (ev) => { ev.preventDefault(); A.search = String(new FormData(ev.target).get('q')).trim(); busy(load); } },
         h('input', { type: 'search', name: 'q', value: A.search, placeholder: 'Adresse d’un parent', 'aria-label': 'Rechercher par adresse', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Rechercher')),
-      spaces.rows.length ? table('Espaces', ['Parents', 'État', 'Créé le', 'Dernière activité', 'Écritures', 'Échanges', 'Justificatifs'], spaces.rows.map((s) => [
+      spaces.rows.length ? table('Espaces', ['Parents', 'État', 'Créé le', 'Dernière activité', 'Écritures', 'Échanges', 'Justificatifs', 'Actions'], spaces.rows.map((s) => [
         [...s.parents.map((p) => h('div', {}, p)), s.invited ? h('div', { class: 'muted small' }, `${s.invited} (${s.invited_at ? `invitation envoyée le ${day(s.invited_at)}` : 'invitation non envoyée par e-mail'})`) : null],
-        status(s), day(s.created_at), day(s.last_activity), nb(s.entries), nb(s.threads), s.files ? `${nb(s.files)} (${size(s.bytes)})` : '0']))
+        status(s), day(s.created_at), day(s.last_activity), nb(s.entries), nb(s.threads), s.files ? `${nb(s.files)} (${size(s.bytes)})` : '0',
+        h('button', { type: 'button', class: 'btn adm-small', 'aria-label': `Gérer l’espace de ${s.parents.join(' et ')}`, onclick: () => { Object.assign(A, { space: s, ask: null, msg: null, done: null, screen: 'space' }); render(); scrollTo(0, 0); } }, 'Gérer')]))
         : h('p', { class: 'muted' }, A.search ? 'Aucun espace pour cette adresse.' : 'Aucun espace pour l’instant.'), more(spaces)),
 
     h('section', { class: 'panel' }, h('h2', {}, `Comptes sans espace (${nb(lone.total)})`),
-      lone.rows.length ? table('Comptes sans espace', ['Adresse', 'Créé le', 'Dernière connexion'], lone.rows.map((u) => [u.email, day(u.created_at), day(u.last_sign_in_at)]))
+      A.ask ? asking() : null,
+      lone.rows.length ? table('Comptes sans espace', ['Adresse', 'Créé le', 'Dernière connexion', 'Actions'], lone.rows.map((u) => [u.email, day(u.created_at), day(u.last_sign_in_at),
+        h('button', { type: 'button', class: 'btn adm-small', 'aria-label': `Effacer le compte ${u.email}`, onclick: () => { A.ask = ['account', u.email]; A.msg = A.done = null; render(); } }, 'Effacer')]))
         : h('p', { class: 'muted' }, 'Aucun.'), more(lone)),
 
     h('details', { class: 'panel' }, h('summary', {}, 'Journal de l’administration'),

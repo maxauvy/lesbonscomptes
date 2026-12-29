@@ -43,5 +43,42 @@ with sync_playwright() as p:
         assert g.input_value('input[type=search]') == 'CAMILLE'
         g.fill('input[type=search]', 'personne'); g.click('button:has-text("Rechercher")'); g.wait_for_selector('text=Aucun espace pour cette adresse')
         g.context.close()
+
+    # --- Agir : suspendre, programmer, annuler, dépanner, effacer
+    g = start('admin@exemple.fr', 390); g.wait_for_selector('.adm-tiles')
+    manage = lambda who: g.click(f'button[aria-label^="Gérer l’espace de {who}"]')
+    manage('camille'); g.wait_for_selector('h1:has-text("camille@exemple.fr et julien@exemple.fr")'); g.screenshot(path=f'{OUT}/111-admin-espace.png', full_page=True)
+    g.click('button:has-text("Suspendre (lecture seule)")'); g.wait_for_selector('.adm-ok:has-text("Espace suspendu")'); g.click('button:has-text("Rétablir l’espace")'); g.wait_for_selector('.adm-ok:has-text("rétabli")')
+    g.click('button:has-text("Programmer l’effacement")'); g.click('.adm-ask button:has-text("Programmer")'); g.wait_for_selector('.adm-ok:has-text("Les parents sont prévenus")')
+    assert g.locator('button:has-text("Effacer définitivement")').count() == 0 and 'Rien ne s’efface tout seul' in g.inner_text('main')
+    g.click('button:has-text("Annuler l’effacement")'); g.wait_for_selector('.adm-ok:has-text("annulé")')
+    g.click('button:has-text("réinitialiser le code de julien")'); g.fill('input[name=code]', '000000'); g.click('.adm-ask button:has-text("Réinitialiser")'); g.wait_for_selector('.adm-err:has-text("pas le bon")')
+    g.fill('input[name=code]', '654321'); g.click('.adm-ask button:has-text("Réinitialiser")'); g.wait_for_selector('.adm-ok:has-text("Code réinitialisé")')
+    g.click('.adm-back'); manage('sasha'); g.click('button:has-text("Renvoyer l’invitation à alex")'); g.wait_for_selector('.adm-ok:has-text("renvoyée")')
+    # Effacer : la mauvaise adresse ne suspend même pas l'espace, la bonne efface fichiers puis espace.
+    g.click('button:has-text("Effacer tout de suite")'); g.fill('input[name=email]', 'camille@exemple.fr'); g.fill('input[name=code]', '654321'); g.screenshot(path=f'{OUT}/112-admin-effacer.png', full_page=True)
+    g.click('.adm-ask button:has-text("Effacer définitivement")'); g.wait_for_selector('.adm-err:has-text("pas celle d’un parent")'); assert 'Suspendu' not in g.inner_text('.adm-dl')
+    g.fill('input[name=email]', 'sasha.dupont-lemaire@exemple.fr'); g.fill('input[name=code]', '654321'); g.click('.adm-ask button:has-text("Effacer définitivement")')
+    g.wait_for_selector('.adm-ok:has-text("Espace effacé")'); g.wait_for_selector('h2:has-text("Espaces (2)")')
+    g.click('button[aria-label^="Effacer le compte"]'); g.fill('input[name=code]', '654321'); g.click('.adm-ask button:has-text("Effacer ce compte")'); g.wait_for_selector('h2:has-text("Comptes sans espace (0)")')
+    assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'); g.context.close(); print('Actions OK')
+
+    # --- Côté parent : espace suspendu, puis effacement programmé
+    for w in (390, 1200):
+        g = b.new_context(viewport={'width': w, 'height': 844}, locale='fr-FR', timezone_id='Europe/Paris', service_workers='block').new_page()
+        g.on('pageerror', lambda e: errors.append(str(e))); g.goto(BASE.replace('admin.html', ''))
+        g.fill('input[name=email]', 'camille@exemple.fr'); g.click('button:has-text("Recevoir un code")'); g.fill('input[name=code]', '123456'); g.click('button:has-text("Se connecter")')
+        g.wait_for_selector('text=Code de sécurité'); g.fill('input[name=code]', '654321'); g.click('button:has-text("Valider")'); g.wait_for_selector('nav.tabbar')
+        g.evaluate('''() => { const d = JSON.parse(localStorage.fake_db); const id = d.members[0].household_id; let r = d.households.find((x) => x.id === id);
+          if (!r) d.households.push(r = { id }); Object.assign(r, { suspended_at: '2026-12-29T10:00:00Z', erase_after: '2027-01-05T10:00:00Z' });
+          d.members.forEach((m) => { localStorage['toured:' + m.user_id] = 'true'; }); localStorage.fake_db = JSON.stringify(d); }''')
+        g.reload(); g.wait_for_selector('.suspended-card:has-text("sera effacé définitivement à partir du")'); g.wait_for_timeout(300); g.screenshot(path=f'{OUT}/113-suspendu-{w}.png')
+        assert g.locator('.tab-add, section.todo').count() == 0 and g.locator('button:text-is("Valider"), button:has-text("Tout valider"), button:has-text("Noter un remboursement")').count() == 0, g.inner_text('#app')
+        g.click('nav button:has-text("Dépenses")'); w < 1080 and g.locator('.item-btn').first.click(); g.wait_for_selector('.closed-note:has-text("suspendu")'); g.keyboard.press('Escape')
+        g.click('nav button:has-text("Échanges")'); assert g.locator('button:has-text("Poser une question")').count() == 0 and 'suspendu' in g.inner_text('#app')
+        g.click('nav button:has-text("Réglages")'); g.click('.set-seg button:has-text("Nos règles")'); assert g.locator('fieldset.rules[disabled]').count() == 1
+        g.click('.set-seg button:has-text("Documents")'); assert g.locator('button:has-text("Sauvegarde")').count() > 0 and g.locator('text=Importer un CSV').count() == 0
+        g.context.close()
+    print('Espace suspendu OK')
     assert not errors, errors
     print('Consultation OK\nERRORS: none'); b.close()
