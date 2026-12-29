@@ -504,6 +504,7 @@ async function submitRow(t, row) {
 
 // ---------------------------------------------------------------- vues : écrans d'accès
 function card(...kids) { return h('main', { class: 'card narrow' }, ...kids); }
+const wideCard = (...kids) => h('main', { class: 'card narrow roomy' }, ...kids);       // deux colonnes sur grand écran
 function field(label, input, hint) {
   return h('label', { class: 'field' }, h('span', { class: 'lbl' }, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
 }
@@ -599,12 +600,13 @@ function landing(form) {
   const faq = (q, ...a) => h('details', { class: 'lp-faq' }, h('summary', {}, q), h('p', {}, ...a));
   return h('main', { class: 'landing narrow' },
     h('section', { class: 'card lp-hero' },
-      h('div', { class: 'lp-brand' }, logoMark(96), h('strong', {}, 'Les Bons Comptes')),
-      h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
-      h('p', { class: 'lp-lead' }, 'Une application pensée pour les parents séparés. Chacun note ce qu’il a payé pour les enfants, l’autre parent valide, et vous savez toujours où vous en êtes.'),
-      form,
-      h('p', { class: 'muted small' }, 'Vous n’avez pas de mot de passe à retenir : à chaque connexion, y compris la première, vous recevez un code par e-mail.'),
-      testNotice()),
+      h('div', { class: 'lp-pitch' },
+        h('div', { class: 'lp-brand' }, logoMark(96), h('strong', {}, 'Les Bons Comptes')),
+        h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
+        h('p', { class: 'lp-lead' }, 'Une application pensée pour les parents séparés. Chacun note ce qu’il a payé pour les enfants, l’autre parent valide, et vous savez toujours où vous en êtes.')),
+      h('div', { class: 'lp-form' }, h('h2', { class: 'lp-form-title' }, 'Se connecter ou s’inscrire'), form,
+        h('p', { class: 'muted small' }, 'Vous n’avez pas de mot de passe à retenir : à chaque connexion, y compris la première, vous recevez un code par e-mail.'),
+        testNotice())),
     // Avant de s'inscrire : la page « À quoi ça ressemble », annoncée par trois mini-écrans.
     h('a', { class: 'lp-preview', href: 'apercu.html' },
       h('span', { class: 'lp-thumbs', 'aria-hidden': 'true' },
@@ -612,24 +614,24 @@ function landing(form) {
       h('span', { class: 'lp-preview-text' }, h('strong', {}, 'Voir à quoi ça ressemble'),
         h('span', {}, 'Suivez deux parents pendant un mois, en 7 étapes illustrées.')),
       h('span', { class: 'lp-preview-go', 'aria-hidden': 'true' }, '›')),
-    h('section', { class: 'lp-block' }, h('h2', {}, 'Comment ça marche'),
+    h('section', { class: 'lp-block lp-how' }, h('h2', {}, 'Comment ça marche'),
       h('ol', { class: 'lp-steps' },
         step(1, 'plus', 'Chacun note ce qu’il a payé', 'Cantine, pharmacie, judo… Il suffit d’indiquer le montant et à quoi il correspond. Si vous remboursez l’autre parent, vous le notez de la même façon.'),
         step(2, 'check', 'L’autre parent valide ou répond « Pas d’accord »', 'S’il est d’accord, il valide en un clic. Sinon, il explique pourquoi, et la dépense peut être corrigée.'),
         step(1, 'home', 'Les comptes restent à jour', 'Seules les dépenses validées sont prises en compte dans le solde. Et si vous avez une simple question sur une dépense, vous pouvez la poser sans la refuser.')),
       h('p', { class: 'lp-tour' }, h('a', { href: 'apercu.html' }, 'Voir un exemple en images'))),
-    h('section', { class: 'lp-block' }, h('h2', {}, 'Les règles, les mêmes pour vous deux'),
+    h('section', { class: 'lp-block lp-rules' }, h('h2', {}, 'Les règles, les mêmes pour vous deux'),
       h('ul', { class: 'lp-promises' },
         h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Chacun valide ce que l’autre a noté. '), 'Il est impossible de valider ses propres dépenses.')),
         h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'L’historique est conservé. '), 'Si une dépense est corrigée ou annulée, l’ancienne version reste consultable. Vous voyez tous les deux exactement le même historique.')),
         h('li', {}, icon('check', 18), h('span', {}, h('strong', {}, 'Vos données restent entre vous deux. '), 'L’application est gratuite et sans publicité. Vos données ne sont jamais revendues, et vous pouvez les exporter quand vous voulez.')))),
-    h('section', { class: 'lp-block' }, h('h2', {}, 'L’inscription, étape par étape'),
+    h('section', { class: 'lp-block lp-join' }, h('h2', {}, 'L’inscription, étape par étape'),
       h('ol', { class: 'lp-signup' },
         h('li', {}, h('strong', {}, 'Votre adresse e-mail'), ', pour recevoir un code à 6 chiffres.'),
         h('li', {}, h('strong', {}, 'Un code de sécurité'), ' avec l’application gratuite Google Authenticator. L’installation prend environ deux minutes et ne se fait qu’une fois. Ainsi, même si quelqu’un accédait à votre boîte mail, il ne pourrait pas valider de dépenses à votre place.'),
         h('li', {}, h('strong', {}, 'Votre espace'), ', avec votre prénom, celui de l’autre parent et son adresse e-mail. Vous pouvez commencer sans attendre son inscription.')),
       h('p', { class: 'muted small' }, 'Ensuite, vous restez connecté sur cet appareil.')),
-    h('section', { class: 'lp-block' }, h('h2', {}, 'Questions fréquentes'),
+    h('section', { class: 'lp-block lp-faqs' }, h('h2', {}, 'Questions fréquentes'),
       faq('Et si l’autre parent ne répond pas ?', 'Les dépenses qu’il n’a pas encore validées restent « en attente », et vous le voyez tous les deux. Il reçoit un rappel par e-mail tous les 3 jours. Vous pouvez aussi convenir ensemble que les dépenses restées sans réponse seront validées automatiquement au bout de 7, 15 ou 30 jours.'),
       faq('Et s’il n’est pas d’accord ?', 'Il répond « Pas d’accord » et explique pourquoi. La dépense n’est alors pas comptée dans le solde. Vous pouvez en discuter dans l’application, puis la corriger ou l’annuler.'),
       faq('Et si je change de téléphone ?', 'Le plus simple est de prévoir le coup en ajoutant un second appareil dans les Réglages. Sinon, la personne qui gère l’application peut réinitialiser votre code de sécurité. Vous aurez toujours besoin du code reçu par e-mail pour vous reconnecter.'),
@@ -679,7 +681,7 @@ function viewMfaEnroll() {
   const f = c.factor;
   const uri = f && /^otpauth:\/\//.test(f.totp.uri || '') ? f.totp.uri : null;
   const store = AUTH_APP[platform()];
-  return card(brand(), h('h1', {}, 'Sécuriser votre compte'),
+  return wideCard(brand(), h('div', { class: 'enroll' }, h('div', {}, h('h1', {}, 'Sécuriser votre compte'),
     h('p', {}, 'Cette étape prend environ 2 minutes et ne se fait qu’une fois. Ensuite, vous restez connecté sur ce téléphone.'),
     h('p', { class: 'muted' }, 'Ainsi, personne ne peut se connecter à votre place, même en ayant accès à votre boîte mail : il faut aussi un code qui ne s’affiche que sur votre téléphone.'),
     h('ol', { class: 'steps big-steps' },
@@ -688,8 +690,8 @@ function viewMfaEnroll() {
         h('span', { class: 'hint block' }, 'Vous avez déjà une application de ce type (Microsoft Authenticator, 2FAS…) ? Elle convient aussi.')),
       h('li', {}, h('strong', {}, MOBILE ? 'Appuyez sur le bouton ci-dessous' : 'Scannez ce QR code avec l’application'),
         MOBILE ? '. L’application s’ouvre et enregistre le compte.' : ' (bouton « + », puis « Scanner un QR code »).'),
-      h('li', {}, h('strong', {}, 'Revenez ici'), ' et saisissez le code à 6 chiffres affiché par l’application.')),
-    !f ? h('p', { class: 'muted' }, 'Préparation…')
+      h('li', {}, h('strong', {}, 'Revenez ici'), ' et saisissez le code à 6 chiffres affiché par l’application.'))),
+    h('div', {}, !f ? h('p', { class: 'muted' }, 'Préparation…')
       : MOBILE
         ? [uri ? h('a', { class: 'btn primary', href: uri }, 'Ouvrir mon application de codes') : null,
           h('details', {}, h('summary', {}, 'Ça ne marche pas ? Saisir la clé à la main'),
@@ -714,7 +716,7 @@ function viewMfaEnroll() {
       },
     }, field('Code à 6 chiffres affiché par l’application', h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9 ]{6,8}', required: true }), 'Le code change toutes les 30 secondes : saisissez celui qui s’affiche en ce moment.'),
     h('button', { class: 'btn primary', disabled: S.busy }, 'Activer'),
-    c.returnTo ? h('button', { type: 'button', class: 'btn link', onclick: () => { forgetPendingFactor(); S.sb.auth.mfa.unenroll({ factorId: f.id }); show('main'); } }, 'Annuler') : null) : null);
+    c.returnTo ? h('button', { type: 'button', class: 'btn link', onclick: () => { forgetPendingFactor(); S.sb.auth.mfa.unenroll({ factorId: f.id }); show('main'); } }, 'Annuler') : null) : null)));
 }
 
 function viewMfaChallenge() {
@@ -747,11 +749,11 @@ function viewMfaChallenge() {
 }
 
 function viewCreate() {
-  return card(brand(), h('h1', {}, 'Créer votre espace partagé'),
+  return wideCard(brand(), h('h1', {}, 'Créer votre espace partagé'),
     h('p', {}, 'Vous êtes le premier parent à vous connecter. Indiquez l’adresse e-mail de l’autre parent : lui seul pourra rejoindre l’espace, après avoir confirmé son adresse avec un code. Personne d’autre n’y aura accès.'),
     h('p', { class: 'muted' }, 'Vous pouvez commencer tout de suite. L’autre parent validera vos dépenses quand il vous aura rejoint.'),
     h('form', {
-      class: 'stack',
+      class: 'stack create-form',
       onsubmit: (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.target);

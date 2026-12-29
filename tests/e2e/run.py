@@ -44,6 +44,12 @@ with sync_playwright() as p:
     page.screenshot(path=f'{OUT}/01c-apercu-full.png', full_page=True)
     page.click('.ap-end a:has-text("Commencer")'); page.wait_for_selector('input[name=email]')
     print('Page « À quoi ça ressemble » OK')
+    # --- Grand écran : présentation et connexion côte à côte ; sur téléphone, l'une sous l'autre
+    side = lambda: page.evaluate("(() => { const [a, b] = ['.lp-pitch', '.lp-form'].map((s) => document.querySelector(s).getBoundingClientRect()); return b.left >= a.right && b.top < a.bottom; })()")
+    phone = page.viewport_size; assert not side()
+    for w in (900, 1100, 1440, 1920):
+        page.set_viewport_size({'width': w, 'height': 900}); assert side() and page.evaluate('document.documentElement.scrollWidth <= innerWidth'), w
+    page.set_viewport_size(phone)
     # --- Page publique « Vos données » : depuis l'accueil, sans compte
     assert 'Application en test, sans garantie' in page.inner_text('.lp-hero')
     page.click('.lp-foot a:has-text("Vos données")'); page.wait_for_selector('h1:has-text("Vos données")')

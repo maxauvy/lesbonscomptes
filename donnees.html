@@ -24,7 +24,18 @@
   <a class="ap-start" href="./">Retour</a>
 </header>
 
-<main class="ap-wrap ap-prose">
+<div class="ap-wrap ap-read">
+  <nav class="ap-toc" aria-label="Sur cette page">
+    <ul>
+      <li><a href="#test">Application en test</a></li>
+      <li><a href="#voir">Qui peut les voir</a></li>
+      <li><a href="#enregistre">Ce qui est enregistré</a></li>
+      <li><a href="#ou">Où elles sont</a></li>
+      <li><a href="#duree">Combien de temps</a></li>
+      <li><a href="#effacer">Récupérer ou effacer</a></li>
+    </ul>
+  </nav>
+<main class="ap-prose">
   <h1>Vos données</h1>
   <p class="ap-lead">Les Bons Comptes est géré bénévolement par Maxime Auvy, un particulier. L’application est gratuite, sans publicité et sans outil de mesure d’audience. Vos données ne sont ni vendues, ni utilisées à autre chose qu’à faire fonctionner l’application.</p>
   <p>Pour toute question ou demande : <a href="mailto:maxime@open-freax.fr">maxime@open-freax.fr</a>.</p>
@@ -34,14 +45,14 @@
     <p>Un espace, ou toute l’application, peut être suspendu ou effacé à tout moment, sans préavis. <strong>Téléchargez régulièrement une sauvegarde</strong> et gardez vos justificatifs d’origine.</p>
   </div>
 
-  <h2>Qui peut voir vos données</h2>
+  <h2 id="voir">Qui peut voir vos données</h2>
   <ul>
     <li><strong>Vous et l’autre parent</strong>, à égalité : vous voyez tous les deux tout ce qui est dans votre espace. Les autres utilisateurs n’y ont pas accès.</li>
     <li><strong>La personne qui gère l’application</strong> a techniquement accès à la base de données, justificatifs compris. Vos données ne sont pas chiffrées de façon à l’en empêcher. Sa page d’administration ne montre que des adresses, des dates et des comptages, et garde la trace de chaque action. Elle s’engage à ne consulter le reste que pour résoudre un problème ou répondre à votre demande.</li>
   </ul>
   <p>Si cette personne est l’autre parent ou un de ses proches, tenez-en compte avant de vous inscrire.</p>
 
-  <h2>Ce qui est enregistré</h2>
+  <h2 id="enregistre">Ce qui est enregistré</h2>
   <ul>
     <li>Votre adresse e-mail et votre prénom, ainsi que l’adresse et le prénom de l’autre parent quand vous l’invitez.</li>
     <li>Ce que vous saisissez : prénoms des enfants, dépenses, revenus, pension, remboursements, réponses, échanges et justificatifs.</li>
@@ -50,7 +61,7 @@
   <p>Votre appareil garde aussi une copie de l’espace, pour fonctionner sans connexion. Le bouton « Se déconnecter » l’efface.</p>
   <p class="ap-tip"><strong>Un conseil :</strong> n’écrivez que le nécessaire. « Pharmacie » suffit, sans préciser le traitement, et vous pouvez masquer les détails médicaux d’un justificatif avant de le photographier.</p>
 
-  <h2>Où elles sont, et par où elles passent</h2>
+  <h2 id="ou">Où elles sont, et par où elles passent</h2>
   <ul>
     <li><strong>Supabase</strong> héberge la base de données et les justificatifs, à Zurich, en Suisse. L’Union européenne reconnaît à la Suisse un niveau de protection équivalent.</li>
     <li><strong>Brevo</strong>, société française, envoie les e-mails : codes de connexion, invitations et rappels. Les rappels contiennent des prénoms, des libellés et des montants. Vous pouvez les désactiver dans les Réglages.</li>
@@ -58,10 +69,10 @@
     <li><strong>Apple, Google, Mozilla ou Microsoft</strong>, selon votre navigateur, transmettent les notifications si vous les activez. Leur contenu est chiffré : ces services ne peuvent pas le lire.</li>
   </ul>
 
-  <h2>Combien de temps elles sont gardées</h2>
+  <h2 id="duree">Combien de temps elles sont gardées</h2>
   <p>En principe, tant que l’espace existe, y compris après sa fermeture : chacun peut avoir besoin de l’historique plus tard. C’est aussi pourquoi une dépense corrigée ou annulée reste visible. Mais pendant la phase de test, rien ne garantit cette conservation.</p>
 
-  <h2>Récupérer ou faire effacer vos données</h2>
+  <h2 id="effacer">Récupérer ou faire effacer vos données</h2>
   <p><strong>Pour les récupérer</strong>, téléchargez une sauvegarde complète depuis les Réglages, partie Documents. Faites-le régulièrement : ne comptez pas sur l’application comme seule copie.</p>
   <p><strong>Pour les faire effacer</strong>, écrivez à <a href="mailto:maxime@open-freax.fr?subject=Effacer%20mon%20espace">maxime@open-freax.fr</a> depuis l’adresse de votre compte. Vous aurez une réponse sous un mois au plus.</p>
   <ul>
@@ -74,5 +85,6 @@
 
   <p class="ap-note">Dernière mise à jour : 29 décembre 2026.</p>
 </main>
+</div>
 </body>
 </html>

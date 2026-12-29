@@ -74,3 +74,13 @@
 .ap-prose .ap-tip { padding: .9rem 1.1rem; border-radius: var(--r-lg); background: var(--p1-soft); }
 .ap-prose .ap-tip > :last-child { margin-bottom: 0; }
 .ap-prose .ap-note { margin-top: 2rem; color: var(--muted); font-size: .85rem; }
+/* Sommaire : à côté du texte sur grand écran, inutile sur téléphone. */
+.ap-toc { display: none; }
+@media (min-width: 60rem) {
+  .ap-read { display: grid; grid-template-columns: 13rem minmax(0, 42rem); gap: 5rem; align-items: start; padding-top: 1.5rem; }
+  .ap-toc { display: block; position: sticky; top: 2rem; margin-top: 1.6rem; }
+  .ap-toc ul { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
+  .ap-toc a { display: block; padding: .4rem 0 .4rem 1rem; margin-left: -2px; border-left: 2px solid transparent; color: var(--muted); text-decoration: none; }
+  .ap-toc a:hover { color: var(--p1-text); border-color: var(--p1); }
+  .ap-prose { font-size: 1.05rem; } .ap-prose [id] { scroll-margin-top: 1.5rem; }
+}
