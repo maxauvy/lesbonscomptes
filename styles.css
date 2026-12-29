@@ -489,6 +489,7 @@ details.more[open] > * + * { margin-top: 1rem; }
   background: linear-gradient(135deg, var(--p1-soft), var(--p2-soft)); }
 .lp-brand strong { font-family: var(--round); font-size: 1.55rem; letter-spacing: -.01em; color: var(--ink); }
 .lp-hero h1 { font-size: 1.65rem; line-height: 1.2; margin: .2rem 0 .6rem; }
+.lp-form-title { display: none; }                       /* utile seulement quand la carte est à part */
 .lp-lead { font-size: 1.05rem; color: var(--ink); margin: 0 0 1.1rem; }
 .lp-block { padding: 1.2rem .4rem .2rem; }
 .lp-block h2 { font-size: 1.2rem; margin: 0 0 .8rem; }
@@ -664,3 +665,54 @@ details.more[open] > * + * { margin-top: 1rem; }
 
 /* Liens dans une petite note : couleurs de l’application, pas le bleu du navigateur (illisible en sombre). */
 .muted.small a { color: var(--me-text); font-weight: 600; }
+
+/* ---------------------------------------------------------------- accueil et connexion sur grand écran
+   En dessous de cette largeur, rien ne change. */
+@media (min-width: 900px) {
+  /* Dégradé du logo derrière la première partie de l'écran, bord à bord. */
+  #app:has(> .landing), #app:has(> .card) { position: relative; isolation: isolate; }
+  #app:has(> .landing)::before, #app:has(> .card)::before { content: ""; position: absolute; inset: 0 0 auto; height: 38rem; z-index: -1;
+    background: linear-gradient(to bottom, transparent, var(--paper)), linear-gradient(115deg, var(--p1-soft), var(--p2-soft)); }
+
+  .landing { max-width: 68rem; width: calc(100% - 5rem); padding-top: 2rem; display: grid; grid-template-columns: minmax(0, 1fr) clamp(21rem, 28vw, 25rem); column-gap: clamp(2.5rem, 5vw, 4.5rem); }
+  .landing > * { grid-column: 1 / -1; }
+  /* Présentation à gauche, avec l'exemple en images ; connexion à droite. */
+  .landing .lp-hero { display: contents; }
+  .landing .lp-pitch { grid-area: 1 / 1; align-self: end; padding-top: 1.5rem; }
+  .landing .lp-preview { grid-area: 2 / 1; align-self: start; margin-top: 1.4rem; padding: 1.2rem 1.5rem; gap: 1.6rem; }
+  .landing .lp-form { grid-area: 1 / 2 / 3 / 3; align-self: center; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--lift); padding: 2rem 1.8rem; }
+  .landing .lp-form-title { display: block; font-size: 1.3rem; margin: 0 0 1.1rem; }
+  .landing .lp-brand { flex-direction: row; margin: 0 0 2rem; padding: 0; background: none; gap: .8rem; }
+  .landing .lp-brand .logo { width: 3.4rem; height: 3.4rem; }
+  .landing .lp-brand strong { font-size: 1.4rem; }
+  .landing .lp-hero h1 { font-size: clamp(2.3rem, 3.6vw, 3rem); line-height: 1.1; letter-spacing: -.015em; margin-bottom: 1.1rem; text-wrap: balance; }
+  .landing .lp-lead { font-size: 1.2rem; max-width: 34rem; margin: 0; }
+  .lp-preview-text strong { font-size: 1.25rem; } .lp-preview-text span { font-size: 1rem; }
+}
+@media (min-width: 1100px) {
+  .lp-thumbs { width: 168px; height: 132px; } .lp-thumbs img { width: 74px; }
+  .lp-thumbs img:nth-child(2) { left: 47px; } .lp-thumbs img:nth-child(3) { left: 94px; }
+}
+@media (min-width: 900px) {
+  .lp-block { padding: 3.6rem 0 0; }
+  .lp-block h2 { font-size: 1.6rem; margin-bottom: 1.2rem; }
+  .lp-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; }
+  .lp-step { flex-direction: column; }
+  /* Règles et inscription côte à côte, à parts égales. */
+  .landing .lp-rules, .landing .lp-join { grid-column: 1 / -1; width: calc(50% - 2rem); }
+  .landing .lp-rules { grid-row: 4; } .landing .lp-join { grid-row: 4; justify-self: end; }
+  .landing .lp-how { grid-row: 3; } .landing .lp-faqs { grid-row: 5; } .landing .lp-foot { grid-row: 6; padding-top: 2.5rem; }
+  .lp-faq { padding: 1rem 0; } .lp-faq p { max-width: 46rem; }
+
+  /* Connexion, second facteur, création, invitation : au milieu de l'écran. */
+  #app:has(> .card) { min-height: 100vh; box-sizing: border-box; padding-block: 2rem; display: flex; flex-direction: column; }
+  #app > .card { margin: auto; padding: 2.2rem 2.4rem; }
+  #app > .card > h1, .enroll h1 { font-size: 1.75rem; }
+  #app > .roomy { max-width: 58rem; }
+  .enroll { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 3.5rem; align-items: center; }
+  .enroll h1 { margin-top: 0; }
+  .create-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem 2.2rem; margin-top: 1.4rem; }
+  .create-form > * { margin: 0; }
+  .create-form > :not(.field) { grid-column: 1 / -1; }
+  .create-form > .btn { justify-self: center; max-width: 24rem; }
+}
