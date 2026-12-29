@@ -381,7 +381,7 @@ test('jeux de démo : parent 1, parent 2, puis parent 1 à nouveau importent tou
 });
 
 // ------------------------------------------------------------ dépenses par catégorie
-import { spendByCategory, spendByMonth } from '../ledger.js';
+import { spendByCategory, spendByMonth, shareRuleAt, agreedShare } from '../ledger.js';
 
 test('spendByCategory : par catégorie et par payeur, contestées et virements exclus, période', () => {
   const items = [
@@ -397,6 +397,18 @@ test('spendByCategory : par catégorie et par payeur, contestées et virements e
   const dec = spendByCategory(items, { from: '2026-12-01', to: '2026-12-31' });
   assert.deepEqual(dec.rows.map((r) => [r.category, r.total]), [['Scolarité', 5000], ['Santé', 1000]]);
   assert.equal(spendByCategory([], {}).rows.length, 0);
+});
+
+test('partage convenu : le dernier accord à la date demandée, vu de chaque parent, moitié-moitié sinon', () => {
+  const rules = [{ created_at: '2026-12-10T10:00:00+00:00', shares: { Santé: 60 } }, { created_at: '2026-11-01T10:00:00+00:00', shares: { Santé: 70, Garde: 0 } }];
+  assert.equal(shareRuleAt([]), null);
+  assert.equal(shareRuleAt(rules).shares.Santé, 60);
+  assert.equal(shareRuleAt(rules, '2026-12-01T00:00:00Z').shares.Santé, 70);
+  assert.equal(shareRuleAt(rules, '2026-10-01T00:00:00Z'), null);
+  const { shares } = rules[1];
+  assert.deepEqual([agreedShare(shares, 'Santé', 1), agreedShare(shares, 'Santé', 2)], [70, 30]);
+  assert.deepEqual([agreedShare(shares, 'Garde', 1), agreedShare(shares, 'Garde', 2)], [0, 100]);
+  assert.deepEqual([agreedShare(shares, 'Autre', 2), agreedShare(null, 'Santé', 1)], [50, 50]);
 });
 
 test('spendByMonth : mois vides compris, à partir du premier mois, 12 au plus, année franchie', () => {

@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 013 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 014 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -491,6 +491,7 @@ test('migrations 003 à 013 : une base existante migrée est identique à schema
   const mig11 = readFileSync(new URL('../supabase/migrations/011_remboursements_tiers.sql', import.meta.url), 'utf8');
   const mig12 = readFileSync(new URL('../supabase/migrations/012_accords.sql', import.meta.url), 'utf8');
   const mig13 = readFileSync(new URL('../supabase/migrations/013_enfants.sql', import.meta.url), 'utf8');
+  const mig14 = readFileSync(new URL('../supabase/migrations/014_partage_par_categorie.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -511,6 +512,7 @@ test('migrations 003 à 013 : une base existante migrée est identique à schema
   await old.exec(mig11);
   await old.exec(mig12);
   await old.exec(mig13);
+  await old.exec(mig14);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1099,4 +1101,50 @@ test('enfants : un ou plusieurs par dépense, figés avec elle ; retirer un pré
   await rejects(rec(['', 'x']), /recurrences_children_ok/);
   await as(A, () => q(`update public.recurrences set children = '{Léa,Tom}' where id = $1`, [r]));
   assert.deepEqual((await q(`select children from public.recurrences where id = $1`, [r])).rows[0].children, ['Léa', 'Tom']);
+});
+
+test('partage par catégorie : l’un propose, SEUL l’autre accepte ce qu’il a vu ; les dépenses ne changent pas', async () => {
+  const propose = (who, shares, o) => as(who, () => q(`select public.propose_shares($1::jsonb)`, [shares === null ? null : JSON.stringify(shares)]), o);
+  const answer = (who, ok, shares, o) => as(who, () => q(`select public.answer_shares($1, $2::jsonb)`, [ok, shares ? JSON.stringify(shares) : null]), o);
+  const rules = async (who) => (await as(who, () => q(`select * from public.share_rules order by created_at, id`))).rows;
+  const id = await as(A, () => addExpense(H, { cat: 'Santé', share: 50 }));
+
+  for (const bad of [null, [], 'x', 5, { Santé: 101 }, { Santé: -1 }, { Santé: 33.5 }, { Santé: '70' }, { Santé: null }, { '': 50 }, { ' Santé': 70 }, { ['x'.repeat(41)]: 70 },
+    Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`c${i}`, 10]))]) await rejects(propose(A, bad), /bad_shares/);
+  await rejects(propose(A, {}), /no_change/);                                              // déjà moitié-moitié partout
+  await rejects(propose(E, { Santé: 70 }), /not_a_member/);
+  await rejects(propose(A, { Santé: 70 }, { aal: 'aal1' }), /mfa_required/);
+  await rejects(answer(B, true, { Santé: 70 }), /no_proposal/);
+
+  await propose(A, { Santé: 70, Garde: 0 });
+  await rejects(answer(A, true, { Santé: 70, Garde: 0 }), /cannot_accept_own_proposal/);
+  await rejects(answer(C, true, { Santé: 70, Garde: 0 }), /no_proposal/);                    // l'autre foyer
+  // A remplace sa proposition pendant que B lit la première : B ne peut pas accepter sans l'avoir vue.
+  await propose(A, { Santé: 90 });
+  await rejects(answer(B, true, { Garde: 0, Santé: 70 }), /shares_changed/);
+  await rejects(answer(B, true, null), /shares_changed/);
+  await rejects(answer(B, true, { Santé: 90 }, { aal: 'aal1' }), /mfa_required/);
+  assert.equal((await rules(A)).length, 0);
+  await answer(B, true, { Santé: 90 });
+  const [r] = await rules(B);
+  assert.deepEqual([r.shares, r.proposed_by, r.accepted_by], [{ Santé: 90 }, A, B]);
+  assert.equal((await rules(C)).length, 0);
+  assert.equal((await as(B, () => q(`select * from public.share_rules`), { aal: 'aal1' })).rows.length, 0);
+  await rejects(propose(B, { Santé: 90 }), /no_change/);
+
+  // Refus et retrait ne changent rien ; rien ne s'écrit à la main.
+  await propose(B, { Santé: 10 }); await answer(A, false, null);
+  await propose(B, { Santé: 10 }); await answer(B, false, null);
+  assert.equal((await rules(A)).length, 1);
+  assert.equal((await q(`select shares_proposed_by from public.households where id = $1`, [H])).rows[0].shares_proposed_by, null);
+  await rejects(as(A, () => q(`insert into public.share_rules (household_id, shares, proposed_by, accepted_by) values ($1,'{}',$2,$3)`, [H, A, B])), /permission denied/);
+  await rejects(as(A, () => q(`update public.households set shares_proposed = '{}' where id = $1`, [H])), /permission denied/);
+  await rejects(q(`update public.share_rules set shares = '{}'`), /append_only/);
+  await rejects(q(`delete from public.share_rules`), /append_only/);
+  // La dépense d'avant garde sa part, et l'auteur reste libre d'en choisir une autre.
+  assert.equal((await q(`select author_share_pct from public.entries where id = $1`, [id])).rows[0].author_share_pct, 50);
+  await as(A, () => addExpense(H, { cat: 'Santé', share: 20 }));
+  // Revenir à moitié-moitié partout se propose aussi.
+  await propose(A, {}); await answer(B, true, {});
+  assert.equal((await rules(A)).length, 2);
 });

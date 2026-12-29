@@ -1111,14 +1111,14 @@ begin
       || '</div></td></tr>'
       || '<tr><td style="padding:16px 4px 0;font-family:' || v_font || ';font-size:13px;line-height:1.5;color:#5d6870">'
       || 'Vous recevez ce rappel au plus tous les 3 jours tant que quelque chose attend votre réponse. '
-      || 'Pour ne plus le recevoir : Réglages, puis « Rappels par e-mail ».</td></tr>'
+      || 'Pour ne plus le recevoir : Réglages, « Mon compte », puis « Rappels par e-mail ».</td></tr>'
       || '</table></td></tr></table></body></html>';
     txt := 'Bonjour ' || m.display_name || E',\n\n'
       || case when v_lt = '' then '' else o.display_name || E' attend votre validation :\n' || v_lt || E'\n' end
       || case when v_tt = '' then '' else o.display_name || E' attend votre réponse :\n' || v_tt || E'\n' end
       || 'Ouvrir Les Bons Comptes : ' || s.app_url || E'\n\n'
       || 'Vous recevez ce rappel au plus tous les 3 jours tant que quelque chose attend votre réponse. '
-      || 'Pour ne plus le recevoir : Réglages, puis « Rappels par e-mail ».';
+      || 'Pour ne plus le recevoir : Réglages, « Mon compte », puis « Rappels par e-mail ».';
     return next;
   end loop;
 end $$;
@@ -1725,5 +1725,128 @@ end $$;
 revoke all on function public.children_ok(text[]), public.add_child(text), public.remove_child(text) from public, anon, authenticated;
 grant execute on function public.children_ok(text[]), public.add_child(text), public.remove_child(text) to authenticated;
 -- <<< enfants
+
+-- >>> partage par catégorie (section autonome, livrée par supabase/migrations/014_partage_par_categorie.sql)
+-- ---------------------------------------------------------------------
+-- 19. Partage convenu par catégorie
+--  { "Santé": 70 } : pour cette catégorie, le parent 1 prend 70 % des
+--  dépenses et le parent 2 le reste. Catégorie absente = moitié-moitié.
+--  L'un propose, L'AUTRE accepte. Chaque accord est ajouté à share_rules
+--  (ajout seul) : le plus récent est en vigueur, on garde l'historique.
+--  Il PRÉREMPLIT la saisie, sans rien imposer : chaque dépense garde sa
+--  propre part (entries.author_share_pct), que l'autre valide comme avant.
+-- ---------------------------------------------------------------------
+
+create or replace function private.shares_ok(p jsonb)
+returns boolean language sql immutable set search_path = ''
+as $$
+  select case when jsonb_typeof(p) = 'object' then
+    (select count(*) <= 20 and coalesce(bool_and(
+              k = btrim(k) and char_length(k) between 1 and 40
+              and case when jsonb_typeof(v) = 'number'
+                       then (v #>> '{}')::numeric between 0 and 100 and (v #>> '{}')::numeric % 1 = 0
+                       else false end), true)
+       from jsonb_each(p) as e(k, v))
+    else false end;
+$$;
+
+alter table public.households
+  add column shares_proposed_by uuid references auth.users (id),
+  add column shares_proposed    jsonb,
+  add constraint households_shares_proposal_ok check (
+        (shares_proposed_by is null) = (shares_proposed is null));
+
+create table public.share_rules (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households (id),
+  shares        jsonb not null,
+  proposed_by   uuid not null references auth.users (id),
+  accepted_by   uuid not null references auth.users (id),
+  created_at    timestamptz not null default now(),
+  constraint share_rules_two_parents check (proposed_by <> accepted_by)
+);
+create index share_rules_household on public.share_rules (household_id, created_at);
+
+create trigger share_rules_no_mutation before update or delete on public.share_rules
+  for each row execute function public.forbid_mutation();
+create trigger share_rules_no_truncate before truncate on public.share_rules
+  for each statement execute function public.forbid_mutation();
+
+-- Proposer un partage (parts du parent 1). Remplace la proposition en cours.
+create or replace function public.propose_shares(p_shares jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_h public.households;
+begin
+  if v_uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
+  if not public.aal2() then raise exception 'mfa_required' using errcode = '42501'; end if;
+  select h.* into v_h from public.households h
+    join public.members m on m.household_id = h.id and m.user_id = v_uid
+   for update of h;
+  if not found then raise exception 'not_a_member' using errcode = '42501'; end if;
+  if (select count(*) from public.members where household_id = v_h.id) <> 2 then
+    raise exception 'partner_missing' using errcode = '42501';
+  end if;
+  if private.shares_ok(p_shares) is not true then
+    raise exception 'bad_shares' using errcode = '22023';
+  end if;
+  if p_shares = coalesce((select r.shares from public.share_rules r where r.household_id = v_h.id
+                           order by r.created_at desc, r.id desc limit 1), '{}'::jsonb) then
+    raise exception 'no_change' using errcode = '22023';
+  end if;
+  update public.households set shares_proposed_by = v_uid, shares_proposed = p_shares where id = v_h.id;
+end $$;
+
+-- Répondre : accepter (uniquement l'AUTRE parent) ou refuser ; celui qui a
+-- proposé peut retirer sa proposition. p_shares : ce qui était affiché, pour
+-- ne jamais accepter une proposition remplacée entre-temps.
+create or replace function public.answer_shares(p_accept boolean, p_shares jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_h public.households;
+begin
+  if v_uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
+  if not public.aal2() then raise exception 'mfa_required' using errcode = '42501'; end if;
+  select h.* into v_h from public.households h
+    join public.members m on m.household_id = h.id and m.user_id = v_uid
+   for update of h;
+  if not found then raise exception 'not_a_member' using errcode = '42501'; end if;
+  if v_h.shares_proposed_by is null then raise exception 'no_proposal' using errcode = '22023'; end if;
+  if p_accept then
+    if v_h.shares_proposed_by = v_uid then
+      raise exception 'cannot_accept_own_proposal' using errcode = '42501';
+    end if;
+    if p_shares is distinct from v_h.shares_proposed then
+      raise exception 'shares_changed' using errcode = '22023';
+    end if;
+    insert into public.share_rules (household_id, shares, proposed_by, accepted_by)
+      values (v_h.id, v_h.shares_proposed, v_h.shares_proposed_by, v_uid);
+  end if;
+  update public.households set shares_proposed_by = null, shares_proposed = null where id = v_h.id;
+end $$;
+
+alter table public.share_rules enable row level security;
+create policy share_rules_select on public.share_rules for select to authenticated
+  using (public.is_member(household_id));
+create policy share_rules_aal2   on public.share_rules as restrictive for all to authenticated
+  using (public.aal2()) with check (public.aal2());
+
+revoke all on public.share_rules from public, anon, authenticated;
+revoke all on function private.shares_ok(jsonb) from public, anon, authenticated;
+revoke all on function public.propose_shares(jsonb), public.answer_shares(boolean, jsonb) from public, anon, authenticated;
+grant select on public.share_rules to authenticated;
+grant execute on function public.propose_shares(jsonb), public.answer_shares(boolean, jsonb) to authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    alter publication supabase_realtime add table public.share_rules;
+  end if;
+end $$;
+-- <<< partage par catégorie
 
 commit;

@@ -1136,6 +1136,8 @@
    "pension_proposed_amount": null,
    "pension_proposed_from": null,
    "pension_proposed_due_day": null,
+   "shares_proposed_by": null,
+   "shares_proposed": null,
    "children": [
     "Léa",
     "Tom"
@@ -1145,5 +1147,6 @@
  "household_events": [],
  "closure_events": [],
  "pension_terms": [],
+ "share_rules": [],
  "recurrences": []
 }

@@ -988,6 +988,23 @@ export function recurrencesDue(recurrences, entries, userId, today) {
 
 // ---------------------------------------------------------------------
 // Pension alimentaire : à part du solde des frais.
+// Partage convenu par catégorie (share_rules, migration 014) : `shares` donne la
+// part du parent 1, en %. Catégorie absente = moitié-moitié.
+/** Accord en vigueur à un instant donné (sans `at` : le dernier), ou null. */
+export function shareRuleAt(rules, at = null) {
+  let cur = null;
+  for (const r of rules || []) {
+    if (at && Date.parse(r.created_at) > Date.parse(at)) continue;
+    if (!cur || r.created_at > cur.created_at) cur = r;
+  }
+  return cur;
+}
+/** Part convenue (en %) du parent `slot` pour une catégorie. */
+export function agreedShare(shares, category, slot) {
+  const p1 = shares?.[category] ?? 50;
+  return slot === 2 ? 100 - p1 : p1;
+}
+
 // Modalités (pension_terms) acceptées par les deux ; pour chaque mois, le
 // montant dû est celui de l'accord en vigueur ce mois-là (0 = plus de pension).
 // ---------------------------------------------------------------------

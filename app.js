@@ -5,7 +5,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import {
   CATEGORIES, parseEuros, formatEuros, buildState, describeNet,
-  otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, spendByMonth, statusGroups, balanceBreakdown, leftToRepay,
+  otherOwesCents, journalDigest, discussionDigest, buildThreads, importCsv, exportCsv, spendByCategory, spendByMonth, shareRuleAt, agreedShare, statusGroups, balanceBreakdown, leftToRepay,
   closurePreview, closureChoices, statement, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
   agreementState, agreementSpend, deName, childrenLabel, knownChildren, forChild, NO_CHILD, searchItems,
 } from './ledger.js';
@@ -110,6 +110,8 @@ const ERR = {
   threads_title_check: 'Indiquez un titre (120 caractères maximum).',
   threads_due_only_tasks: 'Seules les tâches et les demandes d’accord peuvent avoir une date.',
   threads_category_check: 'Catégorie invalide.',
+  bad_shares: 'Chaque part doit être un nombre entier entre 0 et 100.',
+  shares_changed: 'Cette proposition vient d’être modifiée. Actualisez la page pour voir la nouvelle.',
   no_change: 'C’est déjà la règle en vigueur.',
   bad_days: 'Durée invalide (de 1 à 90 jours).',
   no_proposal: 'Il n’y a plus de proposition en cours. Actualisez la page.',
@@ -151,6 +153,8 @@ const S = {
   recurrences: [], recurrencesAvailable: false,
   // Pension alimentaire (migration 010) : accords successifs acceptés par les deux.
   pensionTerms: [], pensionAvailable: false,
+  // Partage convenu par catégorie (migration 014) : accords successifs.
+  shareRules: [], sharesAvailable: false,
   // Remboursements par un tiers (migration 011) : colonne entries.refund_of.
   refundsAvailable: false,
   // Accord avant de dépenser (migration 012) : colonne entries.agreement_id.
@@ -211,6 +215,7 @@ async function route() {
       threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length,
       refundsAvailable: (cache.entries || []).some((e) => 'refund_of' in e),
       agreementsAvailable: (cache.entries || []).some((e) => 'agreement_id' in e),
+      shareRules: cache.shareRules || [], sharesAvailable: !!cache.household && 'shares_proposed_by' in cache.household,
       pensionTerms: cache.pensionTerms || [], pensionAvailable: !!cache.household && 'pension_proposed_by' in cache.household, household: cache.household || null });
     S.me = S.members.find((m) => m.user_id === cache.uid);
     recompute();
@@ -350,7 +355,7 @@ async function refreshData() {
     }
     const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule(), probeRefunds(), probeAgreements()]);
     Object.assign(S, { entries, reviews, threads, posts, recurrences, lastSync: new Date() });
-    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, household: S.household });
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, shareRules: S.shareRules, household: S.household });
     recompute();
     await catchUpRecurrences();
     await digestNow();
@@ -383,11 +388,15 @@ async function fetchRule() {
     // Pension alimentaire (migration 010).
     S.pensionAvailable = !!hh && 'pension_proposed_by' in hh;
     S.pensionTerms = S.pensionAvailable ? await fetchAll('pension_terms') : [];
+    // Partage par catégorie (migration 014).
+    S.sharesAvailable = !!hh && 'shares_proposed_by' in hh;
+    S.shareRules = S.sharesAvailable ? await fetchAll('share_rules') : [];
   } catch (e) {
     if (!missingTable(e)) throw e;
     S.rulesAvailable = false; S.hevents = [];
     S.closuresAvailable = false; S.cevents = [];
     S.pensionAvailable = false; S.pensionTerms = [];
+    S.sharesAvailable = false; S.shareRules = [];
   }
 }
 const closedThrough = () => S.household?.closed_through || null;
@@ -425,6 +434,7 @@ function subscribe() {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'thread_posts', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'recurrences', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pension_terms', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'share_rules', filter: `household_id=eq.${hid}` }, onChange)
     .subscribe();
 }
 
@@ -1287,7 +1297,7 @@ function balanceSheet() {
   return sheetWrap(h('h2', {}, 'Le calcul du solde'),
     h('p', { class: 'muted' }, `Un + est en votre faveur, un − en faveur ${deName(o)}. Touchez une ligne pour voir ce qu’elle contient.`),
     h('section', { class: 'panel bd' },
-      lines.map((l) => h('details', { open: S.openChart.has(`bal:${l.key}`), ontoggle: keepOpen(`bal:${l.key}`) },
+      lines.map((l) => h('details', { ...keepOpen(`bal:${l.key}`) },
         h('summary', {}, h('span', {}, LABEL[l.key], h('span', { class: 'bd-n' }, countLabel(l.items))), h('span', { class: 'amount' }, signed(l.cents))),
         h('ul', { class: 'plain' }, l.items.map((it) => h('li', {},
           h('button', { type: 'button', class: 'bd-row', onclick: () => { S.sheet = { type: 'detail', id: it.id }; render(); } },
@@ -1311,6 +1321,7 @@ function todoCard(it) {
       h('div', { class: 'item-side' },
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
         settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))}`))),
+    unusualShare(it) ? h('p', { class: 'auto-note share-note' }, icon('alert', 13), h('span', {}, unusualShare(it))) : null,
     it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), `Sans réponse de votre part, validé${it.kind === 'expense' ? 'e' : ''} d’office le ${fmtStamp(it.autoAcceptAt)}`) : null,
     // « Valider » envoie directement (un geste) ; contester demande toujours un motif.
     h('div', { class: 'todo-actions' },
@@ -1327,8 +1338,10 @@ function periodRange(k) {
   if (k === 'year') return { from: `${t.slice(0, 4)}-01-01`, to: t };
   return {};
 }
-// Garde ouvertes les catégories dépliées malgré les rafraîchissements.
-const keepOpen = (key) => (ev) => { if (ev.target.open) S.openChart.add(key); else S.openChart.delete(key); };
+// Garde ouverts les blocs dépliés malgré les rafraîchissements. L'événement « toggle » arrive avec un
+// léger retard : render() relit donc aussi l'état réel juste avant de tout redessiner.
+const noteOpen = (el) => { if (el.open) S.openChart.add(el.dataset.open); else S.openChart.delete(el.dataset.open); };
+const keepOpen = (key) => ({ open: S.openChart.has(key), 'data-open': key, ontoggle: (ev) => { if (ev.target.isConnected) noteOpen(ev.target); } });
 // `month` (AAAA-MM) : le mois choisi dans « Bilan », à la place de la période.
 function categoryChart(items = S.view.items, child = '', month = '') {
   const data = spendByCategory(items, month ? { from: `${month}-01`, to: `${month}-31` } : periodRange(S.period));
@@ -1337,7 +1350,7 @@ function categoryChart(items = S.view.items, child = '', month = '') {
   const pct = (c, of) => Math.round((c / of) * 100);
   const seg = (slot, cents) => (cents ? h('span', { class: `seg-bar c${slot}`, 'data-w': (cents / max) * 100 }) : null);
   const rows = data.rows.map((r) => h('li', {},
-    h('details', { class: 'cat', open: S.openChart.has(r.category), ontoggle: keepOpen(r.category) },
+    h('details', { class: 'cat', ...keepOpen(r.category) },
       h('summary', {},
         h('span', { class: 'cat-head' }, h('span', { class: 'cat-name' }, r.category), h('span', { class: 'amount' }, formatEuros(r.total))),
         h('span', { class: 'bar', role: 'img', 'aria-label': `${r.category} : ${p1.display_name} ${formatEuros(r.bySlot[1])}, ${p2.display_name} ${formatEuros(r.bySlot[2])}` },
@@ -1358,7 +1371,7 @@ function categoryChart(items = S.view.items, child = '', month = '') {
         h('span', {}, h('i', { class: 'sw c2' }), p2.display_name)),
       h('ul', { class: 'cats' }, rows),
       h('p', { class: 'muted small' }, 'Ce graphique montre qui a payé les dépenses validées ou en attente. Celles marquées « Pas d’accord » n’y figurent pas. Touchez une catégorie pour voir le détail.'),
-      h('details', { class: 'table-view', open: S.openChart.has('#table'), ontoggle: keepOpen('#table') }, h('summary', {}, 'Voir sous forme de tableau'),
+      h('details', { class: 'table-view', ...keepOpen('#table') }, h('summary', {}, 'Voir sous forme de tableau'),
         h('table', {},
           h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Catégorie'), h('th', { scope: 'col' }, p1.display_name), h('th', { scope: 'col' }, p2.display_name), h('th', { scope: 'col' }, 'Total'))),
           h('tbody', {}, data.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.category),
@@ -1404,7 +1417,7 @@ function monthChart(items, child = '') {
         onclick: () => { S.month = picked === d ? '' : d.key; render(); },
       }, h('span', { class: 'mc-stack' }, bar(d, 2), bar(d, 1)),
       h('span', { class: 'mc-label' }, short(d.key, data.length > 7 ? 'narrow' : 'short')))))),
-    h('details', { class: 'table-view', open: S.openChart.has('#months'), ontoggle: keepOpen('#months') }, h('summary', {}, 'Voir sous forme de tableau'),
+    h('details', { class: 'table-view', ...keepOpen('#months') }, h('summary', {}, 'Voir sous forme de tableau'),
       h('table', {},
         h('thead', {}, h('tr', {}, ['Mois', p1.display_name, p2.display_name, 'Total'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, data.map((d) => h('tr', {}, h('th', { scope: 'row' }, monthLabel(`${d.key}-01`)), [d.bySlot[1], d.bySlot[2], d.total].map((c) => h('td', {}, formatEuros(c)))))))));
@@ -1450,6 +1463,7 @@ function viewHome() {
     ruleProposal() && ruleProposal().by !== S.user.id && !isInviteePending() ? ruleProposalCard() : null,
     closureProposal() && closureProposal().by !== S.user.id ? closureProposalCard() : null,
     pensionProposal() && pensionProposal().by !== S.user.id ? pensionProposalCard() : null,
+    sharesProposal() && sharesProposal().by !== S.user.id ? sharesProposalCard() : null,
   ];
   const toReview = todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
@@ -1689,6 +1703,98 @@ function pensionPanel() {
     S.pensionTerms.length ? btn('Mois par mois', () => { S.sheet = { type: 'pension-months' }; render(); }, 'btn') : null);
 }
 
+// -- partage convenu par catégorie (migration 014) : prérempli à la saisie, jamais imposé
+const sharesNow = () => shareRuleAt(S.shareRules)?.shares || {};
+const myAgreedShare = (cat) => agreedShare(sharesNow(), cat, S.me.slot);
+const sharesProposal = () => (S.household?.shares_proposed_by ? { by: S.household.shares_proposed_by, shares: S.household.shares_proposed } : null);
+// Part convenue au moment où la dépense a été notée.
+const agreedAt = (it, slot) => agreedShare(shareRuleAt(S.shareRules, it.created_at)?.shares, it.category, slot);
+// Une dépense à valider dont le partage s'écarte de ce qui était convenu : on le dit à celui qui valide.
+function unusualShare(it) {
+  if (it.kind !== 'expense' || it.status !== 'pending' || it.agreement_id || !it.created_at || !shareRuleAt(S.shareRules, it.created_at)) return null;
+  const mine = isMine(it) ? it.author_share_pct : 100 - it.author_share_pct;
+  const agreed = agreedAt(it, S.me.slot);
+  return mine === agreed ? null : `Votre part est de ${mine}\u00a0%, au lieu des ${agreed}\u00a0% convenus pour «\u00a0${it.category}\u00a0»`;
+}
+const shareText = (shares, cat) => { const n = agreedShare(shares, cat, S.me.slot); return n === 50 ? 'moitié-moitié' : `vous ${n}\u00a0%, ${other().display_name} ${100 - n}\u00a0%`; };
+const shareCats = (...maps) => [...new Set([...CATEGORIES, ...maps.flatMap((m) => Object.keys(m))])];
+// Ce que la proposition change, catégorie par catégorie.
+function sharesDiff(shares) {
+  const now = sharesNow();
+  return h('ul', { class: 'plain shares-list' }, shareCats(now, shares).filter((c) => agreedShare(shares, c, 1) !== agreedShare(now, c, 1)).map((c) => h('li', {},
+    h('strong', {}, c), ` : ${shareText(shares, c)} `, h('span', { class: 'muted small' }, `(aujourd’hui : ${shareText(now, c)})`))));
+}
+function answerShares(accept) {
+  const p = sharesProposal();
+  busy(async () => {
+    const { error } = await S.sb.rpc('answer_shares', { p_accept: accept, p_shares: p?.shares ?? null });
+    await refreshData();
+    if (error) return flash('err', errText(error));
+    flash('ok', accept ? 'Partage enregistré. Il sera proposé pour les prochaines dépenses.' : p?.by === S.user.id ? 'Proposition retirée.' : 'Proposition refusée.');
+  });
+}
+function sharesProposalCard() {
+  const p = sharesProposal();
+  return h('section', { class: 'callout shares-callout' },
+    h('p', {}, h('strong', {}, `${nameOf(p.by)} propose un partage par catégorie\u00a0:`)), sharesDiff(p.shares),
+    h('p', { class: 'muted small' }, 'Il sera prérempli pour les prochaines dépenses. Celles déjà notées ne changent pas, et vous validerez toujours chaque dépense.'),
+    h('div', { class: 'row' }, btn('Accepter', () => answerShares(true), 'ok'), btn('Refuser', () => answerShares(false), 'btn')));
+}
+function sharesPanel() {
+  if (!S.sharesAvailable) return null;
+  const o = other();
+  const p = sharesProposal();
+  const now = sharesNow();
+  const special = shareCats(now).filter((c) => agreedShare(now, c, 1) !== 50);
+  const f = S.sharesForm ||= {};              // parts modifiées, vues de la personne connectée
+  const mine = (c) => f[c] ?? String(agreedShare(now, c, S.me.slot));
+  const rest = (c) => { const n = Number(mine(c)); return mine(c).trim() !== '' && Number.isInteger(n) && n >= 0 && n <= 100 ? `${o.display_name} : ${100 - n}\u00a0%` : 'entre 0 et 100'; };
+  const past = [...S.shareRules].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  return h('section', { class: 'panel shares-panel' }, h('h2', {}, 'Partage par catégorie'),
+    special.length ? h('ul', { class: 'plain shares-list' }, special.map((c) => h('li', {}, h('strong', {}, c), ` : ${shareText(now, c)}`)),
+      h('li', { class: 'muted' }, 'Les autres : moitié-moitié'))
+      : h('p', {}, h('strong', {}, 'Toutes les dépenses sont partagées moitié-moitié par défaut.')),
+    h('p', { class: 'muted small' }, 'Ce partage est prérempli quand l’un de vous note une dépense. On peut toujours en choisir un autre\u00a0: l’application le signale alors à celui qui valide.'),
+    isInviteePending() ? h('p', { class: 'muted small' }, `Ce sera possible quand ${o.display_name} aura rejoint l’espace.`)
+    : p ? h('div', { class: 'callout' },
+      h('p', {}, p.by === S.user.id ? `Vous avez proposé ce partage. En attente de la réponse ${deName(o.display_name)}.` : `${nameOf(p.by)} propose ce partage :`), sharesDiff(p.shares),
+      p.by === S.user.id ? btn('Retirer ma proposition', () => answerShares(false), 'btn')
+        : h('div', { class: 'row' }, btn('Accepter', () => answerShares(true), 'ok'), btn('Refuser', () => answerShares(false), 'btn')))
+    : h('details', { ...keepOpen('#shares') }, h('summary', {}, 'Proposer un autre partage'),
+      h('form', {
+        class: 'stack',
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          const shares = {};
+          for (const c of shareCats(now)) {
+            const n = Number(mine(c));
+            if (n !== 50) shares[c] = S.me.slot === 2 ? 100 - n : n;
+          }
+          busy(async () => {
+            const { error } = await S.sb.rpc('propose_shares', { p_shares: shares });
+            if (error) return flash('err', errText(error));
+            S.sharesForm = null;
+            await refreshData();
+            S.openChart.delete('#shares');
+            flash('ok', `Proposition envoyée à ${o.display_name}.`);
+          });
+        },
+      },
+      h('p', { class: 'lbl' }, 'Votre part, en %'),
+      shareCats(now).map((c, i) => {
+        const out = h('span', { class: 'muted small' }, rest(c));
+        return h('div', { class: 'share-line' }, h('label', { for: `share-${i}` }, c),
+          h('input', { id: `share-${i}`, name: `share-${i}`, 'data-keep': `share:${c}`, type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: mine(c),
+            oninput: (ev) => { f[c] = ev.target.value; out.textContent = rest(c); } }), out);
+      }),
+      h('p', { class: 'hint' }, `${o.display_name} devra accepter. Les dépenses déjà notées ne changent pas.`),
+      h('button', { class: 'btn', disabled: S.busy }, `Proposer à ${o.display_name}`))),
+    past.length ? h('details', {}, h('summary', {}, `Accords passés (${past.length})`), h('ul', { class: 'plain small' }, past.map((r) => {
+      const list = shareCats(r.shares).filter((c) => agreedShare(r.shares, c, 1) !== 50);
+      return h('li', {}, `Accepté par ${nameOf(r.accepted_by)} le ${fmtStamp(r.created_at)} : ${list.length ? list.map((c) => `${c} (${shareText(r.shares, c)})`).join(', ') : 'moitié-moitié partout'}`);
+    }))) : null);
+}
+
 // Résumé du mois : combien a été dépensé, et par qui (les contestées sont exclues).
 function monthSummary(items = S.view.items, child = '') {
   const data = spendByCategory(items, periodRange('month'));
@@ -1881,9 +1987,13 @@ function viewAdd() {
   const agreements = kind === 'expense' && S.agreementsAvailable && S.tview
     ? S.tview.list.filter((t) => t.kind === 'agreement' && (agreementState(t) === 'approved' || t.id === d.agreement_id)) : [];
   const agreementFor = d.agreement_id ? agreements.find((t) => t.id === d.agreement_id) : null;
-  const share0 = Number(v('share', d.author_share_pct ?? 50));
+  // Partage convenu pour la catégorie : proposé tant qu'on n'a pas choisi soi-même une part. Une
+  // correction, une échéance mensuelle ou une dépense liée à un accord gardent la leur.
+  const byRule = kind === 'expense' && d.author_share_pct == null && !!shareRuleAt(S.shareRules);
+  const share0 = Number(v('share', d.author_share_pct ?? (byRule ? myAgreedShare(d.category || 'Autre') : 50)));
   const PRESETS = ['0', '30', '50', '70'];
-  const preset0 = v('sharep', PRESETS.includes(String(share0)) ? String(share0) : 'autre');
+  const presetOf = (n) => (PRESETS.includes(String(n)) ? String(n) : 'autre');
+  const preset0 = v('sharep', presetOf(share0));
   // Résultat en direct : ce que l'autre parent devra, une fois qu'il aura validé.
   const resMain = h('span', { class: 'res-main' }, '');
   const resSub = h('span', { class: 'res-sub' }, '');
@@ -1904,7 +2014,10 @@ function viewAdd() {
         resSub.textContent = `Après sa validation. Vous gardez : ${formatEuros(cents + owed)}`;
       } else {
         resMain.textContent = owed ? `${o.display_name} vous devra ${formatEuros(owed)}` : `${o.display_name} ne vous devra rien`;
-        resSub.textContent = `Après sa validation. Votre part : ${formatEuros(cents - owed)}`;
+        const cat = form.querySelector('input[name=cat]:checked')?.value;
+        const agreed = shareRuleAt(S.shareRules) ? myAgreedShare(cat) : 50;
+        resSub.textContent = `Après sa validation. Votre part : ${formatEuros(cents - owed)}`
+          + (agreed === share ? (agreed === 50 ? '' : ` (${share}\u00a0%, partage convenu pour «\u00a0${cat}\u00a0»)`) : shareRuleAt(S.shareRules) ? ` (${share}\u00a0%, au lieu des ${agreed}\u00a0% convenus pour «\u00a0${cat}\u00a0»)` : '');
       }
     } else {
       resMain.textContent = `${o.display_name} devra confirmer la réception`;
@@ -1916,10 +2029,16 @@ function viewAdd() {
   const form = h('form', {
     class: 'add-form',
     oninput: (ev) => {
+      const own = S.draft?._ownShare || ['share', 'sharep'].includes(ev.target.name);
+      if (byRule && !own && ev.target.name === 'cat') {
+        const n = myAgreedShare(ev.target.value);
+        ev.currentTarget.elements.share.value = n;
+        ev.currentTarget.querySelector(`input[name=sharep][value="${presetOf(n)}"]`).checked = true;
+      }
       const vals = {};
       for (const [k, x] of new FormData(ev.currentTarget)) if (typeof x === 'string') vals[k] = x;
       vals.child = new FormData(ev.currentTarget).getAll('child');       // plusieurs cases possibles
-      S.draft = { ...(S.draft || {}), kind, supersedes: amend, _vals: vals };
+      S.draft = { ...(S.draft || {}), kind, supersedes: amend, _vals: vals, _ownShare: own };
       upd(ev.currentTarget);
     },
     onchange: (ev) => { if (ev.target.name !== 'receipt') return;
@@ -2025,7 +2144,7 @@ function viewAdd() {
     ontoggle: (ev) => { S.draft = { ...(S.draft || {}), kind, supersedes: amend, _more: ev.target.open }; },
   },
   h('summary', {}, 'Plus d’options', h('span', { class: 'hint block' }, shared
-    ? 'Date, répétition mensuelle, partage (moitié-moitié par défaut), note'
+    ? `Date, répétition mensuelle, partage (${byRule ? 'celui convenu par catégorie' : 'moitié-moitié par défaut'}), note`
     : 'Date, libellé, note')),
   h('section', { class: 'panel add-fields' },
     shared ? null : field('Libellé (facultatif)', h('input', { name: 'desc', maxlength: 200, value: v('desc', d.description || ''), placeholder: 'ex. Virement du 12/12' })),
@@ -2211,7 +2330,7 @@ function viewSettings() {
           m.placeholder ? h('span', { class: 'muted' }, ' · invitation en attente') : null))),
         isInviteePending() ? btn(`Inviter ${other().display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn') : null,
         h('p', { class: 'muted' }, 'Ces adresses ont été vérifiées à la connexion. Si l’une d’elles n’est pas celle de la bonne personne, cessez d’utiliser l’espace et parlez-en ensemble.')),
-      childrenPanel(), rulePanel(), closurePanel(), pensionPanel(), recurrencesPanel(),
+      childrenPanel(), sharesPanel(), rulePanel(), closurePanel(), pensionPanel(), recurrencesPanel(),
     ],
     // Ce qui se garde ou se montre.
     docs: () => [
@@ -2338,7 +2457,7 @@ function reviewAllSheet() {
   if (!items.length) { S.sheet = null; return null; }
   const owed = items.reduce((n, it) => n + (it.kind === 'expense' ? (it.valueCents ?? otherOwesCents(it)) : 0), 0);
   return sheetWrap(h('h2', {}, `Tout valider (${items.length})`),
-    h('ul', { class: 'plain recap' }, items.map((it) => h('li', {}, h('span', {}, `${fmtDay(it.spent_on)} · ${itemTitle(it)}${childrenSub(it)}`), h('span', { class: 'amount' }, formatEuros(it.amount_cents))))),
+    h('ul', { class: 'plain recap' }, items.map((it) => h('li', {}, h('span', {}, `${fmtDay(it.spent_on)} · ${itemTitle(it)}${childrenSub(it)}`, unusualShare(it) ? h('span', { class: 'hint block' }, unusualShare(it)) : null), h('span', { class: 'amount' }, formatEuros(it.amount_cents))))),
     owed ? h('p', {}, `Votre part de ces dépenses : `, h('strong', {}, formatEuros(owed)), '.') : null,
     h('p', { class: 'hint' }, 'Si une ligne ne vous convient pas, fermez cette fenêtre et répondez d’abord « Pas d’accord » pour cette ligne.'),
     btn(`Valider les ${items.length}`, () => busy(async () => {
@@ -2451,6 +2570,7 @@ function sheetView() {
     settle ? null : ['Catégorie', it.category],
     settle || !(it.children?.length || showChildren()) ? null : [it.children?.length > 1 ? 'Enfants' : 'Enfant', childrenLabel(it.children) || 'Non précisé'],
     settle ? null : ['Partage', mine ? `${pct} % vous · ${100 - pct} % ${o.display_name}` : `${pct} % ${author} · ${100 - pct} % vous`],
+    unusualShare(it) ? ['Partage convenu', `${agreedAt(it, S.me.slot)} % vous · ${agreedAt(it, o.slot)} % ${o.display_name}`] : null,
     settle ? null : [mine ? `Part ${deName(o.display_name)}` : 'Votre part', formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))],
     it.refundedCents ? ['Remboursé par un tiers', formatEuros(it.refundedCents)] : null,
     it.refundedCents ? ['Reste à charge, à partager', formatEuros(Math.max(0, it.amount_cents - it.refundedCents))] : null,
@@ -2625,12 +2745,15 @@ function newThreadSheet() {
   const cat = draftOf('new:cat') || entry?.category || 'Autre';
   const o = other();
   const agree = kind === 'agreement';
+  const agreed = () => String(myAgreedShare(draftOf('new:cat') || cat));      // partage convenu pour la catégorie
   // Demande d'accord : parts estimées en direct, d'après le montant prévu et le partage.
   const parts = h('span', { class: 'hint' }, '');
-  const upd = () => {     // les champs gardent leur saisie dans S.compose (keep) avant que l'événement remonte au formulaire
+  const upd = (ev) => {     // les champs gardent leur saisie dans S.compose (keep) avant que l'événement remonte au formulaire
     if (!agree) return;
     const cents = parseEuros(draftOf('new:amount'));
-    const share = Math.min(100, Math.max(0, Number(draftOf('new:share') || 50)));
+    const field = ev?.currentTarget.elements.t_share;
+    if (field && !draftOf('new:share') && ev.target !== field) field.value = agreed();
+    const share = Math.min(100, Math.max(0, Number(draftOf('new:share') || agreed())));
     parts.textContent = cents ? `Votre part : ≈\u00a0${formatEuros(Math.round(cents * share / 100))}, celle ${deName(o.display_name)} : ≈\u00a0${formatEuros(cents - Math.round(cents * share / 100))}.`
       : '50 % = moitié-moitié.';
   };
@@ -2644,7 +2767,7 @@ function newThreadSheet() {
     agree ? h('p', { class: 'muted small' }, `À utiliser avant d’engager une dépense exceptionnelle. Le solde ne change pas tant que la dépense réelle n’est pas enregistrée.`) : null,
     h('form', {
       class: 'stack',
-      oninput: upd,
+      oninput: upd, onchange: upd,
       onsubmit: (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.target);
@@ -2676,7 +2799,7 @@ function newThreadSheet() {
           : (entry ? 'ex. C’est pour quel enfant ?' : 'ex. As-tu pris rendez-vous chez le médecin ?') })),
     agree ? h('div', { class: 'row' },
       field('Montant prévu (€)', h('input', { name: 't_amount', required: true, inputmode: 'decimal', autocomplete: 'off', placeholder: 'ex. 250', value: draftOf('new:amount'), ...keep('new:amount') })),
-      field('Votre part, en %', h('input', { name: 't_share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: draftOf('new:share') || '50', ...keep('new:share') }))) : null,
+      field('Votre part, en %', h('input', { name: 't_share', type: 'number', min: 0, max: 100, step: 1, required: true, inputmode: 'numeric', value: draftOf('new:share') || agreed(), ...keep('new:share') }))) : null,
     agree ? parts : null,
     field(agree ? 'Précisions (facultatif)' : 'Détails (facultatif)', h('textarea', { name: 't_body', rows: 3, maxlength: 2000, value: draftOf('new:body'), ...keep('new:body'),
       placeholder: agree ? 'ex. Avec le club, du 10 au 14 février.' : null })),
@@ -3125,6 +3248,7 @@ const SCREENS = {
 };
 function render() {
   const y = window.scrollY;
+  root.querySelectorAll('details[data-open]').forEach(noteOpen);
   document.documentElement.dataset.me = S.me?.slot ? String(S.me.slot) : '';
   // Une réponse de l'autre parent peut arriver pendant qu'on écrit : le texte est
   // conservé dans S.compose (champs data-keep), on restaure ici focus et défilement.

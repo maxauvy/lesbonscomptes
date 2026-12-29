@@ -35,6 +35,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 ### L'argent qui revient chaque mois
 - **Opérations mensuelles** : une dépense ou un revenu régulier (cantine, assurance, allocations) peut vous être reproposé chaque mois sur l'accueil. Un clic pour l'enregistrer, la ligne pour corriger le montant du mois, ou « Pas ce mois-ci ». Rien ne s'enregistre tout seul. La liste se trouve dans *Réglages → Nos règles*.
 - **Remboursements par un tiers** (mutuelle, CAF, comité d'entreprise) : depuis une dépense, « Remboursement reçu ». Le parent qui a été remboursé l'enregistre, et le remboursement se partage comme la dépense, si bien qu'au final seul le reste à charge est partagé.
+- **Partage par catégorie** : par défaut, tout est partagé moitié-moitié. L'un peut proposer un autre partage pour certaines catégories (Santé 70 / 30…) dans *Réglages → Nos règles*, l'autre l'accepte. Il est alors prérempli à la saisie. On peut toujours en choisir un autre pour une dépense : l'application le signale à celui qui valide. Les dépenses déjà notées ne changent pas.
 - **Pension alimentaire**, suivie à part du solde des frais. L'un propose les modalités dans *Réglages → Nos règles* (qui verse, combien, depuis quel mois, avant quel jour), l'autre les accepte. Chaque mois, le parent qui verse enregistre son virement, en une ou plusieurs fois, et l'autre confirme l'avoir reçu. Les retards apparaissent sur l'accueil et dans le relevé. Une révision s'applique à partir du mois choisi, sans toucher aux mois d'avant.
 
 ### Décider ensemble
@@ -151,6 +152,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/011_remboursements_tiers.sql`** (après la 010) : rattacher un remboursement (mutuelle…) à sa dépense. Sans elle, l'application fonctionne, sans le bouton « Remboursement reçu ».
 - **`supabase/migrations/012_accords.sql`** (après la 011) : l'accord avant de dépenser. Sans elle, l'application fonctionne, sans « Demander un accord » dans *Échanges*.
 - **`supabase/migrations/013_enfants.sql`** (après la 012) : la liste des enfants, et le choix d'un ou plusieurs enfants par dépense. Sans elle, l'application fonctionne, sans ce choix.
+- **`supabase/migrations/014_partage_par_categorie.sql`** (après la 013) : le partage convenu par catégorie, et le bon chemin vers les réglages dans les e-mails de rappel. Sans elle, l'application fonctionne, sans ce réglage.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -239,7 +241,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente.
 
 ## Idées pour la suite
-Répartitions pré-remplies par catégorie avec accord des deux, notifications instantanées (nouvelle question, réponse reçue), export des discussions, fermeture de l'espace.
+Notifications instantanées (nouvelle question, réponse reçue), export des discussions, fermeture de l'espace.
 
 ## Développement
 
