@@ -97,10 +97,10 @@ with sync_playwright() as p:
     g.evaluate("navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {})")
     cdp = g.context.new_cdp_session(g); regs = []
     cdp.on('ServiceWorker.workerRegistrationUpdated', lambda e: regs.extend(e['registrations'])); cdp.send('ServiceWorker.enable'); g.wait_for_timeout(300)
-    # Chromium sans fenêtre accepte les notifications mais ne sait pas relire celles affichées : on note ce que sw.js demande.
+    # Le Chromium sans fenêtre de Playwright refuse toujours d'afficher : on note ce que sw.js demande, sans l'afficher.
     worker = g.context.service_workers[0]
-    worker.evaluate("""() => { self.__shown = []; const real = ServiceWorkerRegistration.prototype.showNotification;
-      ServiceWorkerRegistration.prototype.showNotification = function (title, o) { return real.call(this, title, o).then(() => { self.__shown.push([title, o.body, o.data.to]); }); }; }""")
+    worker.evaluate("""() => { self.__shown = [];
+      ServiceWorkerRegistration.prototype.showNotification = async (title, o) => { self.__shown.push([title, o.body, o.data.to]); }; }""")
     def deliver(data):
         n = worker.evaluate('self.__shown.length')
         cdp.send('ServiceWorker.deliverPushMessage', {'origin': BASE.rstrip('/'), 'registrationId': regs[0]['registrationId'], 'data': data})
