@@ -72,8 +72,10 @@ with sync_playwright() as p:
     # Pour les autres comptes : la visite est passée automatiquement si elle s'affiche.
     page.add_locator_handler(page.locator('.tour-skip'), lambda: page.click('.tour-skip'))
     # Pas d'écran d'attente : Alice arrive dans l'application, avec un encart pour inviter Bob.
-    page.wait_for_selector('.invite-callout'); assert 'Bob n’a pas encore rejoint' in txt(); shot('04-start-alone')
-    page.click('.invite-callout button:has-text("Inviter Bob")'); page.wait_for_selector('.sheet .invite-msg')
+    page.wait_for_selector('.invite-callout'); assert 'Bob n’a pas encore rejoint' in txt() and 'Invitation envoyée par e-mail à b@ex.fr' in txt(), txt(); shot('04-start-alone')
+    page.click('.invite-callout button:has-text("Relancer Bob")'); page.wait_for_selector('.sheet .invite-msg'); page.wait_for_timeout(300); shot('04c-relancer')
+    page.click('.sheet button:has-text("Renvoyer l’e-mail")'); page.wait_for_selector('.banner.ok:has-text("Invitation envoyée à b@ex.fr")')
+    page.click('.sheet button:has-text("Renvoyer l’e-mail")'); page.wait_for_selector('.banner.bad:has-text("Attendez un peu")')
     m = page.inner_text('.invite-msg'); assert 'Ouvre ce lien sur ton téléphone' in m and BASE in m and 'b@ex.fr' in m and 'déjà commencé' not in m
     page.click('.sheet button:has-text("Fermer")')
     page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Nos règles")'); assert 'invitation en attente' in txt()
@@ -506,7 +508,7 @@ with sync_playwright() as p:
         sp.fill('input[name=code]', '654321'); sp.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
     sp.goto(BASE); sp.wait_for_selector('input[name=email]'); slogin('carla@ex.fr', True)
     sp.wait_for_selector('text=Créer votre espace partagé')
-    sp.fill('input[name=me]', 'Carla'); sp.fill('input[name=pname]', 'Dan'); sp.fill('input[name=partner]', 'dan@ex.fr')
+    sp.fill('input[name=me]', 'Carla'); sp.fill('input[name=pname]', 'Dan'); sp.fill('input[name=partner]', 'dan@ex.fr'); sp.evaluate('window.__NO_MAIL = true')      # e-mails non configurés
     sp.select_option('select[name=auto]', '15'); sp.click('button:has-text("Créer l’espace")')
     sp.wait_for_selector('.invite-callout')
     for amount, desc in (('60', 'Cantine'), ('30', 'Pharmacie')):
@@ -516,9 +518,10 @@ with sync_playwright() as p:
     sp.click('nav button:has-text("Échanges")'); sp.click('button:has-text("Poser une question")'); sp.fill('input[name=t_title]', 'Qui garde les enfants samedi ?')
     sp.click('.sheet button:has-text("Envoyer")'); sp.wait_for_selector('.sheet .chat'); assert 'En attente de Dan' in sp.inner_text('.sheet'); sp.click('.sheet button.back')
     sp.click('nav button:has-text("Accueil")'); t = stxt()
-    assert 'Dan n’a pas encore rejoint' in t and 'En comptant ce qui est encore à valider : Dan vous doit 45,00 €' in t, t
+    assert 'n’est pas partie par e-mail : c’est à vous de l’envoyer à Dan' in t and 'Dan n’a pas encore rejoint' in t and 'En comptant ce qui est encore à valider : Dan vous doit 45,00 €' in t, t
     sp.screenshot(path=f'{OUT}/30-start-alone-home.png')
-    sp.click('.invite-callout button'); assert 'déjà commencé' in sp.inner_text('.invite-msg')
+    sp.click('.invite-callout button:has-text("Inviter Dan")'); assert 'déjà commencé' in sp.inner_text('.invite-msg')
+    sp.click('.sheet button:has-text("Envoyer l’invitation par e-mail")'); sp.wait_for_selector('.banner.bad:has-text("n’est pas configuré")')
     # Corriger le prénom provisoire
     sp.click('.sheet summary:has-text("Corriger")'); sp.fill('.sheet input[name=pname]', 'Daniel'); sp.click('.sheet button:has-text("Mettre à jour")')
     sp.wait_for_selector('.sheet h2:has-text("Inviter Daniel")'); sp.click('.sheet button:has-text("Fermer")')

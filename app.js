@@ -126,6 +126,8 @@ const ERR = {
   pending_items: 'Des dépenses antérieures à cette date attendent encore une réponse. Il faut d’abord les valider ou répondre « Pas d’accord ».',
   closure_changed: 'Les comptes ont changé depuis cette proposition. Refusez-la, puis faites-en une nouvelle.',
   already_closed: 'Les comptes sont déjà arrêtés à cette date.',
+  invite_too_soon: 'L’invitation vient déjà d’être envoyée. Attendez un peu avant de la renvoyer, ou transmettez le message vous-même.',
+  invite_not_configured: 'L’envoi d’e-mails n’est pas configuré (README, étape 6). Transmettez le message vous-même.',
   space_ended: 'Cet espace est fermé : on peut tout consulter, mais plus rien n’y changer.',
   end_pending: 'Quelque chose attend encore une réponse. Il faut d’abord tout valider ou répondre « Pas d’accord ».',
   end_changed: 'Les comptes ont changé depuis cette proposition. Refusez-la, puis faites-en une nouvelle.',
@@ -759,6 +761,7 @@ function viewCreate() {
             if (e3) { flash('err', `« ${kid} » n’a pas été ajouté. Vous pourrez le faire dans Réglages → Nos règles.`); break; }
           }
           await loadHousehold();
+          if (invitationSent() && S.flash?.type !== 'err') flash('ok', `Votre espace est prêt. L’invitation est partie à ${S.invitation.email}.`);
         });
       },
     },
@@ -766,7 +769,7 @@ function viewCreate() {
     field('Nom de l’espace', h('input', { name: 'hname', required: true, maxlength: 80, value: 'Frais des enfants' })),
     field('Prénom de l’autre parent', h('input', { name: 'pname', required: true, maxlength: 40 }), 'L’autre parent pourra le modifier en rejoignant l’espace.'),
     field('Prénoms des enfants (facultatif)', h('input', { name: 'kids', maxlength: 300, autocomplete: 'off', placeholder: 'ex. Léa, Tom' }), 'Séparez-les par une virgule. À partir de deux enfants, vous pourrez indiquer pour qui est chaque dépense.'),
-    field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Vérifiez-la bien : vous ne pourrez plus la corriger une fois que l’autre parent aura rejoint l’espace.'),
+    field('Adresse e-mail de l’autre parent', h('input', { name: 'partner', type: 'email', required: true, inputmode: 'email' }), 'Une invitation lui sera envoyée par e-mail dès la création, avec votre prénom et votre adresse. Vérifiez-la bien : vous ne pourrez plus la corriger une fois que l’autre parent aura rejoint l’espace.'),
     field('Si l’autre parent ne répond pas', h('select', { name: 'auto' },
       h('option', { value: 0 }, 'Tout valider à la main'), [7, 15, 30].map((d) => h('option', { value: d }, `Valider d’office après ${d} jours`))),
       'L’autre parent devra accepter cette proposition. Vous pourrez changer de règle ensemble plus tard, dans les Réglages.'),
@@ -810,6 +813,8 @@ L’inscription prend environ 3 minutes et ne se fait qu’une fois :
 
 Ensuite, tu restes connecté et tu n’as plus de code à saisir.`;
 }
+// emailed_at (migration 018) : l'e-mail est parti à l'adresse actuelle. Vide : à transmettre soi-même.
+const invitationSent = () => !!S.invitation?.emailed_at;
 const invitationExpired = () => !!S.invitation && new Date(S.invitation.expires_at) <= new Date();
 
 // Validation automatique : proposition de l'autre parent, à accepter ou refuser.
@@ -1003,7 +1008,7 @@ async function syncPush() {
     }
   } catch { /* état inconnu : on propose d'activer */ }
   S.push = st;
-  if (S.tab === 'settings') rerender();
+  if (S.tab === 'settings' || (S.tab === 'home' && isInviteePending())) rerender();
 }
 function enablePush() {
   // La demande d'autorisation doit suivre directement le geste : rien d'asynchrone avant.
@@ -1254,9 +1259,18 @@ function inviteCallout() {
     h('p', {}, h('strong', {}, `${o.display_name} n’a pas encore rejoint l’espace.`)),
     h('p', {}, `Vous pouvez déjà tout enregistrer, mais rien ne sera pris en compte avant la validation ${deName(o.display_name)}.`),
     invitationExpired() ? h('p', { class: 'warn' }, 'L’invitation a expiré : renouvelez-la ci-dessous.') : null,
-    btn(`Inviter ${o.display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn'));
+    invitationExpired() ? null
+      : invitationSent() ? h('p', { class: 'muted small' }, `Invitation envoyée par e-mail à ${S.invitation.email} le ${fmtStamp(S.invitation.emailed_at)}.`)
+      : h('p', { class: 'warn' }, `L’invitation n’est pas partie par e-mail : c’est à vous de l’envoyer à ${o.display_name}.`),
+    btn(invitationSent() ? `Relancer ${o.display_name}` : `Inviter ${o.display_name}`, () => { S.sheet = { type: 'invite' }; render(); }, 'btn'),
+    VAPID_KEY && S.push && !S.push.on ? btn('Recevoir une notification à son arrivée', () => { S.part = 'account'; goTab('settings'); }, 'btn link') : null);
 }
 
+async function reloadMembers() {
+  const { data: members } = await S.sb.from('members').select('*').order('slot');
+  await setMembers(members || S.members.filter((m) => !m.placeholder));
+  recompute();
+}
 function inviteSheet() {
   if (!isInviteePending()) { S.sheet = null; return null; }
   const inv = S.invitation;
@@ -1266,7 +1280,16 @@ function inviteSheet() {
     inv ? h('p', {}, 'Invitation pour ', h('strong', {}, inv.email), invitationExpired()
       ? ' (elle a expiré, renouvelez-la ci-dessous).'
       : ` (valable jusqu’au ${new Date(inv.expires_at).toLocaleDateString('fr-FR')}, et prolongée chaque fois que vous enregistrez quelque chose).`) : null,
-    h('p', {}, 'Envoyez-lui ce message par SMS, WhatsApp ou e-mail. Il explique chaque étape.'),
+    inv && 'emailed_at' in inv && !invitationExpired() ? h('div', { class: 'stack' },
+      invitationSent() ? h('p', { class: 'invite-sent' }, `E-mail envoyé le ${fmtStamp(inv.emailed_at)}. S’il n’est pas arrivé, demandez à ${o.display_name} de regarder dans ses spams.`) : null,
+      btn(invitationSent() ? 'Renvoyer l’e-mail' : 'Envoyer l’invitation par e-mail', () => busy(async () => {
+        if (S.offline) return flash('err', 'Vous êtes hors ligne. Réessayez quand la connexion sera rétablie.');
+        const { error } = await S.sb.rpc('resend_invitation');
+        if (error) return flash('err', errText(error));
+        await reloadMembers();
+        flash('ok', `Invitation envoyée à ${inv.email}.`);
+      }), 'btn')) : null,
+    h('p', {}, `${invitationSent() ? 'Un message direct passe souvent mieux : envoyez-lui aussi celui-ci' : 'Envoyez-lui ce message'} par SMS ou WhatsApp. Il explique chaque étape.`),
     h('pre', { class: 'secret invite-msg' }, msg),
     navigator.share
       ? btn('Envoyer le message', async () => { try { await navigator.share({ text: msg }); } catch { /* partage annulé */ } })
@@ -1280,10 +1303,9 @@ function inviteSheet() {
         busy(async () => {
           const { error } = await S.sb.rpc('renew_invitation', { p_partner_email: String(fd.get('email')).trim(), p_partner_name: String(fd.get('pname')).trim() });
           if (error) return flash('err', errText(error));
-          const { data: members } = await S.sb.from('members').select('*').order('slot');
-          await setMembers(members || S.members.filter((m) => !m.placeholder));
-          recompute();
-          flash('ok', 'Invitation mise à jour et prolongée de 7 jours.');
+          const before = inv?.emailed_at;
+          await reloadMembers();
+          flash('ok', invitationSent() && S.invitation.emailed_at !== before ? `Invitation envoyée à ${S.invitation.email}.` : 'Invitation mise à jour et prolongée de 7 jours.');
         });
       },
     }, h('details', { open: invitationExpired() }, h('summary', {}, invitationExpired() ? 'Renouveler l’invitation' : 'Corriger l’adresse ou le prénom, ou prolonger l’invitation'),
@@ -3296,7 +3318,7 @@ function tourSteps() {
     { sel: '.tabbar [data-tab=journal]', title: 'Les dépenses', text: `Vous retrouvez ici tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
     { sel: '.tabbar [data-tab=questions]', title: 'Les échanges', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? »), confier une tâche (« Peux-tu prendre rendez-vous ? ») ou demander un accord avant une grosse dépense, puis suivre la réponse.' },
     { sel: '.tabbar [data-tab=settings]', title: 'Réglages', text: pending
-      ? `Vous pouvez y télécharger une sauvegarde chaque mois. Pensez aussi à inviter ${o.display_name} : le bouton est sur l’accueil.`
+      ? `Vous pouvez y télécharger une sauvegarde chaque mois. Pour inviter ou relancer ${o.display_name}, le bouton est sur l’accueil.`
       : 'Vous pouvez y télécharger une sauvegarde chaque mois et revoir cette visite.' },
   ].filter((s) => s.sel !== '.tab-add' || !ended());
 }

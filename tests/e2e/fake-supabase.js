@@ -183,7 +183,7 @@
       if (fn === 'create_household') {
         const hid = uid();
         db.members.push({ household_id: hid, user_id: me.uid, slot: 1, display_name: a.p_my_name, email: me.email, joined_at: nowIso(db), email_reminders: true });
-        db.invitations.push({ household_id: hid, email: a.p_partner_email.toLowerCase(), invited_by: me.uid, expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), name: a.p_household_name, partner_name: (a.p_partner_name || '').trim() || null });
+        db.invitations.push({ household_id: hid, email: a.p_partner_email.toLowerCase(), invited_by: me.uid, expires_at: new Date(Date.now() + 7 * 864e5).toISOString(), name: a.p_household_name, partner_name: (a.p_partner_name || '').trim() || null, emailed_at: window.__NO_MAIL ? null : nowIso(db) });
         save(db); return ok(hid);
       }
       if (fn === 'my_pending_invitations') {
@@ -318,7 +318,13 @@
         const m = db.members.find((x) => x.user_id === me.uid); if (!m) return err('not_a_member');
         m.email_reminders = !!a.p_on; save(db); return ok(null);
       }
-      if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); i.email = a.p_partner_email; i.partner_name = (a.p_partner_name || '').trim() || i.partner_name; i.expires_at = new Date(Date.now() + 7 * 864e5).toISOString(); save(db); return ok(null); }
+      if (fn === 'resend_invitation') {
+        const i = db.invitations.find((x) => x.household_id === myHh(db));
+        if (window.__NO_MAIL) return err('invite_not_configured');
+        if (i.resent === i.email) return err('invite_too_soon');
+        i.resent = i.email; i.emailed_at = nowIso(db); save(db); return ok(null);
+      }
+      if (fn === 'renew_invitation') { const hh = myHh(db); const i = db.invitations.find((x) => x.household_id === hh); if (i.email !== a.p_partner_email) i.emailed_at = window.__NO_MAIL ? null : nowIso(db); i.email = a.p_partner_email; i.partner_name = (a.p_partner_name || '').trim() || i.partner_name; i.expires_at = new Date(Date.now() + 7 * 864e5).toISOString(); save(db); return ok(null); }
       return err('unknown rpc');
     };
     return {
