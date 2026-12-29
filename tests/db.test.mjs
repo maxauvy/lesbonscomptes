@@ -457,7 +457,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 023 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 024 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -480,6 +480,7 @@ test('migrations 003 à 023 : une base existante migrée est identique à schema
   const mig21 = readFileSync(new URL('../supabase/migrations/021_admin_agir.sql', import.meta.url), 'utf8');
   const mig22 = readFileSync(new URL('../supabase/migrations/022_delai_suspension.sql', import.meta.url), 'utf8');
   const mig23 = readFileSync(new URL('../supabase/migrations/023_suivi_sauvegarde.sql', import.meta.url), 'utf8');
+  const mig24 = readFileSync(new URL('../supabase/migrations/024_bouton_sauvegarde.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -510,6 +511,7 @@ test('migrations 003 à 023 : une base existante migrée est identique à schema
   await old.exec(mig21);
   await old.exec(mig22);
   await old.exec(mig23);
+  await old.exec(mig24);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1719,4 +1721,13 @@ test('administration : date de la dernière sauvegarde, et demande d’une nouve
     await q(`update private.backup_settings set requested_at = now() - interval '11 minutes'`); await call('admin_request_backup');
     assert.equal((await calls()).length, 2);
   });
+});
+
+// Supabase charge « safeupdate » pour les appels de l'application : un update ou un delete
+// sans where y échoue, même dans une fonction. PGlite ne l'a pas, d'où cette relecture.
+test('aucune fonction ne modifie ou n’efface une table sans « where »', async () => {
+  const { rows } = await q(`select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private')`);
+  assert.ok(rows.length > 50);
+  const bad = rows.filter(({ prosrc }) => (prosrc.replace(/--.*/g, '').match(/\b(update\s+(only\s+)?[\w.]+(\s+(as\s+)?\w+)?\s+set|delete\s+from)\b[^;]*/gi) || []).some((x) => !/\bwhere\b/i.test(x)));
+  assert.deepEqual(bad.map((r) => r.proname), ['send_pushes']);        // lancée par pg_cron, sans cette protection
 });
