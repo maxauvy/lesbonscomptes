@@ -36,6 +36,7 @@ with sync_playwright() as p:
     def tab(g): return g.inner_text('nav button.on').split('\n')[-1]
     def sheets(g): return g.locator('.sheet').count()
     def go(g, name): g.click(f'nav button:has-text("{name}")')
+    def part(g, name): g.click(f'.set-seg button:has-text("{name}")')
     def top(g): return g.evaluate('scrollY')
 
     g = start(390, 844)
@@ -66,8 +67,8 @@ with sync_playwright() as p:
     g.click('.add-form button.primary'); g.wait_for_selector('.banner.ok'); g.wait_for_timeout(250); assert tab(g) == 'Dépenses'
     back(g); assert tab(g) == 'Accueil' and g.locator('.add-form').count() == 0
     # Second téléphone : retour ramène aux Réglages
-    go(g, 'Réglages'); g.click('button:has-text("sur un autre téléphone")'); g.wait_for_selector('.qr img')
-    back(g); assert tab(g) == 'Réglages'
+    go(g, 'Réglages'); part(g, 'Mon compte'); g.click('button:has-text("sur un autre téléphone")'); g.wait_for_selector('.qr img')
+    back(g); assert tab(g) == 'Réglages' and g.inner_text('.set-seg .on') == 'Mon compte'
     # Après un rechargement, retour ne reste pas bloqué sur les anciennes étapes
     go(g, 'Accueil'); g.wait_for_timeout(200); go(g, 'Dépenses'); g.locator('.item-btn').first.click()
     g.reload(); g.wait_for_selector('nav.tabbar'); g.wait_for_timeout(300); assert tab(g) == 'Accueil'
@@ -89,7 +90,7 @@ with sync_playwright() as p:
     g.keyboard.press('Escape'); assert sheets(g) == 0 and not g.evaluate("document.querySelector('.shell').inert")
     assert title in g.evaluate("document.activeElement.textContent")
     go(g, 'Questions'); g.locator('.item-btn').first.click(); assert sheets(g) == 1; g.keyboard.press('Escape'); assert sheets(g) == 0
-    go(g, 'Réglages'); g.click('button:has-text("Relevé imprimable")'); g.wait_for_timeout(400); g.screenshot(path=f'{OUT}/72-releve-croix.png')
+    go(g, 'Réglages'); part(g, 'Documents'); g.click('button:has-text("Relevé imprimable")'); g.wait_for_timeout(400); g.screenshot(path=f'{OUT}/72-releve-croix.png')
     g.keyboard.press('Escape'); assert sheets(g) == 0
     print('Fenêtres OK')
 
@@ -115,8 +116,21 @@ with sync_playwright() as p:
     g.wait_for_timeout(250); g.locator('.item-btn').nth(18).click(); y = top(g); g.keyboard.press('Escape'); assert top(g) == y
     print('Défilement OK')
 
+    # --- Réglages : trois parties, chacune ouverte en haut, retrouvée après un détour, sans étape de retour
+    go(g, 'Réglages'); part(g, 'Nos règles'); heads = {}
+    for name in ('Nos règles', 'Documents', 'Mon compte'):
+        g.evaluate('scrollTo(0, 9999)'); g.evaluate("(n) => [...document.querySelectorAll('.set-seg button')].find((b) => b.textContent === n).click()", name)
+        assert name == 'Nos règles' or top(g) == 0, (name, top(g))
+        heads[name] = g.locator('.settings h2, .settings .verify summary').all_inner_texts(); g.screenshot(path=f'{OUT}/80-reglages-{len(heads)}.png', full_page=True)
+        assert g.evaluate('document.documentElement.scrollWidth <= innerWidth'), name
+    print(' ', heads)
+    assert heads['Documents'] == ['Relevé', 'Sauvegarde', 'Tableur (CSV)', 'Vérifier que rien n’a été modifié (avancé)']
+    go(g, 'Accueil'); g.wait_for_timeout(250); go(g, 'Réglages'); assert g.inner_text('.set-seg .on') == 'Mon compte'
+    back(g); assert tab(g) == 'Accueil'
+    print('Réglages OK')
+
     # Déconnexion : retour ne rouvre rien
-    go(g, 'Réglages'); g.click('button:has-text("Se déconnecter")'); g.wait_for_selector('input[name=email]'); g.wait_for_timeout(300)
+    go(g, 'Réglages'); part(g, 'Mon compte'); g.click('button:has-text("Se déconnecter")'); g.wait_for_selector('input[name=email]'); g.wait_for_timeout(300)
     assert g.locator('nav.tabbar').count() == 0
     login(g); go(g, 'Dépenses'); back(g); assert tab(g) == 'Accueil'
 
@@ -125,6 +139,8 @@ with sync_playwright() as p:
     d.keyboard.press('Escape'); assert d.locator('.pane .sheet').count() == 1
     d.wait_for_timeout(300); d.screenshot(path=f'{OUT}/74-large-volet-croix.png')
     back(d); assert tab(d) == 'Accueil'
+    go(d, 'Réglages')
+    for i, name in enumerate(('Nos règles', 'Documents', 'Mon compte')): part(d, name); d.wait_for_timeout(200); d.screenshot(path=f'{OUT}/81-reglages-large-{i + 1}.png')
     print('Version large OK')
 
     # --- Solde : celui à qui on doit voit le calcul ; celui qui doit peut aussi noter son remboursement
