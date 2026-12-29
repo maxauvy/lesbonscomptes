@@ -482,7 +482,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 021 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 022 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -503,6 +503,7 @@ test('migrations 003 à 021 : une base existante migrée est identique à schema
   const mig19 = readFileSync(new URL('../supabase/migrations/019_effacement.sql', import.meta.url), 'utf8');
   const mig20 = readFileSync(new URL('../supabase/migrations/020_admin_consulter.sql', import.meta.url), 'utf8');
   const mig21 = readFileSync(new URL('../supabase/migrations/021_admin_agir.sql', import.meta.url), 'utf8');
+  const mig22 = readFileSync(new URL('../supabase/migrations/022_delai_suspension.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -531,6 +532,7 @@ test('migrations 003 à 021 : une base existante migrée est identique à schema
   await old.exec(mig19);
   await old.exec(mig20);
   await old.exec(mig21);
+  await old.exec(mig22);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1661,4 +1663,48 @@ test('administration : suspendre, effacer en deux temps avec un code récent, d�
   // Le journal garde les actions, sans adresse.
   const log = (await run(ADM, 'admin_overview()')).journal.map((j) => j.action).join('\n');
   assert.match(log, /espace effacé/); assert.match(log, /second facteur réinitialisé/); assert.doesNotMatch(log, /@/);
+});
+
+test('validation d’office : le délai s’arrête pendant une suspension, comme dans ledger.js', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [ADM, P1, P2] = [id(61), id(62), id(63)];
+  Object.assign(EMAIL, { [ADM]: 'gel0@ex.fr', [P1]: 'gel1@ex.fr', [P2]: 'gel2@ex.fr' });
+  for (const u of [ADM, P1, P2]) await q(`insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())`, [u, EMAIL[u]]);
+  await q(`insert into private.admins (user_id) values ($1)`, [ADM]);
+  const h = (await as(P1, () => q(`select public.create_household('Gel', 'Gil', 'gel2@ex.fr') as id`))).rows[0].id;
+  await as(P2, () => q(`select public.accept_invitation($1, 'Lou')`, [h]));
+  await as(P1, () => q(`select public.propose_auto_accept(7)`)); await as(P2, () => q(`select public.answer_auto_accept(true)`));
+  await as(P1, () => addExpense(h, { desc: 'Ancienne' })); await as(P1, () => addExpense(h, { desc: 'Récente' }));
+  // On recule les dates : règle il y a 30 jours, dépenses il y a 12 et 8 jours, suspension il y a 4 jours.
+  await db.exec(`alter table public.entries disable trigger user`);
+  await q(`update public.entries set created_at = now() - case description when 'Ancienne' then interval '12 days' else interval '8 days' end where household_id = $1`, [h]);
+  await db.exec(`alter table public.entries enable trigger user`);
+  await q(`update public.households set auto_accept_since = now() - interval '30 days' where id = $1`, [h]);
+  const suspend = (yes) => as(ADM, () => q(`select public.admin_suspend($1, $2)`, [h, yes]));
+  const { buildState } = await import('../ledger.js');
+  // La base et l'application doivent dire la même chose, à la minute près.
+  const waiting = async (days) => {
+    const now = Date.now() + days * 864e5;
+    const sql = (await q(`select description, isfinite(deadline) as f, deadline from private.pending_for($1, now() + make_interval(days => $2))`, [P2, days])).rows
+      .map((r) => [r.description, r.f ? Math.round((new Date(r.deadline) - Date.now()) / 864e5) : null]);
+    const hh = (await as(P2, () => q(`select * from public.households`))).rows[0];
+    const { rows } = await as(P2, () => q(`select * from public.entries`)); const { rows: members } = await as(P2, () => q(`select * from public.members`));
+    const js = buildState(rows.map((r) => ({ ...r, created_at: r.created_at.toISOString(), spent_on: '2026-12-01' })), [], members,
+      { now, rule: { days: hh.auto_accept_days, since: hh.auto_accept_since.toISOString(), pauses: hh.pauses, suspendedAt: hh.suspended_at?.toISOString() } })
+      .items.filter((i) => i.status === 'pending').map((i) => [i.description, i.autoAcceptAt ? Math.round((Date.parse(i.autoAcceptAt) - Date.now()) / 864e5) : null]);
+    assert.deepEqual(js.sort(), sql.sort()); return sql;
+  };
+  assert.deepEqual(await waiting(0), []);                                         // sans suspension, tout serait validé
+  await suspend(true); await q(`update public.households set suspended_at = now() - interval '4 days' where id = $1`, [h]);
+  // « Ancienne » était validée avant la suspension : elle le reste. « Récente » (échéance il y a 1 jour) attend, sans date.
+  assert.deepEqual(await waiting(0), [['Récente', null]]); assert.deepEqual(await waiting(60), [['Récente', null]]);
+  assert.equal((await q(`select pending from private.closure_totals($1, '2026-12-31')`, [h])).rows[0].pending, 1);
+  await suspend(false);
+  assert.deepEqual(await waiting(0), [['Récente', 3]]); assert.deepEqual(await waiting(4), []);      // les 3 jours qui lui manquaient
+  // Une seconde suspension s'ajoute ; une dépense saisie depuis n'est pas décalée par les précédentes.
+  await suspend(true); await q(`update public.households set suspended_at = now() - interval '1 day' where id = $1`, [h]); await suspend(false);
+  assert.equal((await q(`select jsonb_array_length(pauses) as n from public.households where id = $1`, [h])).rows[0].n, 2);
+  await as(P1, () => addExpense(h, { desc: 'Neuve' }));
+  assert.deepEqual(await waiting(0), [['Neuve', 7], ['Récente', 4]]);
+  await rejects(as(P1, () => q(`update public.households set pauses = '[]'`)), /permission denied/);
 });

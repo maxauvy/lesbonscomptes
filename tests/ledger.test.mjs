@@ -850,3 +850,16 @@ test('échanges imprimables : ceux actifs sur la période, entiers, du plus anci
   assert.deepEqual(threadsBetween(list, { from: '2026-11-10', to: '2026-11-10' }).map((t) => t.id), ['dedans']);   // bornes incluses
   assert.deepEqual(threadsBetween(list).map((t) => t.id), ['ancien', 'long', 'dedans', 'apres']);
 });
+
+test('validation automatique : le temps passé en suspension ne compte pas', () => {
+  const t0 = Date.parse('2026-12-01T10:00:00Z');
+  const at = (d) => new Date(t0 + d * 86400000).toISOString();
+  const st = (created, now, extra) => { const i = buildState([exp('e', A, 1000, 50, { created_at: at(created) })], [], members, { rule: { days: 7, since: at(-30), ...extra }, now: t0 + now * 86400000 }).items[0]; return [i.status, i.autoAcceptAt]; };
+  const pauses = [{ from: at(5), to: at(9) }, { from: at(10), to: at(20) }];
+  assert.deepEqual(st(0, 8, { suspendedAt: at(5) }), ['pending', null]);              // suspendu avant l'échéance : gelé
+  assert.deepEqual(st(-3, 8, { suspendedAt: at(5) }), ['accepted', at(4)]);           // validée avant la suspension : le reste
+  assert.deepEqual(st(0, 10, { pauses: pauses.slice(0, 1) }), ['pending', at(11)]);   // J+7, plus 4 jours
+  assert.deepEqual(st(0, 20, { pauses }), ['pending', at(21)]);                       // la seconde s'ajoute
+  assert.deepEqual(st(9.5, 20, { pauses }), ['pending', at(26.5)]);                   // saisie entre les deux : seule la seconde compte
+  assert.deepEqual(st(21, 22, { pauses }), ['pending', at(28)]);                      // saisie après : aucune
+});

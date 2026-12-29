@@ -437,7 +437,7 @@ const showChildren = () => allChildren().length > 1;
 const childrenSub = (x) => (x.children?.length && showChildren() ? ` · ${childrenLabel(x.children)}` : '');
 const closureProposal = () => (S.household?.closure_proposed_by
   ? { through: S.household.closure_proposed_through, net: Number(S.household.closure_proposed_net), by: S.household.closure_proposed_by } : null);
-const ruleOf = (hh) => (hh?.auto_accept_days ? { days: hh.auto_accept_days, since: hh.auto_accept_since } : null);
+const ruleOf = (hh) => (hh?.auto_accept_days ? { days: hh.auto_accept_days, since: hh.auto_accept_since, pauses: hh.pauses, suspendedAt: hh.suspended_at } : null);
 const ruleProposal = () => (S.household?.auto_accept_proposed_by ? { days: S.household.auto_accept_proposed_days, by: S.household.auto_accept_proposed_by } : null);
 const daysLabel = (d) => (d ? `${d} jours` : 'désactiver');
 
@@ -1197,7 +1197,7 @@ const endProposalCard = () => h('section', { class: 'callout end-callout' }, end
 const endedText = () => `Espace fermé le ${fmtDay(lastDay())}, d’un commun accord.`;
 const suspendedCard = () => h('section', { class: 'callout ended-card suspended-card' },
   h('p', {}, h('strong', {}, S.household.erase_after ? `Cet espace sera effacé définitivement à partir du ${fmtDay(dayKey(S.household.erase_after))}.` : 'Cet espace est suspendu.')),
-  h('p', { class: 'muted small' }, `Tout reste lisible, mais plus rien ne peut changer. ${S.household.erase_after ? 'Téléchargez votre sauvegarde avant cette date. ' : ''}Une question ou une erreur ? `, h('a', { href: 'donnees.html' }, 'Contacter la personne qui gère l’application')),
+  h('p', { class: 'muted small' }, `Tout reste lisible, mais plus rien ne peut changer. ${S.household.auto_accept_days && S.household.pauses ? 'En attendant, rien n’est validé d’office. ' : ''}${S.household.erase_after ? 'Téléchargez votre sauvegarde avant cette date. ' : ''}Une question ou une erreur ? `, h('a', { href: 'donnees.html' }, 'Contacter la personne qui gère l’application')),
   btn('Sauvegarde complète (ZIP)', backupZip, 'btn'));
 const endedCard = () => h('section', { class: 'callout ended-card' }, h('p', {}, h('strong', {}, endedText())),
   h('p', { class: 'muted small' }, 'Tout reste lisible, mais plus rien ne peut changer. Gardez chacun une sauvegarde complète.'),
