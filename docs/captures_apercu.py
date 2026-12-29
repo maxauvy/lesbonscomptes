@@ -69,7 +69,7 @@ with sync_playwright() as p:
 
     def add(amount, desc, cat, save_it=True):
         page.click('nav .tab-add'); page.fill('input[name=amount]', amount); page.fill('input[name=desc]', desc)
-        page.click('summary:has-text("Plus d’options")'); page.click(f'.cats-pick label:has-text("{cat}")')
+        page.click(f'.cats-pick label:has-text("{cat}")')
         if save_it:
             page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.banner.ok')
 

@@ -40,7 +40,7 @@ with sync_playwright() as p:
 
     def add(amount, desc, cat):
         page.click('nav .tab-add'); page.fill('input[name=amount]', amount); page.fill('input[name=desc]', desc)
-        page.click('summary:has-text("Plus d’options")'); page.click(f'.cats-pick label:has-text("{cat}")')
+        page.click(f'.cats-pick label:has-text("{cat}")')
         page.click('button:has-text("Enregistrer")'); page.wait_for_selector('.banner.ok')
 
     def phone(name):
@@ -71,7 +71,7 @@ with sync_playwright() as p:
     # Camille : l'accueil, une dépense en cours de saisie, la liste des dépenses
     login('camille@ex.fr', False); page.wait_for_selector('.agreement-card'); page.evaluate('scrollTo(0, 0)')
     shots = [phone('accueil')]
-    page.click('nav .tab-add'); page.fill('input[name=amount]', '34,50'); page.fill('input[name=desc]', 'Fournitures scolaires')
+    page.click('nav .tab-add'); page.fill('input[name=amount]', '34,50'); page.click('.cats-pick label:has-text("Scolarité")'); page.fill('input[name=desc]', 'Fournitures scolaires')
     shots.append(phone('ajout'))
     page.click('button.round-btn:has-text("Retour")'); page.click('nav button:has-text("Dépenses")'); page.click('.seg button:text-is("Tout")')
     shots.append(phone('depenses'))

@@ -429,6 +429,9 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .res-text { display: flex; flex-direction: column; }
 .res-main { font-weight: 800; } .res-sub { color: var(--muted); font-size: .85rem; }
 .file-pick { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 3.2rem; padding: .5rem 1rem; border-radius: var(--r-md); border: 2px dashed var(--line); color: var(--muted); font-weight: 700; cursor: pointer; overflow-wrap: anywhere; text-align: center; }
+.file-pick .ic { flex-shrink: 0; }
+.file-pick.picked { border-style: solid; border-color: var(--me); color: var(--me-text); }
+.file-pick + .hint { margin: .4rem 0 0; text-align: center; }
 .file-pick:focus-within { outline: 3px solid var(--me); outline-offset: 2px; }
 .file-pick.disabled { opacity: .55; cursor: progress; }
 .add-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: .75rem 1rem calc(.9rem + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
