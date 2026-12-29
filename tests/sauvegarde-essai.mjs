@@ -77,6 +77,7 @@ const here = `http://127.0.0.1:${server.address().port}`;
 const dir = mkdtempSync(join(tmpdir(), 'essai-')); const keyFile = join(dir, 'cle.txt');
 execFileSync(process.env.AGE_KEYGEN || 'age-keygen', ['-o', keyFile], { stdio: 'ignore' });
 const recipient = readFileSync(keyFile, 'utf8').match(/age1\w+/)[0];
+assert.match(recipient, /^age1pq1/);                        // même format que la vraie clé
 const node = (file, args, env) => new Promise((ok) => {
   const p = spawn(process.execPath, [join(root, 'sauvegarde', file), ...args], { env: { ...process.env, RETRY_MS: '1', ...env } });
   let out = ''; p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; }); p.on('close', (code) => ok({ code, out }));

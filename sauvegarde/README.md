@@ -16,7 +16,7 @@ Aucun de ces secrets ne va dans ce dépôt-ci, qui est public, ni dans une conve
    brew install age
    age-keygen -o cle-sauvegarde.txt
    ```
-   Copiez **tout le contenu** du fichier dans votre gestionnaire de mots de passe, vérifiez qu'il y est bien, puis supprimez le fichier. **Sans cette clé, les sauvegardes sont perdues.** La ligne `age1…` (clé publique) sert à l'étape 5.
+   Copiez **tout le contenu** du fichier dans votre gestionnaire de mots de passe, vérifiez qu'il y est bien, puis supprimez le fichier. **Sans cette clé, les sauvegardes sont perdues.** La ligne `age1pq1…` (clé publique, très longue : près de 2 000 caractères) sert à l'étape 5.
 2. **Dropbox** : sur https://www.dropbox.com/developers/apps, *Create app* → *Scoped access* → **App folder** (l'application ne voit que son dossier). Onglet *Permissions* : cochez `files.metadata.read`, `files.content.read` et `files.content.write`, puis *Submit*. Ensuite, dans un terminal : `node sauvegarde/dropbox-autoriser.mjs`.
 3. **La base** : dans le SQL Editor, `sauvegarde/role.sql`, avec un mot de passe de `openssl rand -hex 32`. L'adresse à utiliser est celle de *Connect → Session pooler*, avec `sauvegarde` à la place de `postgres` :
    `postgresql://sauvegarde.VOTRE-PROJET:MOT-DE-PASSE@aws-….pooler.supabase.com:5432/postgres`
@@ -29,7 +29,7 @@ Aucun de ces secrets ne va dans ce dépôt-ci, qui est public, ni dans une conve
 
    | Onglet | Nom | Valeur |
    |---|---|---|
-   | Variables | `AGE_RECIPIENT` | la clé publique `age1…` |
+   | Variables | `AGE_RECIPIENT` | la clé publique `age1pq1…`, en entier |
    | Variables | `BACKUP_URL` | `https://VOTRE-PROJET.supabase.co/functions/v1/sauvegarde` |
    | Secrets | `BACKUP_SECRET` | le `SECRET` de l'étape 4 |
    | Secrets | `DATABASE_URL` | l'adresse de l'étape 3 |
