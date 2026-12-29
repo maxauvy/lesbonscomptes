@@ -108,9 +108,9 @@ with sync_playwright() as p:
             if worker.evaluate('self.__shown.length') > n: return worker.evaluate('self.__shown.at(-1)')
             g.wait_for_timeout(50)
         raise AssertionError('notification non affichée')
-    got = deliver(json.dumps({'title': 'Les Bons Comptes', 'body': 'Julien attend votre réponse.', 'to': 'echanges'}))
-    assert got == ['Les Bons Comptes', 'Julien attend votre réponse.', 'echanges'], got
-    for bad in ('pas du json', 'null', '{}'): got = deliver(bad); assert got == ['Les Bons Comptes', 'Quelque chose attend votre réponse.', 'accueil'], got      # toujours afficher quelque chose
+    got = deliver(json.dumps({'title': 'Échange en attente', 'body': 'Julien attend votre réponse.', 'to': 'echanges'}))
+    assert got == ['Échange en attente', 'Julien attend votre réponse.', 'echanges'], got
+    for bad in ('pas du json', 'null', '{}'): got = deliver(bad); assert got == ['À voir', 'Quelque chose attend votre réponse.', 'accueil'], got      # toujours afficher quelque chose
     # Toucher : événement simulé (la remise au premier plan, elle, demande un vrai geste)
     click = """async (to) => { const e = new Event('notificationclick'); let closed = false; const waits = [];
       Object.defineProperties(e, { notification: { value: { close() { closed = true; }, data: { to } } }, waitUntil: { value: (p) => waits.push(p) } });
