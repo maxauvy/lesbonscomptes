@@ -478,7 +478,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 016 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 017 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -494,6 +494,7 @@ test('migrations 003 à 016 : une base existante migrée est identique à schema
   const mig14 = readFileSync(new URL('../supabase/migrations/014_partage_par_categorie.sql', import.meta.url), 'utf8');
   const mig15 = readFileSync(new URL('../supabase/migrations/015_notifications.sql', import.meta.url), 'utf8');
   const mig16 = readFileSync(new URL('../supabase/migrations/016_fermeture.sql', import.meta.url), 'utf8');
+  const mig17 = readFileSync(new URL('../supabase/migrations/017_titre_notifications.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -517,6 +518,7 @@ test('migrations 003 à 016 : une base existante migrée est identique à schema
   await old.exec(mig14);
   await old.exec(mig15);
   await old.exec(mig16);
+  await old.exec(mig17);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1214,7 +1216,7 @@ test('notifications : le test ne vise que l’appareil demandé, une fois par mi
     assert.equal(c.url, 'https://f.supabase.co/functions/v1/push');
     assert.equal(c.headers['x-push-secret'], 's3cret');
     assert.deepEqual(c.body.to.map((t) => [t.endpoint, t.p256dh, t.auth]), [[ep('a1'), KEY, AUTH]]);
-    assert.equal(c.body.message.to, 'accueil');
+    assert.equal(c.body.message.to, 'accueil'); assert.equal(c.body.message.title, 'Test réussi');
     await rejects(ask(A, 'a2'), /push_too_soon/);
     await ask(B, 'b1');                                                                      // chacun sa minute
     await q(`update private.push_log set sent_at = sent_at - interval '61 seconds'`);
@@ -1267,7 +1269,7 @@ test('notifications : une seule, groupée, sur ce qui attend encore ; jamais pou
 
     // Deux dépenses de suite : une seule notification, sans montant ni libellé, sur les deux appareils.
     const e1 = await as(N1, () => addExpense(h, { desc: 'Secret médical' }));
-    assert.deepEqual(await text(N2), { title: 'Les Bons Comptes', body: 'Nina a ajouté une dépense à valider.', to: 'depenses' });
+    assert.deepEqual(await text(N2), { title: 'À valider', body: 'Nina a ajouté une dépense à valider.', to: 'depenses' });
     const e2 = await as(N1, () => addExpense(h, { desc: 'Secret médical' }));
     assert.deepEqual(await queue(), [N2]);                                                      // pas Nina, qui a saisi
     assert.equal((await text(N2)).body, 'Nina a ajouté 2 dépenses à valider.');
@@ -1293,7 +1295,7 @@ test('notifications : une seule, groupée, sur ce qui attend encore ; jamais pou
     assert.equal((await calls()).length, n0); assert.deepEqual(await queue(), []);
     // « Pas d'accord », puis correction par son auteur.
     await review(N2, e1, 'contested'); assert.deepEqual(await queue(), [N1]);
-    assert.deepEqual(await text(N1), { title: 'Les Bons Comptes', body: 'Noé n’est pas d’accord avec une de vos saisies.', to: 'depenses' });
+    assert.deepEqual(await text(N1), { title: 'Pas d’accord', body: 'Noé n’est pas d’accord avec une de vos saisies.', to: 'depenses' });
     await as(N1, () => addExpense(h, { supersedes: e1 })); assert.equal(await text(N1), null);
     assert.equal((await text(N2)).body, 'Nina a ajouté une dépense à valider.');
     await clear();
@@ -1304,13 +1306,16 @@ test('notifications : une seule, groupée, sur ce qui attend encore ; jamais pou
     // Échanges, propositions, et tout à la fois.
     const thread = (who) => as(who, () => q(`insert into public.threads (household_id, kind, title) values ($1,'question','Secret ?') returning id`, [h])).then((r) => r.rows[0].id);
     const t1 = await thread(N1);
-    assert.deepEqual(await text(N2), { title: 'Les Bons Comptes', body: 'Nina attend votre réponse.', to: 'echanges' });
+    assert.deepEqual(await text(N2), { title: 'Échange en attente', body: 'Nina attend votre réponse.', to: 'echanges' });
     await thread(N1); assert.equal((await text(N2)).body, 'Nina attend votre réponse dans 2 échanges.');
     await as(N1, () => addExpense(h)); await as(N1, () => q(`insert into public.entries (household_id, kind, amount_cents, spent_on) values ($1,'settlement',500,'2026-12-01')`, [h]));
     await as(N1, () => q(`select public.propose_shares('{"Santé":70}')`)); await as(N1, () => q(`select public.propose_auto_accept(14)`));
-    assert.deepEqual(await text(N2), { title: 'Les Bons Comptes', body: 'Nina a ajouté 2 opérations à valider, attend votre réponse dans 2 échanges et vous fait 2 propositions.', to: 'accueil' });
+    assert.deepEqual(await text(N2), { title: 'Des réponses vous attendent', body: 'Nina a ajouté 2 opérations à valider, attend votre réponse dans 2 échanges et vous fait 2 propositions.', to: 'accueil' });
     await as(N1, () => q(`select public.answer_auto_accept(false)`));                             // retirée
     assert.match((await text(N2)).body, /vous fait une proposition\.$/);
+    await clear();
+    await as(N1, () => q(`select public.answer_shares(false, null)`)); await as(N1, () => q(`select public.propose_shares('{"Santé":70}')`));
+    assert.deepEqual(await text(N2), { title: 'Proposition', body: 'Nina vous fait une proposition.', to: 'accueil' });
     await clear();
     await as(N2, () => q(`select public.answer_shares(true, '{"Santé":70}')`)); assert.deepEqual(await queue(), []);   // accepter ne notifie pas
     await as(N2, () => q(`insert into public.thread_posts (thread_id, household_id, kind, body) values ($1,$2,'reply','Oui')`, [t1, h]));

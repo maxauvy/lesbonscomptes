@@ -178,6 +178,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/014_partage_par_categorie.sql`** (après la 013) : le partage convenu par catégorie, et le bon chemin vers les réglages dans les e-mails de rappel. Sans elle, l'application fonctionne, sans ce réglage.
 - **`supabase/migrations/015_notifications.sql`** (après la 014) : les notifications, puis l'étape 7 de l'installation. Sans elle, l'application fonctionne et ne les propose pas.
 - **`supabase/migrations/016_fermeture.sql`** (après la 015) : fermer l'espace d'un commun accord. Sans elle, l'application fonctionne, sans ce réglage.
+- **`supabase/migrations/017_titre_notifications.sql`** (après la 016) : le titre des notifications dit ce qui attend, au lieu de répéter le nom de l'application.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 

@@ -1,7 +1,7 @@
 // Service worker : permet d'ouvrir l'application hors ligne.
 // Ne met en cache QUE nos propres fichiers (jamais les appels à Supabase :
 // les données sensibles ne passent pas par ce cache).
-const CACHE = 'lesbonscomptes-v11';
+const CACHE = 'lesbonscomptes-v12';
 const SHELL = ['./', 'index.html', 'app.js', 'ledger.js', 'releve.js', 'zip.js', 'config.js', 'styles.css', 'releve.css', 'theme.js',
   'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.svg'];
 
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data?.json() || {}; } catch { /* message illisible */ }
-  e.waitUntil(self.registration.showNotification(String(m.title || 'Les Bons Comptes'), {
+  e.waitUntil(self.registration.showNotification(String(m.title || 'À voir'), {
     body: String(m.body || 'Quelque chose attend votre réponse.'), icon: 'icons/icon-192.png', lang: 'fr', data: { to: String(m.to || 'accueil') },
   }));
 });
