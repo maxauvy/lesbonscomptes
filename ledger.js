@@ -85,11 +85,14 @@ function latestReview(reviews) {
  * @param reviews  lignes de `reviews`
  * @param members  lignes de `members` ({user_id, slot, display_name, email})
  * @param rule     validation automatique sans réponse, acceptée par les deux
- *                 parents : { days, since } (champs auto_accept_* de households),
+ *                 parents : { days, since, pauses, suspendedAt } (champs
+ *                 auto_accept_*, pauses et suspended_at de households),
  *                 ou null. Une dépense ou un remboursement resté SANS AUCUNE
  *                 réponse `days` jours après max(saisie, since) est « validé
  *                 d'office » (status accepted, tacit true). Comme une validation
  *                 explicite, l'autre parent peut ensuite répondre « Pas d'accord ».
+ *                 Le temps passé en suspension ne compte pas (même calcul que
+ *                 private.auto_deadline) : pendant celle-ci, pas d'échéance.
  * @param now      instant de référence (ms), pour les tests
  * @param closedThrough  date de clôture AAAA-MM-JJ (comptes arrêtés d'un commun
  *                 accord), ou null. Jusqu'à cette date (incluse) tout est figé
@@ -103,7 +106,11 @@ export function buildState(entries, reviews, members, { rule = null, now = Date.
   const deadlineOf = (e) => {
     if (!ruleOn) return null;
     const start = Math.max(Date.parse(e.created_at), Date.parse(rule.since));
-    return new Date(start + rule.days * 86400000).toISOString();
+    let end = start + rule.days * 86400000;
+    const pauses = (rule.pauses || []).map((p) => [Date.parse(p.from), Date.parse(p.to)]).sort((a, b) => a[0] - b[0]);
+    for (const [from, to] of pauses) if (end > from && start < to) end += to - Math.max(from, start);
+    if (rule.suspendedAt && end > Date.parse(rule.suspendedAt)) return null;
+    return new Date(end).toISOString();
   };
   const slotOf = new Map(members.map((m) => [m.user_id, m.slot]));
   const byId = new Map(entries.map((e) => [e.id, e]));
