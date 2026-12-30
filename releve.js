@@ -3,7 +3,7 @@
 // Construit nœud par nœud : jamais d'innerHTML, le texte saisi est NON FIABLE.
 // Le même document sert à l'impression et, autonome, dans la sauvegarde ZIP.
 import { formatEuros, describeNet, monthLabel, deName, childrenLabel, agreementState, monthStart } from './ledger.js';
-import { countNights, describePattern } from './agenda.js';
+import { countNights, describePattern, describeHolidays } from './agenda.js';
 
 function h(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -220,7 +220,9 @@ export function custodyDocument(c, ctx) {
   const STATUS = { pending: 'En attente', accepted: 'Acceptée', refused: 'Refusée', withdrawn: 'Retirée' };
   const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((x) => h('th', {}, x)))),
     h('tbody', {}, rows.map((r) => h('tr', {}, r.map((x) => h('td', {}, x))))));
-  const what = (r) => (r.kind === 'rhythm'
+  const what = (r) => (r.kind === 'holidays'
+    ? [`Partage des vacances (${r.zone === 'Corse' ? 'Corse' : `zone ${r.zone}`}) à partir du ${day(r.start_on)}`, describeHolidays(r.holidays, (s) => `chez ${at(s)}`).map(([name, text]) => h('div', { class: 'rl-muted' }, `${name} : ${text}`))]
+    : r.kind === 'rhythm'
     ? [`Rythme à partir du ${day(r.start_on)}, relais à ${r.handover_time.slice(0, 5)}`, describePattern(r.pattern, at).map((w, i, all) => h('div', { class: 'rl-muted' }, all.length > 1 ? `Semaine ${i + 1} : ${w}` : w))]
     : [`Chez ${at(r.to_slot)} du ${day(r.start_on)} au ${day(r.end_on)}`, r.swap_start ? h('div', {}, `En échange, chez ${at(3 - r.to_slot)} du ${day(r.swap_start)} au ${day(r.swap_end)}`) : null]);
   // Des soirs passés seulement : ceux qui viennent peuvent encore changer.

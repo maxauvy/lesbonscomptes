@@ -744,6 +744,11 @@ details.more[open] > * + * { margin-top: 1rem; }
 .cal-day.today { border-color: var(--ink); } .cal-day.today .cal-n { font-weight: 800; }
 .cal-day.asked { border: 2px dashed var(--ink); }
 .cal-day.out { opacity: .5; }
+.cal-day.vac { box-shadow: inset 0 4px 0 -1px var(--who, var(--muted)); }
+.cal-day.ferie .cal-n { align-self: flex-start; background: var(--ink); color: var(--surface); border-radius: 6px; padding: 0 .3rem; }
+.cal-notes { margin: .5rem 0; } .cal-notes li { padding: .1rem 0; }
+.hol-list li { padding: .45rem 0; } .hol-part { display: flex; align-items: center; gap: .45rem; font-size: .88rem; margin-top: .15rem; } .hol-part .cal-sw { flex: none; }
+.hol-rule { border: 0; margin: 0; padding: .6rem 0 0; display: grid; gap: .4rem; } .hol-rule legend { font-weight: 600; font-size: .88rem; padding: 0 0 .3rem; }
 .cyc-day { align-items: center; justify-content: center; min-height: 2.3rem; background: var(--to); color: var(--who); font-family: var(--round); font-weight: 800; }
 .cyc.edit .cyc-day { min-height: 2.75rem; }
 button.cal-day, button.cyc-day { cursor: pointer; }
