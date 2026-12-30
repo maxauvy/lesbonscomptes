@@ -33,9 +33,9 @@ with sync_playwright() as p:
         g.wait_for_selector('nav.tabbar')
 
     def back(g, n=-1): g.evaluate(f'history.go({n})'); g.wait_for_timeout(250)
-    def tab(g): return g.inner_text('nav button.on').split('\n')[-1]
+    def tab(g): return 'Réglages' if g.locator('[data-tab=settings].on').count() else g.inner_text('nav button.on').split('\n')[-1]
     def sheets(g): return g.locator('.sheet').count()
-    def go(g, name): g.click(f'nav button:has-text("{name}")')
+    def go(g, name): g.click('[data-tab=settings]' if name == 'Réglages' else f'nav button:has-text("{name}")')
     def part(g, name): g.click(f'.set-seg button:has-text("{name}")')
     def top(g): return g.evaluate('scrollY')
 
@@ -154,7 +154,7 @@ with sync_playwright() as p:
     print('Filtres OK')
 
     # --- Défilement : un autre onglet s'ouvre en haut, un retour retrouve sa position
-    g.evaluate('scrollTo(0, 1500)'); go(g, 'Réglages'); assert top(g) == 0, top(g)
+    g.evaluate('scrollTo(0, 1500)'); go(g, 'Agenda'); assert top(g) == 0, top(g)
     back(g); assert tab(g) == 'Dépenses' and top(g) == 1500, top(g)
     g.click('nav .tab-add'); assert top(g) == 0; g.click('button:has-text("Retour")'); assert top(g) == 1500, top(g)
     g.wait_for_timeout(250); g.locator('.item-btn').nth(18).click(); y = top(g); g.keyboard.press('Escape'); assert top(g) == y

@@ -49,7 +49,7 @@ with sync_playwright() as p:
         g.goto(BASE + path); login(g)
         return g
 
-    def account(g): g.click('nav button:has-text("Réglages")'); g.click('.set-seg button:has-text("Mon compte")')
+    def account(g): g.click('[data-tab=settings]'); g.click('.set-seg button:has-text("Mon compte")')
     def subs(g): return g.evaluate("(JSON.parse(localStorage.fake_db).push_subscriptions || []).map((s) => [s.user_id, s.endpoint])")
     def current(g): return g.evaluate('window.__push.sub')
 

@@ -34,7 +34,7 @@ with sync_playwright() as p:
         if g.locator('.tour').count(): g.keyboard.press('Escape'); g.wait_for_selector('.tour', state='detached')
 
     def switch(email):
-        g.click('nav button:has-text("Réglages")'); g.click('.set-seg button:has-text("Mon compte")'); g.click('button:has-text("Se déconnecter")')
+        g.click('[data-tab=settings]'); g.click('.set-seg button:has-text("Mon compte")'); g.click('button:has-text("Se déconnecter")')
         g.wait_for_selector('input[name=email]'); login(email)
 
     def ok(text): g.wait_for_selector(f'.banner.ok:has-text("{text}")')
@@ -47,10 +47,10 @@ with sync_playwright() as p:
     # Sans rythme : l'accueil propose l'agenda, et on peut écarter la carte sans perdre le chemin des Réglages
     assert g.locator('.custody-card').count() == 0 and 'Chez qui sont les enfants' in text('.custody-start'); shot('59-garde-decouverte', '.custody-start')
     g.click('.custody-start button:has-text("Définir le rythme")'); g.wait_for_selector('.custody-rhythm form'); g.click('nav button:has-text("Accueil")')
-    g.click('.custody-start button:has-text("Ne plus proposer")'); ok('C’est noté'); assert g.locator('.custody-start').count() == 0
+    assert g.locator('nav [data-tab=custody] .badge').count() == 0; g.click('.custody-start button:has-text("Ne plus proposer")'); ok('C’est noté'); assert g.locator('.custody-start').count() == 0
 
     # --- Camille propose : semaine alternée, relais le vendredi, puis change un jour à la main
-    g.click('nav button:has-text("Réglages")'); g.click('button:has-text("Définir le rythme de garde")')
+    g.click('[data-tab=settings]'); g.click('button:has-text("Définir le rythme de garde")')
     g.wait_for_selector('.custody-rhythm form'); assert g.locator('.cyc-day').count() == 14
     initials = lambda: ''.join(g.locator('.custody-rhythm .cyc-day').all_inner_texts())
     assert initials() == 'JJJJCCCCCCCJJJ', initials()
@@ -74,7 +74,7 @@ with sync_playwright() as p:
     g.click('.custody-callout button:has-text("Refuser")'); g.click('.sheet button:has-text("Envoyer le refus")'); assert g.locator('.sheet').count() == 1
     g.fill('.sheet textarea', 'Je commence tôt le vendredi'); g.click('.sheet button:has-text("Envoyer le refus")'); ok('Refus envoyé')
     assert g.locator('.custody-callout').count() == 0
-    switch('camille@exemple.fr'); g.click('nav button:has-text("Réglages")'); g.click('button:has-text("Définir le rythme de garde")')
+    switch('camille@exemple.fr'); g.click('[data-tab=settings]'); g.click('button:has-text("Définir le rythme de garde")')
     g.click('.custody-history summary'); assert 'Je commence tôt le vendredi' in text('.custody-history')
     g.fill('input[name=from]', '2026-12-28'); g.locator('input[name=from]').blur(); g.click('button:has-text("Proposer à Julien")'); ok('Proposition envoyée')
     switch('julien@exemple.fr'); g.click('.custody-callout button:has-text("Accepter")'); ok('Accepté')
@@ -109,7 +109,7 @@ with sync_playwright() as p:
     g.click('.custody-card button:has-text("Voir l’agenda")'); g.click('button[aria-label="Mois suivant"]')
     assert 'chez vous, puis chez Julien à 18 h (changement accepté)' in day('samedi 2 janvier'), day('samedi 2 janvier')
     assert g.locator('.custody-history li').count() == 3
-    g.click('nav button:has-text("Réglages")'); g.click('.set-seg button:has-text("Documents")'); g.click('button:has-text("Agenda de garde imprimable")')
+    g.click('[data-tab=settings]'); g.click('.set-seg button:has-text("Documents")'); g.click('button:has-text("Agenda de garde imprimable")')
     assert g.evaluate('window.__printed') == 'Agenda de garde au 2026-12-30'
     t = norm(g.evaluate("document.querySelector('#print-root').textContent")); assert 'Toutes les demandes' in t and 'Refusée par Julien' in t and 'décembre 202620' not in t and 'En échange, chez Camille' in t, t
 
@@ -164,6 +164,28 @@ with sync_playwright() as p:
     shot('71-garde-mois-vacances', '.custody-month')
     for _ in range(3): g.click('button[aria-label="Mois suivant"]')
     assert 'Ascension, férié' in day('jeudi 6 mai') and 'Lundi de Pentecôte' in text('.cal-notes') and overflow() == 0; shot('72-garde-feries', '.custody-month')
+
+    # --- Téléphone : l'agenda dans la barre, les Réglages derrière le prénom, même sur un petit écran ; ordinateur inchangé
+    bar = lambda: [x.split('\n')[-1] for x in g.locator('nav.tabbar button').all_inner_texts()]
+    g.set_viewport_size({'width': 390, 'height': 844}); g.click('nav [data-tab=home]'); assert bar() == ['Accueil', 'Dépenses', '', 'Échanges', 'Agenda'], bar()
+    shot('73-barre-accueil'); g.click('nav [data-tab=custody]'); assert g.inner_text('h1') == 'Agenda de garde' and g.get_attribute('nav [data-tab=custody]', 'aria-current') == 'page'; shot('74-barre-agenda')
+    g.click('header [data-tab=settings]'); assert g.inner_text('h1') == 'Réglages' and g.get_attribute('header [data-tab=settings]', 'aria-current') == 'page' and g.locator('nav .on').count() == 0; shot('75-barre-reglages')
+    g.go_back(); g.wait_for_selector('nav [data-tab=custody].on')
+    for w in (320, 360):
+        g.set_viewport_size({'width': w, 'height': 640}); assert overflow() == 0 and g.locator('header [data-tab=settings]').bounding_box()['height'] >= 44; shot(f'76-barre-{w}')
+    g.set_viewport_size({'width': 1440, 'height': 900}); g.wait_for_selector('.rail'); assert bar() == ['Accueil', 'Dépenses', 'Ajouter', 'Échanges', 'Agenda', 'Réglages'] and g.locator('[data-tab=settings]').count() == 1, bar()
+    g.set_viewport_size({'width': 390, 'height': 844})
+
+    # --- Au doigt, une liste ne reprend pas le focus après le choix : l'iPhone la rouvrait. Au clavier, on y reste.
+    focused = "document.activeElement?.getAttribute('data-keep')"
+    for touch in (False, True):
+        t = b.new_context(viewport={'width': 390, 'height': 844}, locale='fr-FR', timezone_id='Europe/Paris', service_workers='block', has_touch=touch, is_mobile=touch, storage_state=ctx.storage_state())
+        m = t.new_page(); m.set_default_timeout(8000); m.on('pageerror', lambda e: errors.append(str(e))); m.goto(BASE)
+        assert m.evaluate("matchMedia('(pointer: coarse)').matches") == touch
+        m.click('.custody-card button:has-text("Voir l’agenda")'); m.click('.custody-holidays summary:has-text("Proposer un autre partage")')
+        s = m.locator('.custody-holidays select[name=zone]'); s.focus(); assert m.evaluate(focused) == 'ho-zone'
+        s.select_option('B')
+        assert s.input_value() == 'B' and m.evaluate(focused) == (None if touch else 'ho-zone'), (touch, m.evaluate(focused)); t.close()
     b.close()
 
 print('ERRORS:', errors if errors else 'none')

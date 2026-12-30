@@ -29,7 +29,7 @@ with sync_playwright() as p:
         g.wait_for_selector('nav.tabbar'); g.wait_for_timeout(300)
         if g.locator('.tour').count(): g.keyboard.press('Escape'); g.wait_for_selector('.tour', state='detached')
 
-    tab = lambda g, name: g.click(f'nav button:has-text("{name}")')
+    tab = lambda g, name: g.click('[data-tab=settings]' if name == 'Réglages' else f'nav button:has-text("{name}")')
     def account(g): tab(g, 'Réglages'); g.click('.set-seg button:has-text("Mon compte")')
     back = lambda g: g.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 
