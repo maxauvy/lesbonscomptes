@@ -16,6 +16,8 @@ import {
 import { makeZip } from './zip.js';
 import { statementDocument, discussionsDocument, custodyDocument } from './releve.js';
 
+// Version de ce code : le même numéro que dans sw.js (vérifié par npm test).
+const VERSION = 25;
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
 const SOURCE_URL = CONFIG.SOURCE_URL || 'https://github.com/maxauvy/lesbonscomptes';
@@ -242,8 +244,48 @@ async function init() {
   });
   window.addEventListener('online', () => { S.offline = false; setTimeout(() => { flushQueue().then(() => refreshData()); }, 0); render(); });
   window.addEventListener('offline', () => { S.offline = true; render(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.screen === 'main') refreshData(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.screen === 'main') { refreshData(); checkVersion(); } });
   await route();
+  checkVersion();
+}
+
+// -- version : une application installée peut rester ouverte des jours avec un ancien code.
+// On compare avec le numéro en ligne au démarrage et à chaque retour, toutes les 10 minutes au plus.
+async function checkVersion(asked = false) {
+  if (!asked && Date.now() - (S.versionAt || 0) < 10 * 60000) return;
+  S.versionAt = Date.now();
+  let online = null;
+  try {
+    const res = await fetch('sw.js', { cache: 'no-store' });
+    if (res.ok) online = Number((await res.text()).match(/lesbonscomptes-v(\d+)/)?.[1]) || null;
+  } catch { /* hors ligne */ }
+  const before = S.versionOnline;
+  if (online) S.versionOnline = online; else S.versionAt = 0;          // pas de réponse : on redemandera au prochain retour
+  S.versionFailed = !online;
+  if (asked || S.versionOnline !== before) render();
+}
+const outdated = () => S.versionOnline > VERSION;
+// Jamais tout seul : recharger ferait perdre une saisie en cours.
+function updateApp() {
+  if (S.custodyForm || S.holidayForm || Object.entries(S.compose).some(([k, v]) => k !== 'new:kind' && String(v || '').trim())) {
+    if (!confirm('Un texte ou une proposition que vous n’avez pas envoyé sera perdu. Mettre à jour quand même ?')) return;
+  }
+  busy(async () => {
+    // Remplace aussi les copies que garde le navigateur, sinon l'ancien code pourrait revenir.
+    const own = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.(js|css)$/.test(new URL(u).pathname));
+    await Promise.allSettled([location.href.split('#')[0], ...own].map((u) => fetch(u, { cache: 'reload' })));
+    location.reload();
+  });
+}
+function updateNote() {
+  if (!outdated()) return null;
+  return h('section', { class: 'callout update-note', role: 'status' }, h('p', {}, h('strong', {}, 'Une nouvelle version est prête.'), ' Vos données ne changent pas.'), btn('Mettre à jour', updateApp));
+}
+function versionPanel() {
+  return h('section', { class: 'panel version-panel' }, h('h2', {}, 'Version de l’application'),
+    h('p', { role: 'status' }, h('strong', {}, `Version ${VERSION}`), outdated() ? ` · la version ${S.versionOnline} est prête`
+      : S.versionFailed ? ' · impossible de vérifier, réessayez avec du réseau' : S.versionOnline ? ' · à jour' : ''),
+    outdated() ? btn('Mettre à jour', updateApp) : btn('Vérifier', () => busy(() => checkVersion(true)), 'btn'));
 }
 
 async function route() {
@@ -3173,6 +3215,7 @@ function viewSettings() {
             if (S.queue.length && !confirm(`${S.queue.length > 1 ? `${S.queue.length} ajouts n’ont pas encore été envoyés et seront perdus` : 'Un ajout n’a pas encore été envoyé et sera perdu'}. Voulez-vous vraiment vous déconnecter ?`)) return;
             LS.del('cache'); S.queue = []; saveQueue(); logout();
           }, 'btn danger'))),
+      versionPanel(),
       h('p', { class: 'muted small' }, dataLink('Vos données : qui les voit, comment les faire effacer')),
       h('p', { class: 'muted small' }, 'Logiciel libre, sous licence AGPL. ', sourceLink()),
       h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')),
@@ -3806,13 +3849,13 @@ function viewMain() {
     // Formulaire ouvert : la liste reste lisible mais inactive, pour ne pas perdre la saisie d'un clic.
     return h('div', { class: `shell wide${pane ? ' with-pane' : ''}` },
       h('div', { class: 'rail' }, logoMark(44), nav(), h('span', { class: 'who' }, avatar(S.me), S.me.display_name)),
-      h('main', { class: `content tab-${current}`, inert: adding }, VIEWS[current]()),
+      h('main', { class: `content tab-${current}`, inert: adding }, current === 'home' ? updateNote() : null, VIEWS[current]()),
       pane ? h('aside', { class: 'pane', 'aria-label': adding ? 'Ajouter' : pane }, adding ? h('div', { class: 'pane-scroll', 'data-key': 'add' }, viewAdd()) : null) : null);
   }
   // L'ajout s'affiche en plein écran : ni en-tête ni barre du bas, le bouton d'envoi est fixé en bas.
   return h('div', { class: `shell${adding ? ' adding' : ''}` },
     adding ? null : h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
-    h('main', { class: 'content' }, VIEWS[S.tab]()),
+    h('main', { class: 'content' }, S.tab === 'home' ? updateNote() : null, VIEWS[S.tab]()),
     adding ? null : nav());
 }
 function goTab(k) {

@@ -376,7 +376,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ```bash
 npm install
-npm test            # 126 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 143 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
@@ -395,6 +395,8 @@ Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mo
 **Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Julien, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
 
 **Intégration continue** (`.github/workflows/ci.yml`) : à chaque pull request vers `main` et après chaque fusion, GitHub Actions lance `npm test` (job « Tests ») et les parcours dans Chromium (job « Parcours complet dans un navigateur ») et un essai de sauvegarde puis de restauration sur un vrai Postgres (job « Sauvegarde et restauration »). Aucun secret n'est utilisé. Pour bloquer la fusion d'une PR dont les tests échouent : **Settings → Rules → Rulesets → Protect main → Require status checks to pass**, puis ajouter les trois vérifications.
+
+**Numéro de version** : dès qu'un fichier de l'application change, augmentez-le aux deux endroits, `CACHE` dans `sw.js` et `VERSION` dans `app.js`. L'application compare son numéro à celui de `sw.js` en ligne, au démarrage et quand on y revient (toutes les 10 minutes au plus). S'il est plus récent, l'accueil affiche « Une nouvelle version est prête » ; Réglages → Mon compte montre la version et permet de vérifier. Elle ne se recharge jamais seule, pour ne pas perdre une saisie. `npm test` vérifie que les deux numéros sont égaux, et la CI qu'ils ont augmenté (`node tests/version.mjs origin/main`).
 
 `vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`, puis reporter la version et, si elles ont changé, les licences dans `vendor/LICENCES.txt`.
 
