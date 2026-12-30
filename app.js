@@ -9,8 +9,11 @@ import {
   closurePreview, closureChoices, statement, threadsBetween, receiptNames, isShared, nextMonthDay, recurrencesDue, pensionMonths, pensionTermsAt, monthLabel as monthFr, monthStart,
   agreementState, agreementSpend, deName, childrenLabel, knownChildren, forChild, NO_CHILD, searchItems,
 } from './ledger.js';
+import {
+  addDays, daysBetween, mondayOf, buildCustody, changeNight, rhythmAt, nightAt, timeAt, nightsText, countNights, whereNow, monthWeeks, isStale, movedNights, PRESETS, describePattern,
+} from './agenda.js';
 import { makeZip } from './zip.js';
-import { statementDocument, discussionsDocument } from './releve.js';
+import { statementDocument, discussionsDocument, custodyDocument } from './releve.js';
 
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
@@ -140,6 +143,17 @@ const ERR = {
   bad_child: 'Prénom invalide (40 caractères maximum, sans virgule ni point-virgule).',
   too_many_children: 'La liste est limitée à 12 prénoms.',
   children_ok: 'Le choix des enfants est invalide.',
+  bad_custody: 'Vérifiez les dates : le rythme part d’un lundi, à partir de cette semaine, et un changement couvre trois mois au plus.',
+  no_custody: 'L’agenda n’est pas encore défini à ces dates.',
+  custody_already_proposed: 'Une proposition de rythme attend déjà une réponse. Actualisez la page.',
+  custody_already_answered: 'Cette demande a déjà reçu une réponse. Actualisez la page.',
+  custody_not_yours_to_answer: 'C’est à l’autre parent de répondre à cette demande.',
+  custody_refusal_needs_comment: 'Expliquez brièvement pourquoi vous refusez.',
+  custody_no_change: 'Cette demande ne changerait rien : les enfants sont déjà chez ce parent à ces dates.',
+  custody_changed: 'L’agenda de ces jours-là a changé depuis cette demande. Il faut en faire une nouvelle.',
+  custody_too_late: 'Cette demande est trop ancienne pour être acceptée. Il faut en faire une nouvelle.',
+  custody_too_many: 'Vous avez déjà 20 demandes en attente. Retirez-en, ou attendez une réponse.',
+  unknown_custody_request: 'Cette demande est introuvable. Actualisez la page.',
 };
 function errText(e) {
   const m = String(e?.message || e || '');
@@ -170,6 +184,8 @@ const S = {
   pensionTerms: [], pensionAvailable: false,
   // Partage convenu par catégorie (migration 014) : accords successifs.
   shareRules: [], sharesAvailable: false,
+  // Agenda de garde (migration 025) : demandes et réponses ; `custody` en est déduit (agenda.js).
+  custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false,
   // Remboursements par un tiers (migration 011) : colonne entries.refund_of.
   refundsAvailable: false,
   // Accord avant de dépenser (migration 012) : colonne entries.agreement_id.
@@ -230,6 +246,7 @@ async function route() {
       threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length,
       refundsAvailable: (cache.entries || []).some((e) => 'refund_of' in e),
       agreementsAvailable: (cache.entries || []).some((e) => 'agreement_id' in e),
+      custodyRequests: cache.custodyRequests || [], custodyAnswers: cache.custodyAnswers || [], custodyAvailable: !!cache.custodyRequests?.length,
       shareRules: cache.shareRules || [], sharesAvailable: !!cache.household && 'shares_proposed_by' in cache.household,
       pensionTerms: cache.pensionTerms || [], pensionAvailable: !!cache.household && 'pension_proposed_by' in cache.household, household: cache.household || null });
     S.me = S.members.find((m) => m.user_id === cache.uid);
@@ -292,6 +309,7 @@ function teardown() {
     tab: 'home', part: 'rules', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
     recurrences: [], recurrencesAvailable: false,
+    custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false,
     household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
   });
 }
@@ -371,9 +389,9 @@ async function refreshData() {
         if (!isInviteePending()) { flash('ok', `${other().display_name} a rejoint l’espace.`); subscribe(); }
       }
     }
-    const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule(), probeRefunds(), probeAgreements()]);
+    const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule(), fetchCustody(), probeRefunds(), probeAgreements()]);
     Object.assign(S, { entries, reviews, threads, posts, recurrences, lastSync: new Date() });
-    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, shareRules: S.shareRules, household: S.household });
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, shareRules: S.shareRules, custodyRequests: S.custodyRequests, custodyAnswers: S.custodyAnswers, household: S.household });
     recompute();
     await catchUpRecurrences();
     await digestNow();
@@ -421,6 +439,18 @@ async function fetchRule() {
     S.endAvailable = false; S.endEvents = [];
   }
 }
+// Agenda de garde (migration 025) : absent, l'application fonctionne sans.
+async function fetchCustody() {
+  try {
+    // Les réponses d'abord : une réponse arrivée entre les deux lectures ne manque jamais de sa demande.
+    const answers = await fetchAll('custody_answers');
+    const requests = await fetchAll('custody_requests');
+    Object.assign(S, { custodyRequests: requests, custodyAnswers: answers, custodyAvailable: true });
+  } catch (e) {
+    if (!missingTable(e)) throw e;
+    Object.assign(S, { custodyRequests: [], custodyAnswers: [], custodyAvailable: false });
+  }
+}
 // Espace fermé (migration 016) : tout se lit, rien ne s'écrit. La base l'impose ; ici on retire les boutons.
 const ended = () => !!S.household?.ended_at;
 // Espace suspendu par l'administrateur (migration 021) : même lecture seule.
@@ -445,6 +475,7 @@ const daysLabel = (d) => (d ? `${d} jours` : 'désactiver');
 function recompute() {
   S.view = buildState(S.entries, S.reviews, S.members, { rule: ruleOf(S.household), closedThrough: closedThrough() });
   S.tview = buildThreads(S.threads, S.posts, S.user.id, S.entries);
+  S.custody = buildCustody(S.custodyRequests, S.custodyAnswers);
   if (locked()) { S.tview.myTurnCount = 0; for (const t of S.tview.list) t.myTurn = false; }     // plus personne n'est attendu
 }
 async function digestNow() {
@@ -466,6 +497,8 @@ function subscribe() {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pension_terms', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'share_rules', filter: `household_id=eq.${hid}` }, onChange)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'household_end_events', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'custody_requests', filter: `household_id=eq.${hid}` }, onChange)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'custody_answers', filter: `household_id=eq.${hid}` }, onChange)
     .subscribe();
 }
 
@@ -1085,7 +1118,7 @@ function pushPanel() {
 }
 // Ouverture depuis une notification : « #voir=… » (application fermée) ou message de sw.js (déjà ouverte).
 // L'écran demandé attend la connexion s'il le faut.
-const NOTIF_TO = { depenses: () => { S.tab = 'journal'; S.filter = 'todo'; }, echanges: () => { S.tab = 'questions'; S.qfilter = 'open'; }, accueil: () => { S.tab = 'home'; } };
+const NOTIF_TO = { depenses: () => { S.tab = 'journal'; S.filter = 'todo'; }, echanges: () => { S.tab = 'questions'; S.qfilter = 'open'; }, garde: () => { S.tab = 'custody'; }, accueil: () => { S.tab = 'home'; } };
 let notifTo = null;
 function noteNotification(to) { if (Object.hasOwn(NOTIF_TO, to)) notifTo = to; }
 function openFromNotification() {
@@ -1389,6 +1422,7 @@ const isMine = (e) => e.author === S.user.id;
 // Icônes au trait (SVG construit nœud par nœud : pas d'innerHTML, compatible CSP).
 const ICONS = {
   home: ['M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'],
+  calendar: ['M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M4 10h16M8 3v4M16 3v4'],
   file: ['M14 3H6v18h12V7z', 'M14 3v4h4'],
   list: ['M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'],
   plus: ['M12 5v14M5 12h14'],
@@ -1708,6 +1742,7 @@ function viewHome() {
     closureProposal() && closureProposal().by !== S.user.id ? closureProposalCard() : null,
     pensionProposal() && pensionProposal().by !== S.user.id ? pensionProposalCard() : null,
     sharesProposal() && sharesProposal().by !== S.user.id ? sharesProposalCard() : null,
+    custodyWaiting().map(custodyCallout),
   ];
   const toReview = todo.length ? h('section', { class: 'todo' },
       h('h2', { class: 'sec-head' }, 'À vous de valider', h('span', { class: 'count' }, String(todo.length))),
@@ -1727,9 +1762,9 @@ function viewHome() {
       h('div', { class: 'home-top' }, balanceCard(), monthSummary()),
       h('div', { class: 'home-cols' },
         h('div', { class: 'stack' }, toReview, recurrenceCard(), agreements, latest),
-        h('div', { class: 'stack' }, questions, pensionCard(), v.items.some((i) => i.kind === 'expense') ? categoryChart() : null, installCard())));
+        h('div', { class: 'stack' }, questions, custodyCard(), pensionCard(), v.items.some((i) => i.kind === 'expense') ? categoryChart() : null, installCard())));
   }
-  return h('div', { class: 'stack' }, proposals, balanceCard(), toReview, recurrenceCard(), pensionCard(), agreements, questions, latest, installCard());
+  return h('div', { class: 'stack' }, proposals, balanceCard(), toReview, custodyCard(), recurrenceCard(), pensionCard(), agreements, questions, latest, installCard());
 }
 
 // -- mouvements de chaque mois
@@ -1946,6 +1981,319 @@ function pensionPanel() {
       h('button', { class: 'btn', disabled: S.busy }, `Proposer à ${o.display_name}`))),
     S.pensionTerms.length ? btn('Mois par mois', () => { S.sheet = { type: 'pension-months' }; render(); }, 'btn') : null);
 }
+
+// -- agenda de garde (migration 025) : un rythme et des changements, demandés par l'un, décidés par l'autre.
+// Tout le calcul est dans agenda.js ; un parent y est désigné par son numéro (slot).
+const memberAt = (slot) => S.members.find((m) => m.slot === slot);
+const chez = (slot) => (slot === S.me.slot ? 'chez vous' : `chez ${memberAt(slot)?.display_name ?? '?'}`);
+const parentAt = (slot) => (slot === S.me.slot ? 'vous' : memberAt(slot)?.display_name ?? '?');
+const longDay = (ymd, year = false) => new Date(`${ymd}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) });
+const shortDay = (ymd) => new Date(`${ymd}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', ...(ymd.slice(0, 4) === todayLocal().slice(0, 4) ? {} : { year: 'numeric' }) });
+const hourFr = (t) => { const [hh, mm] = t.split(':'); return `${Number(hh)}\u00a0h${mm === '00' ? '' : `\u00a0${mm}`}`; };
+const soirs = (n) => `${n} soir${n > 1 ? 's' : ''}`;
+const nowTime = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const custodyOn = () => S.custodyAvailable && !!S.custody;
+const custodyWaiting = () => (custodyOn() && !locked() ? S.custody.pending.filter((r) => r.author !== S.user.id) : []);
+// « du ven. 8 janv. à 18 h au dim. 10 janv. à 18 h » : d'un relais à l'autre.
+function spanText(from, to) {
+  const at = (d) => { const t = timeAt(S.custody, d); return `${shortDay(d)}${t ? ` à ${hourFr(t)}` : ''}`; };
+  return `du ${at(from)} au ${at(to)}`;
+}
+function custodyTitle(r) {
+  if (r.kind === 'rhythm') return `Rythme de garde à partir du ${longDay(r.start_on, true)}`;
+  return `Enfants ${chez(r.to_slot)} ${spanText(r.start_on, r.end_on)}`;
+}
+function custodyBody(r) {
+  if (r.kind === 'rhythm') {
+    const weeks = describePattern(r.pattern, parentAt);
+    return [patternGrid(r.pattern), h('p', { class: 'muted small' }, `Relais à ${hourFr(r.handover_time)}. ${weeks.length > 1 ? `Ces ${weeks.length} semaines se répètent.` : 'Chaque semaine est identique.'}`),
+      r.reason ? h('p', { class: 'small' }, `« ${r.reason} »`) : null];
+  }
+  const n = movedNights(r);
+  return [
+    r.swap_start ? h('p', {}, `En échange : ${chez(3 - r.to_slot)} ${spanText(r.swap_start, r.swap_end)}.`) : null,
+    h('p', { class: 'muted small' }, r.swap_start ? `${soirs(n.main)} contre ${soirs(n.swap)}.` : `${soirs(n.main)} en plus ${chez(r.to_slot)}, sans échange.`),
+    r.reason ? h('p', { class: 'small' }, `« ${r.reason} »`) : null];
+}
+
+// Une case par jour : la couleur et l'initiale du parent chez qui les enfants passent la soirée.
+// `pick` : fonction appelée au toucher (formulaire) ; sinon la grille se lit seulement.
+function patternGrid(pattern, pickDay = null) {
+  const D = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+  const weeks = pattern.length / 7;
+  return h('table', { class: `cyc${pickDay ? ' edit' : ''}` },
+    h('thead', {}, h('tr', {}, weeks > 1 ? h('td', {}) : null, D.map((d) => h('th', { scope: 'col' }, h('abbr', { title: d }, d[0]))))),
+    h('tbody', {}, Array.from({ length: weeks }, (_, w) => h('tr', {}, weeks > 1 ? h('th', { scope: 'row' }, h('abbr', { title: `Semaine ${w + 1}` }, `S${w + 1}`)) : null, D.map((d, i) => {
+      const k = w * 7 + i;
+      const slot = Number(pattern[k]);
+      const initial = (memberAt(slot)?.display_name || '?').trim().charAt(0).toUpperCase();
+      const label = `${d}${weeks > 1 ? `, semaine ${w + 1}` : ''} : ${chez(slot)}`;
+      return h('td', {}, pickDay
+        ? h('button', { type: 'button', class: `cyc-day n${slot}`, 'data-keep': `cyc${k}`, 'aria-label': `${label}. Changer`, onclick: () => pickDay(k) }, initial)
+        : h('span', { class: `cyc-day n${slot}`, title: label }, h('span', { 'aria-hidden': 'true' }, initial), h('span', { class: 'visually-hidden' }, label)));
+    })))));
+}
+
+// Réponse à une demande.
+function answerCustody(r, decision, comment = null) {
+  busy(async () => {
+    const { error } = await S.sb.rpc('answer_custody', { p_request: r.id, p_decision: decision, p_comment: comment });
+    await refreshData();
+    if (error) return flash('err', errText(error));
+    S.sheet = null;
+    flash('ok', { accepted: 'Accepté : l’agenda est à jour.', refused: `Refus envoyé à ${nameOf(r.author)}.`, withdrawn: 'Demande retirée.' }[decision]);
+  });
+}
+function custodyActions(r) {
+  if (locked()) return null;
+  if (r.author === S.user.id) return btn('Retirer ma demande', () => answerCustody(r, 'withdrawn'), 'btn');
+  const stale = isStale(S.custody, r);
+  return [stale ? h('p', { class: 'warn' }, `L’agenda de ces jours-là a changé depuis cette demande. Refusez-la : ${nameOf(r.author)} pourra en faire une nouvelle.`) : null,
+    h('div', { class: 'row' }, stale ? null : btn('Accepter', () => answerCustody(r, 'accepted'), 'ok'),
+      btn('Refuser…', () => { S.sheet = { type: 'custody-refuse', id: r.id }; render(); }, 'btn'))];
+}
+function custodyCallout(r) {
+  const mine = r.author === S.user.id;
+  const late = r.kind === 'rhythm' && S.custody.rhythms.length;
+  return h('section', { class: 'callout custody-callout' },
+    h('p', { class: 'muted small' }, mine ? `Votre demande, en attente de la réponse ${deName(other().display_name)}` : `${nameOf(r.author)} vous demande, le ${fmtStamp(r.created_at)}`),
+    h('p', {}, h('strong', {}, custodyTitle(r))), custodyBody(r),
+    late ? h('p', { class: 'muted small' }, 'Les changements déjà acceptés restent valables.') : null,
+    custodyActions(r));
+}
+function custodyRefuseSheet() {
+  const r = S.custody.pending.find((x) => x.id === S.sheet.id);
+  if (!r) { S.sheet = null; return null; }
+  return sheetWrap(h('h2', {}, 'Refuser cette demande ?'), h('p', {}, custodyTitle(r)),
+    h('form', { class: 'stack', onsubmit: (ev) => { ev.preventDefault(); answerCustody(r, 'refused', String(S.sheet.comment || '').trim()); } },
+      field('Pourquoi ?', h('textarea', { name: 'comment', 'data-keep': 'custody-why', rows: 3, maxlength: 500, required: true, autofocus: true, value: S.sheet.comment || '',
+        oninput: (ev) => { S.sheet.comment = ev.target.value; } }), `${nameOf(r.author)} verra votre réponse. Elle reste dans l’historique, et l’agenda ne change pas.`),
+      h('button', { class: 'btn primary', disabled: S.busy }, 'Envoyer le refus')));
+}
+
+// Où sont les enfants, et le prochain relais.
+function whereText() {
+  const w = whereNow(S.custody, todayLocal(), nowTime());
+  if (!w) {
+    const first = [...S.custody.rhythms].sort((a, b) => (a.start_on < b.start_on ? -1 : 1))[0];
+    return { title: 'L’agenda n’a pas encore commencé', sub: `Premier jour : ${longDay(first.start_on)}.` };
+  }
+  return { slot: w.slot, title: `Les enfants sont ${chez(w.slot)}`,
+    sub: w.next ? `Prochain relais : ${w.next.on === todayLocal() ? 'aujourd’hui' : longDay(w.next.on)} à ${hourFr(w.next.time)}, ${chez(w.next.to)}.` : 'Aucun relais prévu.' };
+}
+function custodyNow() {
+  const w = whereText();
+  return h('div', { class: 'custody-now' }, w.slot ? avatar(memberAt(w.slot)) : null, h('div', {}, h('strong', {}, w.title), h('p', { class: 'muted small' }, w.sub)));
+}
+function custodyCard() {
+  if (!custodyOn() || !S.custody.rhythms.length) return null;
+  const monday = mondayOf(todayLocal());
+  return h('section', { class: 'panel custody-card' }, h('h2', { class: 'sec-head' }, 'Agenda de garde'), custodyNow(),
+    calendarTable([Array.from({ length: 7 }, (_, i) => addDays(monday, i))], null, false),
+    btn('Voir l’agenda', () => goTab('custody'), 'btn'));
+}
+
+// Une case : la moitié du haut est la journée avant le relais, celle du bas la soirée.
+function calendarTable(weeks, month, canAsk) {
+  const c = S.custody;
+  const today = todayLocal();
+  const oldest = addDays(today, -31);
+  const cell = (d) => {
+    const night = nightAt(c, d);
+    const before = nightAt(c, addDays(d, -1)) ?? night;
+    const changed = c.changes.some((r) => changeNight(r, d));
+    const asked = c.pending.some((r) => { const to = r.kind === 'change' ? changeNight(r, d) : null; return to && to !== night; });
+    const out = month && d.slice(0, 7) !== month.slice(0, 7);
+    const cls = `cal-day${night ? ` b${before} n${night}` : ''}${d === today ? ' today' : ''}${asked ? ' asked' : ''}${out ? ' out' : ''}`;
+    const label = `${longDay(d)} : ${!night ? 'pas de garde définie' : before === night ? chez(night) : `${chez(before)}, puis ${chez(night)} à ${hourFr(timeAt(c, d))}`}`
+      + `${changed ? ' (changement accepté)' : ''}${asked ? ' (changement demandé)' : ''}`;
+    const kids = [h('span', { class: 'cal-n' }, String(Number(d.slice(8)))),
+      h('span', { class: 'cal-w' }, night ? (memberAt(night)?.display_name || '?').trim().charAt(0).toUpperCase() : '', changed ? h('span', { class: 'cal-mark' }, '•') : null)];
+    return h('td', {}, canAsk && night && d >= oldest
+      ? h('button', { type: 'button', class: cls, 'data-keep': `cal${d}`, 'aria-label': `${label}. Demander un changement`, 'aria-current': d === today ? 'date' : null, onclick: () => openCustodyChange(d) }, kids)
+      : h('span', { class: cls, title: label }, h('span', { class: 'visually-hidden' }, label), kids.map((k) => { k.setAttribute('aria-hidden', 'true'); return k; })));
+  };
+  return h('table', { class: 'cal' },
+    h('thead', {}, h('tr', {}, ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'].map((d) => h('th', { scope: 'col' }, h('abbr', { title: d }, d.slice(0, 3)))))),
+    h('tbody', {}, weeks.map((w) => h('tr', {}, w.map(cell)))));
+}
+function custodyMonth() {
+  const month = S.custodyMonth || monthStart(todayLocal());
+  const n = countNights(S.custody, month, monthStart(month, 1));
+  const go = (m) => () => { S.custodyMonth = m; render(); };
+  const canAsk = !locked();
+  return h('section', { class: 'panel custody-month' },
+    h('div', { class: 'cal-head' },
+      h('button', { type: 'button', class: 'cal-go', 'data-keep': 'cal-prev', 'aria-label': 'Mois précédent', onclick: go(monthStart(month, -1)) }, '‹'),
+      h('h2', { 'aria-live': 'polite' }, cap(monthFr(month))),
+      h('button', { type: 'button', class: 'cal-go', 'data-keep': 'cal-next', 'aria-label': 'Mois suivant', onclick: go(monthStart(month, 1)) }, '›')),
+    month === monthStart(todayLocal()) ? null : btn('Revenir à aujourd’hui', go(null), 'btn link'),
+    calendarTable(monthWeeks(month), month, canAsk),
+    h('p', { class: 'cal-legend small' }, [S.me, other()].map((m) => h('span', {}, h('span', { class: `cal-sw n${m.slot}` }), `${m.user_id === S.user.id ? 'Chez vous' : `Chez ${m.display_name}`} : ${soirs(n[m.slot])}`))),
+    h('p', { class: 'hint' }, `• changement accepté · cadre en pointillé : changement demandé.${canAsk ? ' Touchez un jour pour demander un changement.' : ''}`),
+    canAsk ? btn('Demander un changement', () => openCustodyChange(null), 'primary') : null);
+}
+
+// -- demander un changement. Tout est gardé dans S.sheet : un rafraîchissement n'efface pas la saisie.
+function openCustodyChange(day) {
+  const from = day || todayLocal();
+  S.sheet = { type: 'custody-change', start: from, end: addDays(from, 1), to: 3 - (nightAt(S.custody, from) || S.me.slot), swap: false, swapStart: '', swapEnd: '', reason: '' };
+  render();
+}
+// Ce que la saisie en cours changerait, ou ce qui l'empêche.
+function changeCheck(f) {
+  const bad = (a, b) => (!a || !b ? 'Indiquez les deux dates.' : b <= a ? 'La fin doit être après le début : les dates vont d’un relais à l’autre.' : daysBetween(a, b) > 92 ? 'Une demande couvre trois mois au plus.' : null);
+  let error = bad(f.start, f.end) || (f.swap ? bad(f.swapStart, f.swapEnd) : null);
+  if (!error && f.swap && f.swapStart < f.end && f.swapEnd > f.start) error = 'Les deux périodes de l’échange se chevauchent.';
+  if (error) return { error };
+  const before = nightsText(S.custody, f.start, f.end);
+  const swap = f.swap ? nightsText(S.custody, f.swapStart, f.swapEnd) : '';
+  if (`${before}${swap}`.includes('-')) return { error: 'L’agenda n’est pas encore défini à ces dates.' };
+  const n = movedNights({ start_on: f.start, end_on: f.end, to_slot: f.to, nights_before: before + swap });
+  if (!n.main) return { error: `Les enfants sont déjà ${chez(f.to)} à ces dates.` };
+  if (f.swap && !n.swap) return { error: `Pour l’échange, les enfants sont déjà ${chez(3 - f.to)} à ces dates.` };
+  return { n };
+}
+function custodyChangeSheet() {
+  const f = S.sheet;
+  const o = other();
+  const check = changeCheck(f);
+  const min = addDays(todayLocal(), -31);
+  const date = (k, label) => field(label, h('input', { name: k, 'data-keep': `cc-${k}`, type: 'date', required: true, min, value: f[k],
+    onchange: (ev) => {
+      f[k] = ev.target.value;
+      if (k === 'start' && f.start && f.end <= f.start) f.end = addDays(f.start, 1);
+      if (k === 'swapStart' && f.swapStart && f.swapEnd <= f.swapStart) f.swapEnd = addDays(f.swapStart, 1);
+      render();
+    } }));
+  return sheetWrap(h('h2', {}, 'Demander un changement'),
+    h('p', { class: 'muted' }, `L’agenda ne change que si ${o.display_name} accepte. Les dates vont d’un relais à l’autre, à l’heure habituelle.`),
+    h('form', {
+      class: 'stack',
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        if (check.error) return flash('err', check.error);
+        busy(async () => {
+          const { error } = await S.sb.rpc('request_custody_change', { p_start: f.start, p_end: f.end, p_to: f.to,
+            p_swap_start: f.swap ? f.swapStart : null, p_swap_end: f.swap ? f.swapEnd : null, p_reason: f.reason.trim() || null });
+          if (error) return flash('err', errText(error));
+          S.sheet = null;
+          await refreshData();
+          flash('ok', `Demande envoyée à ${o.display_name}.`);
+        });
+      },
+    },
+    h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Les enfants seraient'),
+      [S.me.slot, o.slot].map((s) => pick('to', s, cap(chez(s)), f.to === s, { 'data-keep': `cc-to${s}`, onchange: () => { f.to = s; render(); } }))),
+    h('div', { class: 'two-cols' }, date('start', 'Du'), date('end', 'Au')),
+    h('label', { class: 'check-row one' }, h('input', { type: 'checkbox', name: 'swap', 'data-keep': 'cc-swap', checked: f.swap, onchange: (ev) => {
+      f.swap = ev.target.checked;
+      if (f.swap && !f.swapStart) { f.swapStart = addDays(f.start || todayLocal(), 7); f.swapEnd = addDays(f.swapStart, Math.max(1, f.end > f.start ? daysBetween(f.start, f.end) : 1)); }
+      render();
+    } }), 'Proposer un échange'),
+    f.swap ? h('fieldset', { class: 'picks' }, h('legend', {}, `En échange, les enfants seraient ${chez(3 - f.to)}`),
+      h('div', { class: 'two-cols' }, date('swapStart', 'Du'), date('swapEnd', 'Au'))) : null,
+    field('Motif (facultatif)', h('textarea', { name: 'reason', 'data-keep': 'cc-reason', rows: 2, maxlength: 500, value: f.reason, oninput: (ev) => { f.reason = ev.target.value; } })),
+    h('p', { class: 'callout custody-preview', role: 'status' }, check.error
+      || `${soirs(check.n.main)} en plus ${chez(f.to)}${f.swap ? `, ${soirs(check.n.swap)} en échange ${chez(3 - f.to)}` : ''}.`),
+    h('button', { class: 'btn primary', disabled: S.busy || !!check.error }, `Envoyer à ${o.display_name}`)));
+}
+
+// -- le rythme : modèles de départ, puis chaque jour se change d'un geste.
+function newRhythm() {
+  const cur = S.custody.rhythms[0];
+  const f = { preset: cur ? 'custom' : 'alternate', first: S.me.slot, day: 4, time: cur ? cur.handover_time.slice(0, 5) : '18:00', from: addDays(mondayOf(todayLocal()), 7), reason: '' };
+  f.pattern = cur ? cur.pattern : PRESETS.alternate(f.first, f.day);
+  return f;
+}
+function rhythmForm() {
+  const o = other();
+  const f = S.custodyForm ||= newRhythm();
+  const set = (patch) => { Object.assign(f, patch); if (f.preset !== 'custom') f.pattern = PRESETS[f.preset](f.first, f.day); render(); };
+  const weeks = f.pattern.length / 7;
+  const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  return h('form', {
+    class: 'stack',
+    onsubmit: (ev) => {
+      ev.preventDefault();
+      busy(async () => {
+        const { error } = await S.sb.rpc('propose_custody', { p_from: f.from, p_pattern: f.pattern, p_time: f.time, p_reason: f.reason.trim() || null });
+        if (error) return flash('err', errText(error));
+        S.custodyForm = null; S.openChart.delete('#custody');
+        await refreshData();
+        flash('ok', `Proposition envoyée à ${o.display_name}.`);
+      });
+    },
+  },
+  h('fieldset', { class: 'picks cats-pick' }, h('legend', {}, 'Quel rythme ?'),
+    [['alternate', 'Une semaine sur deux'], ['weekend', 'Un week-end sur deux'], ['custom', 'Autre']].map(([k, label]) =>
+      pick('preset', k, label, f.preset === k, { 'data-keep': `cy-${k}`, onchange: () => set({ preset: k }) }))),
+  f.preset === 'custom' ? field('Le cycle se répète', h('select', { name: 'weeks', 'data-keep': 'cy-weeks', onchange: (ev) => { const n = Number(ev.target.value) * 7; set({ pattern: f.pattern.repeat(4).slice(0, n) }); } },
+    [1, 2, 3, 4].map((n) => h('option', { value: n, selected: n === weeks }, n === 1 ? 'chaque semaine' : `toutes les ${n} semaines`))))
+    : h('div', { class: 'two-cols' },
+      field(f.preset === 'weekend' ? 'Le week-end est' : 'La première semaine est', h('select', { name: 'first', 'data-keep': 'cy-first', onchange: (ev) => set({ first: Number(ev.target.value) }) },
+        [S.me.slot, o.slot].map((s) => h('option', { value: s, selected: s === f.first }, chez(s))))),
+      f.preset === 'alternate' ? field('Jour du relais', h('select', { name: 'day', 'data-keep': 'cy-day', onchange: (ev) => set({ day: Number(ev.target.value) }) },
+        DAYS.map((d, i) => h('option', { value: i, selected: i === f.day }, d)))) : null),
+  h('div', {}, h('p', { class: 'lbl' }, 'Où les enfants passent la soirée et la nuit'),
+    patternGrid(f.pattern, (k) => set({ preset: 'custom', pattern: f.pattern.slice(0, k) + (3 - Number(f.pattern[k])) + f.pattern.slice(k + 1) })),
+    h('p', { class: 'hint' }, 'Touchez un jour pour changer de parent.')),
+  h('div', { class: 'two-cols' },
+    field('Heure du relais', h('input', { name: 'time', 'data-keep': 'cy-time', type: 'time', required: true, value: f.time, oninput: (ev) => { f.time = ev.target.value; } })),
+    field('À partir du lundi', h('input', { name: 'from', 'data-keep': 'cy-from', type: 'date', required: true, min: mondayOf(todayLocal()), value: f.from,
+      onchange: (ev) => { if (ev.target.value) { f.from = mondayOf(ev.target.value); render(); } } }))),
+  field('Message (facultatif)', h('input', { name: 'reason', 'data-keep': 'cy-reason', maxlength: 500, value: f.reason, oninput: (ev) => { f.reason = ev.target.value; } })),
+  h('p', { class: 'hint' }, `Le cycle part du ${longDay(f.from, true)}. ${o.display_name} devra accepter ; les jours d’avant ne changent pas.`),
+  h('button', { class: 'btn primary', disabled: S.busy }, `Proposer à ${o.display_name}`));
+}
+function rhythmPanel() {
+  const cur = rhythmAt(S.custody, todayLocal());
+  const next = S.custody.rhythms.find((r) => r.start_on > todayLocal() && (!cur || r.answer.seq > cur.answer.seq));
+  const waiting = S.custody.pending.some((r) => r.kind === 'rhythm');
+  return h('section', { class: 'panel custody-rhythm' }, h('h2', {}, 'Rythme de garde'),
+    cur ? custodyBody(cur) : null,
+    next ? [h('p', {}, h('strong', {}, `À partir du ${longDay(next.start_on, true)} :`)), custodyBody(next)] : null,
+    !cur && !next ? h('p', { class: 'muted' }, 'Indiquez chez qui sont les enfants, semaine après semaine. L’autre parent accepte, puis chacun peut demander des changements ponctuels.') : null,
+    locked() ? null : isInviteePending() ? h('p', { class: 'muted small' }, `Ce sera possible quand ${other().display_name} aura rejoint l’espace.`)
+      : waiting ? h('p', { class: 'muted small' }, 'Une proposition de rythme attend une réponse.')
+      : S.custody.rhythms.length ? h('details', { ...keepOpen('#custody') }, h('summary', {}, 'Proposer un autre rythme'), rhythmForm()) : rhythmForm());
+}
+const CUSTODY_STATUS = { pending: ['wait', 'clock', 'En attente'], accepted: ['ok', 'check', 'Acceptée'], refused: ['bad', 'cross', 'Refusée'], withdrawn: ['', 'undo', 'Retirée'] };
+function custodyHistory() {
+  const list = S.custody.list.filter((r) => r.answer);
+  if (!list.length) return null;
+  return h('section', { class: 'panel custody-history' }, h('h2', {}, 'Demandes passées'),
+    h('ul', { class: 'plain' }, list.slice(0, S.custodyAll ? undefined : 10).map((r) => {
+      const [cls, ic, text] = CUSTODY_STATUS[r.status];
+      return h('li', {}, h('details', { ...keepOpen(`custody:${r.id}`) },
+        h('summary', {}, h('span', {}, custodyTitle(r)), h('span', { class: `chip ${cls}` }, icon(ic, 13), text)),
+        custodyBody(r),
+        h('p', { class: 'muted small' }, `Demandée par ${whoIs(r.author)} le ${fmtStamp(r.created_at)}. ${text} par ${whoIs(r.answer.author)} le ${fmtStamp(r.answer.created_at)}${r.answer.comment ? ` : « ${r.answer.comment} »` : '.'}`)));
+    })),
+    list.length > 10 && !S.custodyAll ? btn(`Voir les ${list.length}`, () => { S.custodyAll = true; render(); }, 'btn') : null);
+}
+const whoIs = (id) => (id === S.user.id ? 'vous' : nameOf(id));
+function viewCustody() {
+  if (!custodyOn()) { S.tab = 'home'; return viewHome(); }
+  const started = S.custody.rhythms.length > 0;
+  const waiting = locked() ? [] : S.custody.pending;
+  return h('div', { class: 'stack custody' },
+    h('div', { class: 'page-head' }, h('h1', { class: 'page-title' }, 'Agenda de garde')),
+    locked() ? h('p', { class: 'muted small' }, lockedText()) : null,
+    waiting.map(custodyCallout),
+    started ? h('div', { class: 'custody-cols' },
+      h('div', { class: 'stack' }, h('section', { class: 'panel' }, custodyNow()), custodyMonth()),
+      h('div', { class: 'stack' }, rhythmPanel(), custodyHistory())) : [rhythmPanel(), custodyHistory()]);
+}
+// Réglages → Nos règles : un rappel, et le chemin vers l'agenda.
+function custodyPanel() {
+  if (!custodyOn()) return null;
+  const cur = rhythmAt(S.custody, todayLocal()) || S.custody.rhythms[0];
+  return h('section', { class: 'panel' }, h('h2', {}, 'Agenda de garde'),
+    cur ? custodyBody(cur) : h('p', { class: 'muted small' }, 'Chez qui sont les enfants, et quand. Vous fixez le rythme à deux, puis chaque changement se demande, s’accepte ou se refuse, et reste dans l’historique.'),
+    btn(cur ? 'Voir l’agenda' : 'Définir le rythme de garde', () => goTab('custody'), 'btn'));
+}
+const custodyDoc = () => custodyDocument(S.custody, { householdName: S.household?.name, members: S.members, nameOf, me: S.me, today: todayLocal() });
 
 // -- partage convenu par catégorie (migration 014) : prérempli à la saisie, jamais imposé
 const sharesNow = () => shareRuleAt(S.shareRules)?.shares || {};
@@ -2494,11 +2842,13 @@ async function backupZip() {
     const page = (title, node) => `<!doctype html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
       + `<title>${title}</title><style>${css}</style></head><body>${node.outerHTML}</body></html>\n`;
     const talks = S.threadsAvailable && S.tview.list.length > 0;
+    const custody = custodyOn() && S.custody.list.length > 0;
     const readme = [
       `Les Bons Comptes : sauvegarde complète du ${today}, faite par ${S.me.display_name}.`, '',
       `- lesbonscomptes-${today}.csv : dépenses, remboursements, questions et réponses (s'ouvre dans un tableur ; se réimporte dans l'application). La colonne « Justificatif » donne le nom du fichier.`,
       `- releve-${today}.html : relevé complet, à ouvrir dans un navigateur (et à imprimer ou enregistrer en PDF au besoin).`,
       ...(talks ? [`- echanges-${today}.html : questions, tâches et demandes d'accord, avec toutes les réponses ; s'ouvre de la même façon.`] : []),
+      ...(custody ? [`- garde-${today}.html : agenda de garde, avec toutes les demandes et leurs réponses ; s'ouvre de la même façon.`] : []),
       `- justificatifs/ : ${files.length} fichier(s), toutes versions comprises.`,
       missing.length ? `\nNon récupérés (réessayez plus tard) :\n${missing.map((m) => `- ${m}`).join('\n')}` : '',
       '', `Code de vérification des dépenses à cette date : ${S.digest?.short || '—'}`,
@@ -2508,6 +2858,7 @@ async function backupZip() {
       { name: `lesbonscomptes-${today}.csv`, data: csvText(names) },
       { name: `releve-${today}.html`, data: page(`Relevé au ${today}`, doc) },
       ...(talks ? [{ name: `echanges-${today}.html`, data: page(`Échanges au ${today}`, discussionsDoc(null, today)) }] : []),
+      ...(custody ? [{ name: `garde-${today}.html`, data: page(`Agenda de garde au ${today}`, custodyDoc()) }] : []),
       ...files,
     ]);
     download(new Blob([zip], { type: 'application/zip' }), `lesbonscomptes-${today}.zip`);
@@ -2593,7 +2944,7 @@ function viewSettings() {
     });
     S.sheet = { type: 'import', result, fileName: file.name }; render();
   };
-  const rules = () => [childrenPanel(), sharesPanel(), rulePanel(), closurePanel(), pensionPanel(), recurrencesPanel()];
+  const rules = () => [childrenPanel(), custodyPanel(), sharesPanel(), rulePanel(), closurePanel(), pensionPanel(), recurrencesPanel()];
   const part = PARTS.some(([k]) => k === S.part) ? S.part : 'rules';
   const view = {
     // Ce qui se décide à deux.
@@ -2613,9 +2964,10 @@ function viewSettings() {
         h('p', { class: 'muted small' }, 'Des documents datés, à montrer à un médiateur ou à un avocat, sur la période de votre choix.'),
         h('div', { class: 'stack' },
           btn('Relevé imprimable (PDF)', () => { S.sheet = { type: 'statement' }; render(); }, 'btn'),
-          S.threadsAvailable && S.tview?.list.length ? btn('Échanges imprimables (PDF)', () => { S.sheet = { type: 'discussions' }; render(); }, 'btn') : null)),
+          S.threadsAvailable && S.tview?.list.length ? btn('Échanges imprimables (PDF)', () => { S.sheet = { type: 'discussions' }; render(); }, 'btn') : null,
+          custodyOn() && S.custody.list.length ? btn('Agenda de garde imprimable (PDF)', () => printDocument(custodyDoc(), `Agenda de garde au ${todayLocal()}`), 'btn') : null)),
       h('section', { class: 'panel' }, h('h2', {}, 'Sauvegarde'),
-        h('p', { class: 'muted small' }, 'Elle contient tout : le CSV (dépenses, remboursements, questions, réponses), le relevé et les échanges complets, et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois.'),
+        h('p', { class: 'muted small' }, 'Elle contient tout : le CSV (dépenses, remboursements, questions, réponses), le relevé, les échanges et l’agenda de garde complets, et les photos des justificatifs. L’idéal est que chacun en garde une copie chaque mois.'),
         btn('Sauvegarde complète (ZIP, avec les justificatifs)', backupZip, 'btn')),
       h('section', { class: 'panel' }, h('h2', {}, 'Tableur (CSV)'),
         locked() ? null : h('p', { class: 'muted small' }, `L’import relit le même format que l’export. Seul ce que vous avez payé ou écrit est importé : les lignes ${deName(o.display_name)} sont ignorées. Tout reste ensuite « en attente » de sa validation.`),
@@ -2757,6 +3109,8 @@ function sheetView() {
   if (S.sheet.type === 'rec-edit') return recurrenceSheet();
   if (S.sheet.type === 'pension-pay') return pensionPaySheet();
   if (S.sheet.type === 'pension-months') return pensionMonthsSheet();
+  if (S.sheet.type === 'custody-change') return custodyChangeSheet();
+  if (S.sheet.type === 'custody-refuse') return custodyRefuseSheet();
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
   if (S.sheet.type === 'review-all') return reviewAllSheet();
@@ -3266,9 +3620,11 @@ function viewMain() {
   const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Échanges', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']].filter(([k]) => k !== 'add' || !locked());
   const adding = S.tab === 'add';
   const wide = isWide();
+  // Sur ordinateur, le menu a la place d'un bouton de plus ; sur téléphone, l'agenda s'ouvre depuis l'accueil.
+  if (wide && custodyOn()) tabs.splice(tabs.length - 1, 0, ['custody', 'Agenda', custodyWaiting().length, 'calendar']);
   // Pendant un ajout, la version large garde les dépenses à côté du formulaire.
   const current = !adding ? S.tab : wide ? 'journal' : S.addFrom || 'journal';
-  const VIEWS = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings };
+  const VIEWS = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings, custody: viewCustody };
   const nav = () => h('nav', { class: `tabbar${locked() ? ' four' : ''}`, 'aria-label': 'Navigation' }, tabs.map(([k, label, n, ic]) => k === 'add'
     ? h('button', { type: 'button', class: 'tab-add', 'aria-label': 'Ajouter une dépense ou un remboursement', onclick: () => openAdd('expense') }, icon('plus', 24), wide ? h('span', {}, 'Ajouter') : null)
     : h('button', { type: 'button', 'data-tab': k, class: current === k ? 'on' : '', 'aria-current': current === k ? 'page' : null, onclick: () => goTab(k) },
@@ -3470,7 +3826,7 @@ addEventListener('resize', () => { if (S.tour) render(); });
 const RUN = uuid();                      // les étapes d'avant un rechargement ne sont plus connues
 const trail = { steps: [], at: -1, moving: false };
 // Étapes où l'on ne revient pas une fois terminées (formulaires) : la suivante les remplace.
-const ONCE = ['review', 'void', 'new-thread', 'rec-edit', 'pension-pay', 'review-all', 'import', 'invite', 'welcome'];
+const ONCE = ['review', 'void', 'new-thread', 'rec-edit', 'pension-pay', 'review-all', 'import', 'invite', 'welcome', 'custody-change', 'custody-refuse'];
 function currentStep() {
   if (S.screen === 'mfa-enroll' && S.ctx.returnTo) return { key: 'mfa-enroll', once: true };
   if (S.screen !== 'main') return { key: 'out', out: true };

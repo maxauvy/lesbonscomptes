@@ -1,0 +1,120 @@
+"""Agenda de garde : rythme proposé, refusé puis accepté, changement avec échange, historique et document imprimable,
+sur l'espace de démo (demo/fake-db.json) avec le faux Supabase. L'horloge est figée au mercredi 30 décembre 2026.
+Usage : pip install playwright ; CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/garde.py
+"""
+import datetime, os, sys, threading
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from serve import make_server  # noqa: E402
+
+OUT = os.path.join(HERE, 'shots')
+os.makedirs(OUT, exist_ok=True)
+srv = make_server(0, 'demo')
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://localhost:{srv.server_address[1]}/'
+NOW = datetime.datetime(2026, 12, 30, 10, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=1)))
+errors = []
+norm = lambda s: s.replace('\u202f', ' ').replace('\xa0', ' ')
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=os.environ.get('CHROME_PATH') or None, args=['--no-sandbox'])
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, locale='fr-FR', timezone_id='Europe/Paris', service_workers='block')
+    ctx.set_default_timeout(8000)
+    g = ctx.new_page(); g.clock.set_fixed_time(NOW)
+    g.on('pageerror', lambda e: errors.append(str(e))); g.on('dialog', lambda d: d.accept())
+    g.add_init_script('window.print = () => { window.__printed = document.title; };')
+
+    def login(email):
+        g.fill('input[name=email]', email); g.click('button:has-text("Recevoir un code")')
+        g.fill('input[name=code]', '123456'); g.click('button:has-text("Se connecter")')
+        g.wait_for_selector('text=Code de sécurité'); g.fill('input[name=code]', '654321'); g.click('button:has-text("Valider")')
+        g.wait_for_selector('nav.tabbar'); g.wait_for_timeout(300)
+        if g.locator('.tour').count(): g.keyboard.press('Escape'); g.wait_for_selector('.tour', state='detached')
+
+    def switch(email):
+        g.click('nav button:has-text("Réglages")'); g.click('.set-seg button:has-text("Mon compte")'); g.click('button:has-text("Se déconnecter")')
+        g.wait_for_selector('input[name=email]'); login(email)
+
+    def ok(text): g.wait_for_selector(f'.banner.ok:has-text("{text}")')
+    def text(sel): return norm(g.inner_text(sel))
+    def day(label): return g.locator(f'.custody-month [aria-label^="{label}"]').get_attribute('aria-label').replace('\xa0', ' ')
+    def shot(name, sel=None): (g.locator(sel).first if sel else g).screenshot(path=f'{OUT}/{name}.png', **({} if sel else {'full_page': True}))
+    def overflow(): return g.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+
+    g.goto(BASE); login('camille@exemple.fr')
+    assert g.locator('.custody-card').count() == 0                               # rien tant qu'il n'y a pas de rythme
+
+    # --- Camille propose : semaine alternée, relais le vendredi, puis change un jour à la main
+    g.click('nav button:has-text("Réglages")'); g.click('button:has-text("Définir le rythme de garde")')
+    g.wait_for_selector('.custody-rhythm form'); assert g.locator('.cyc-day').count() == 14
+    initials = lambda: ''.join(g.locator('.custody-rhythm .cyc-day').all_inner_texts())
+    assert initials() == 'JJJJCCCCCCCJJJ', initials()
+    g.select_option('select[name=day]', label='lundi'); assert initials() == 'CCCCCCCJJJJJJJ', initials()
+    g.select_option('select[name=day]', label='vendredi')
+    g.locator('.pick:has-text("Un week-end sur deux")').click(); assert initials() == 'JJJJCCJJJJJJJJ', initials()
+    g.locator('.pick:has-text("Une semaine sur deux")').click()
+    g.fill('input[name=from]', '2026-12-30'); g.locator('input[name=from]').blur()  # un mercredi : ramené au lundi
+    assert g.input_value('input[name=from]') == '2026-12-28'
+    g.locator('.cyc-day').nth(2).click(); assert initials() == 'JJCJCCCCCCCJJJ' and g.locator('select[name=weeks]').count() == 1
+    g.locator('.cyc-day').nth(2).click()
+    g.fill('input[name=reason]', 'Comme convenu'); shot('60-garde-rythme'); assert overflow() == 0
+    g.click('button:has-text("Proposer à Julien")'); ok('Proposition envoyée')
+    assert 'Votre demande, en attente' in text('.custody-callout') and g.locator('.cal').count() == 0
+
+    # --- Julien refuse (raison exigée), Camille repropose, Julien accepte
+    switch('julien@exemple.fr'); g.wait_for_selector('.custody-callout'); shot('61-garde-demande', '.custody-callout')
+    t = text('.custody-callout'); assert 'Camille vous demande' in t and 'lundi 28 décembre 2026' in t and 'Relais à 18 h' in t and 'Comme convenu' in t, t
+    g.click('.custody-callout button:has-text("Refuser")'); g.click('.sheet button:has-text("Envoyer le refus")'); assert g.locator('.sheet').count() == 1
+    g.fill('.sheet textarea', 'Je commence tôt le vendredi'); g.click('.sheet button:has-text("Envoyer le refus")'); ok('Refus envoyé')
+    assert g.locator('.custody-callout').count() == 0
+    switch('camille@exemple.fr'); g.click('nav button:has-text("Réglages")'); g.click('button:has-text("Définir le rythme de garde")')
+    g.click('.custody-history summary'); assert 'Je commence tôt le vendredi' in text('.custody-history')
+    g.fill('input[name=from]', '2026-12-28'); g.locator('input[name=from]').blur(); g.click('button:has-text("Proposer à Julien")'); ok('Proposition envoyée')
+    switch('julien@exemple.fr'); g.click('.custody-callout button:has-text("Accepter")'); ok('Accepté')
+    t = text('.custody-card'); assert 'Les enfants sont chez vous' in t and 'vendredi 1 janvier à 18 h, chez Camille' in t.replace('1er', '1'), t
+    shot('62-garde-accueil', '.custody-card'); assert g.locator('.custody-card .cal-day').count() == 7
+
+    # --- Le mois : janvier 2027, une vraie alternance malgré les semaines 53 et 1
+    g.click('.custody-card button:has-text("Voir l’agenda")'); g.click('button[aria-label="Mois suivant"]'); assert 'Janvier 2027' in text('.cal-head')
+    assert day('vendredi 1 ') == 'vendredi 1 janvier : chez vous, puis chez Camille à 18 h. Demander un changement', day('vendredi 1 ')
+    assert 'chez Camille.' in day('jeudi 7 ') and 'chez Camille, puis chez vous' in day('vendredi 8 ')
+    assert 'Chez vous : 14 soirs' in text('.cal-legend') and 'Chez Camille : 17 soirs' in text('.cal-legend'), text('.cal-legend')
+    assert overflow() == 0
+
+    # --- Julien demande un week-end, avec échange : dates incohérentes, sans effet, puis envoi
+    g.click('.custody-month [aria-label^="samedi 2 janvier"]'); s = '.sheet '
+    assert g.input_value(s + 'input[name=start]') == '2027-01-02' and '1 soir en plus chez vous' in text('.custody-preview')
+    send = g.locator(s + 'button.primary')
+    g.fill(s + 'input[name=end]', '2027-01-01'); g.locator(s + 'input[name=end]').blur(); assert 'La fin doit être après' in text('.custody-preview') and send.is_disabled()
+    g.fill(s + 'input[name=end]', '2027-01-04'); g.locator(s + 'input[name=end]').blur()
+    g.locator(s + '.pick:has-text("Chez Camille")').click(); assert 'déjà chez Camille' in text('.custody-preview') and send.is_disabled()
+    g.locator(s + '.pick:has-text("Chez vous")').click(); g.check(s + 'input[name=swap]')
+    assert g.input_value(s + 'input[name=swapStart]') == '2027-01-09' and g.input_value(s + 'input[name=swapEnd]') == '2027-01-11'
+    assert '2 soirs en plus chez vous, 2 soirs en échange chez Camille' in text('.custody-preview'), text('.custody-preview')
+    g.fill(s + 'textarea', 'Anniversaire <b>de mamie</b>'); shot('63-garde-changement', '.sheet'); send.click(); ok('Demande envoyée')
+    assert 'changement demandé' in day('samedi 2 janvier') and g.locator('.cal-day.asked').count() == 4
+    assert 'chez Camille (changement' in day('samedi 2 janvier'), day('samedi 2 janvier')      # rien ne bouge sans réponse
+    shot('64-garde-mois')
+
+    # --- Camille accepte ; le mois, l'historique et le document suivent
+    switch('camille@exemple.fr'); t = text('.custody-callout'); assert 'Anniversaire <b>de mamie</b>' in t and 'En échange : chez vous' in t, t
+    g.click('.custody-callout button:has-text("Accepter")'); ok('Accepté')
+    g.click('.custody-card button:has-text("Voir l’agenda")'); g.click('button[aria-label="Mois suivant"]')
+    assert 'chez vous, puis chez Julien à 18 h (changement accepté)' in day('samedi 2 janvier'), day('samedi 2 janvier')
+    assert g.locator('.custody-history li').count() == 3
+    g.click('nav button:has-text("Réglages")'); g.click('.set-seg button:has-text("Documents")'); g.click('button:has-text("Agenda de garde imprimable")')
+    assert g.evaluate('window.__printed') == 'Agenda de garde au 2026-12-30'
+    t = norm(g.evaluate("document.querySelector('#print-root').textContent")); assert 'Toutes les demandes' in t and 'Refusée par Julien' in t and 'décembre 202620' not in t and 'En échange, chez Camille' in t, t
+
+    # --- Retour du navigateur, puis ordinateur : l'agenda a son bouton dans le menu
+    g.click('nav button:has-text("Accueil")'); g.click('.custody-card button:has-text("Voir l’agenda")'); g.evaluate('history.back()'); g.wait_for_selector('.custody-card')
+    g.set_viewport_size({'width': 1440, 'height': 900}); g.click('.rail button:has-text("Agenda")'); g.wait_for_selector('.custody-cols'); assert overflow() == 0
+    g.click('.custody-rhythm summary'); g.wait_for_selector('.custody-rhythm form'); shot('65-garde-ordinateur')
+    g.emulate_media(color_scheme='dark'); shot('66-garde-sombre')
+    b.close()
+
+print('ERRORS:', errors if errors else 'none')
+if errors: sys.exit(1)
+print('Agenda de garde OK')

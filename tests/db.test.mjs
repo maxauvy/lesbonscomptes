@@ -457,7 +457,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 024 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 025 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -481,6 +481,7 @@ test('migrations 003 à 024 : une base existante migrée est identique à schema
   const mig22 = readFileSync(new URL('../supabase/migrations/022_delai_suspension.sql', import.meta.url), 'utf8');
   const mig23 = readFileSync(new URL('../supabase/migrations/023_suivi_sauvegarde.sql', import.meta.url), 'utf8');
   const mig24 = readFileSync(new URL('../supabase/migrations/024_bouton_sauvegarde.sql', import.meta.url), 'utf8');
+  const mig25 = readFileSync(new URL('../supabase/migrations/025_garde.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -512,6 +513,7 @@ test('migrations 003 à 024 : une base existante migrée est identique à schema
   await old.exec(mig22);
   await old.exec(mig23);
   await old.exec(mig24);
+  await old.exec(mig25);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1384,6 +1386,7 @@ test('fermeture : d’un commun accord, au solde vérifié, puis lecture seule j
     'opération mensuelle': () => q(`update public.recurrences set active = false where id = $1`, [rec]),
     partage: () => q(`select public.propose_shares('{"Santé":60}')`), validation: () => q(`select public.propose_auto_accept(20)`),
     clôture: () => q(`select public.propose_closure('2026-11-30')`), pension: () => q(`select public.propose_pension($1,10000,'2027-01-01',5)`, [F1]),
+    garde: () => q(`select public.propose_custody(date_trunc('week', current_date)::date, '1111111', '18:00')`),
     enfant: () => q(`select public.add_child('Zoé')`), justificatif: () => q(`insert into storage.objects (bucket_id, name) values ('receipts', $1)`, [`${h}/x.jpg`]),
   };
   for (const [what, run] of Object.entries(blocked)) await rejects(as(F1, run), what === 'justificatif' ? /row-level security/ : /space_ended/, what);
@@ -1480,11 +1483,14 @@ test('effacement : simulation d’abord, justificatifs avant, tout l’espace et
   await thread(X2, 'question', e2, null);
   await as(X2, () => q(`insert into public.reviews (entry_id, decision) values ($1, 'accepted')`, [e2]));
   await as(X1, () => q(`select public.propose_auto_accept(7)`));
+  const rhythm = (await as(X1, () => q(`select public.propose_custody(date_trunc('week', current_date)::date, '1111111', '18:00') as id`))).rows[0].id;
+  await as(X2, () => q(`select public.answer_custody($1, 'accepted')`, [rhythm]));
 
   const erase = (mail, ok) => q(`select * from private.erase_household($1, $2)`, [mail, ok]).then((r) => Object.fromEntries(r.rows.map((x) => [x.element, x.valeur])));
   const tables = (await q(`select table_schema || '.' || table_name as t from information_schema.columns where column_name = 'household_id' and table_schema in ('public', 'private')`)).rows.map((r) => r.t);
   const count = async (neg) => { const o = {}; for (const t of tables) o[t] = (await q(`select count(*)::int as n from ${t} where household_id ${neg ? '<>' : '='} $1`, [h])).rows[0].n; return o; };
   const [mine, others] = [await count(false), await count(true)];
+  assert.ok(mine['public.custody_requests'] === 1 && mine['public.custody_answers'] === 1);
   assert.ok(mine['public.entries'] === 2 && mine['public.threads'] === 2 && others['public.entries'] > 0);
 
   await rejects(as(X1, () => q(`select * from private.erase_household('x1@ex.fr', true)`)), /permission denied/);
@@ -1730,4 +1736,103 @@ test('aucune fonction ne modifie ou n’efface une table sans « where »', asyn
   assert.ok(rows.length > 50);
   const bad = rows.filter(({ prosrc }) => (prosrc.replace(/--.*/g, '').match(/\b(update\s+(only\s+)?[\w.]+(\s+(as\s+)?\w+)?\s+set|delete\s+from)\b[^;]*/gi) || []).some((x) => !/\bwhere\b/i.test(x)));
   assert.deepEqual(bad.map((r) => r.proname), ['send_pushes']);        // lancée par pg_cron, sans cette protection
+});
+
+// ---------------------------------------------------------------- agenda de garde
+test('garde : rythme et changements demandés par l’un, décidés par SEUL l’autre, tracés et jamais réécrits', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [G1, G2] = [id(81), id(82)];
+  Object.assign(EMAIL, { [G1]: 'g1@ex.fr', [G2]: 'g2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'g1@ex.fr',now()), ($2,'g2@ex.fr',now())`, [G1, G2]);
+  const h = (await as(G1, () => q(`select public.create_household('Garde','Gina','g2@ex.fr') as id`))).rows[0].id;
+  // Lundi de cette semaine, puis des jours comptés depuis ce lundi.
+  const day = async (n) => (await q(`select to_char(date_trunc('week', current_date)::date + $1::int, 'YYYY-MM-DD') as d`, [n])).rows[0].d;
+  const d = []; for (let i = -40; i < 60; i++) d[i] = await day(i);
+  const propose = (who, from, pattern, o) => as(who, () => q(`select public.propose_custody($1::date, $2, '18:00:42') as id`, [from, pattern]), o).then((r) => r.rows[0].id);
+  const ask = (who, a, b, to, sa = null, sb = null, why = null) => as(who, () => q(`select public.request_custody_change($1::date,$2::date,$3::smallint,$4::date,$5::date,$6) as id`, [a, b, to, sa, sb, why])).then((r) => r.rows[0].id);
+  const answer = (who, r, what, why = null, o) => as(who, () => q(`select public.answer_custody($1,$2,$3)`, [r, what, why]), o);
+  const nights = async (a, b) => (await q(`select private.custody_nights($1,$2::date,$3::date) as n`, [h, d[a], d[b]])).rows[0].n;
+
+  await rejects(propose(G1, d[0], '1111111'), /partner_missing/);
+  await as(G2, () => q(`select public.accept_invitation($1, 'Gus')`, [h]));
+  await rejects(ask(G1, d[4], d[6], 2), /no_custody/);                                       // pas encore de rythme
+  for (const [from, pat] of [[d[1], '1111111'], [d[-14], '1111111'], [d[0], '111111'], [d[0], '1111113'], [d[0], ''], [d[0], '1'.repeat(35)]]) await rejects(propose(G1, from, pat), /bad_custody/);
+  await rejects(propose(G1, d[0], '1111111', { aal: 'aal1' }), /mfa_required/);
+  await rejects(propose(E, d[0], '1111111'), /not_a_member/);
+
+  const r0 = await propose(G1, d[0], '2222222');
+  await rejects(propose(G2, d[0], '1111111'), /custody_already_proposed/);
+  await rejects(answer(G1, r0, 'accepted'), /not_yours_to_answer/); await rejects(answer(G1, r0, 'refused', 'x'), /not_yours_to_answer/);
+  await rejects(answer(G2, r0, 'withdrawn'), /not_yours_to_answer/); await rejects(answer(G2, r0, 'refused', '  '), /refusal_needs_comment/);
+  await rejects(answer(G2, r0, 'peut-être'), /bad_custody/); await rejects(answer(C, r0, 'accepted'), /unknown_custody_request/);
+  await rejects(answer(G2, r0, 'accepted', null, { aal: 'aal1' }), /mfa_required/);
+  await answer(G2, r0, 'refused', 'Pas toutes les semaines');
+  await rejects(answer(G2, r0, 'accepted'), /custody_already_answered/);
+  assert.equal(await nights(0, 7), '-------');
+  const r1 = await propose(G1, d[0], '11111112222222');
+  assert.equal(await nights(0, 7), '-------');                                                // un silence n'est pas un accord
+  await answer(G2, r1, 'accepted');
+  assert.equal(await nights(-1, 15), '-111111122222221');
+  assert.equal((await q(`select handover_time::text as t from public.custody_requests where id = $1`, [r1])).rows[0].t, '18:00:00');
+
+  // Changements : périodes invalides, sans effet, puis échange accepté.
+  for (const a of [[d[6], d[4], 2], [d[4], d[4], 2], [d[4], d[6], 3], [d[4], d[6], 2, d[11], null], [d[4], d[6], 2, d[5], d[8]], [d[-40], d[2], 2]]) await rejects(ask(G2, ...a), /bad_custody/);
+  await rejects(ask(G2, d[4], d[6], 1), /custody_no_change/); await rejects(ask(G2, d[4], d[6], 2, d[1], d[3]), /custody_no_change/);
+  const c1 = await ask(G2, d[4], d[6], 2, d[11], d[13], ' Anniversaire ');
+  const c2 = await ask(G2, d[5], d[7], 2);
+  assert.equal(await nights(0, 14), '11111112222222');
+  await answer(G1, c1, 'accepted');
+  assert.equal(await nights(0, 14), '11112212222112');
+  await rejects(answer(G1, c2, 'accepted'), /custody_changed/);                               // l'agenda a bougé depuis
+  await answer(G2, c2, 'withdrawn');
+  // Un nouveau rythme garde les changements déjà acceptés.
+  await answer(G1, await propose(G2, d[0], '2222222'), 'accepted');
+  assert.equal(await nights(0, 14), '22222222222112');
+
+  // Même calcul que dans l'application.
+  const { buildCustody, nightsText } = await import('../agenda.js');
+  const rows = async (t) => (await as(G2, () => q(`select to_jsonb(x) as j from public.${t} x`))).rows.map((r) => r.j);
+  const c = buildCustody(await rows('custody_requests'), await rows('custody_answers'));
+  assert.equal(nightsText(c, d[-1], d[30]), await nights(-1, 30));
+  assert.deepEqual(c.list.map((r) => r.status), ['accepted', 'withdrawn', 'accepted', 'accepted', 'refused']);
+  assert.equal(c.changes[0].reason, 'Anniversaire'); assert.equal(c.changes[0].nights_before, '1122');
+
+  // Trop tard : une demande restée sans réponse ne réécrit pas le passé.
+  const late = async (sql, params) => { await q(`alter table public.custody_requests disable trigger custody_requests_no_mutation`); await q(sql, params); await q(`alter table public.custody_requests enable trigger custody_requests_no_mutation`); };
+  const r3 = await propose(G1, d[0], '1111111');
+  await late(`update public.custody_requests set start_on = start_on - 14 where id = $1`, [r3]);
+  await rejects(answer(G2, r3, 'accepted'), /custody_too_late/); await answer(G2, r3, 'refused', 'Trop tard');
+
+  // Ni écriture directe, ni modification, ni regard d'un autre espace.
+  await rejects(as(G1, () => q(`insert into public.custody_answers (request_id, household_id, author, decision) values ($1,$2,$3,'accepted')`, [c2, h, G2])), /permission denied/);
+  await rejects(as(G1, () => q(`insert into public.custody_requests (household_id, author, kind, start_on, pattern, handover_time) values ($1,$2,'rhythm',$3::date,'1111111','18:00')`, [h, G2, d[0]])), /permission denied/);
+  for (const t of ['custody_requests', 'custody_answers']) {
+    await rejects(q(`delete from public.${t}`), /append_only/); await rejects(q(`update public.${t} set created_at = now()`), /append_only/);
+    assert.equal((await as(C, () => q(`select * from public.${t}`))).rows.length, 0);
+    assert.equal((await as(G1, () => q(`select * from public.${t}`), { aal: 'aal1' })).rows.length, 0);
+  }
+  await rejects(as(G1, () => q(`select private.custody_nights($1, current_date, current_date + 1)`, [h])), /permission denied/);
+});
+
+test('garde : rappel par e-mail et notification, à l’autre parent puis à celui qui a demandé', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [G3, G4] = [id(83), id(84)];
+  Object.assign(EMAIL, { [G3]: 'g3@ex.fr', [G4]: 'g4@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'g3@ex.fr',now()), ($2,'g4@ex.fr',now())`, [G3, G4]);
+  const h = (await as(G3, () => q(`select public.create_household('Garde 2','Gaël','g4@ex.fr') as id`))).rows[0].id;
+  await as(G4, () => q(`select public.accept_invitation($1, 'Gwen')`, [h]));
+  const r = (await as(G3, () => q(`select public.propose_custody(date_trunc('week', current_date)::date, '1111111', '18:00', '<b>motif</b>') as id`))).rows[0].id;
+  const [mail, ...more] = await due('25 hours', [G3, G4]);
+  assert.equal(more.length, 0); assert.equal(mail.user_id, G4);
+  assert.equal(mail.subject, 'Les Bons Comptes : 1 demande de garde');
+  assert.match(mail.txt, /Agenda de garde, Gaël attend votre réponse :\n- Rythme de garde à partir du \d\d\/\d\d\/\d{4}/);
+  assert.ok(!mail.html.includes('motif'));                                                   // rien de plus que nécessaire
+  const push = async (who) => (await q(`select private.push_message($1, now() - interval '1 hour', false, now()) as m`, [who])).rows[0].m;
+  assert.deepEqual(await push(G4), { title: 'Vous êtes deux', body: 'Gaël a rejoint l’espace et attend votre réponse pour une demande de garde.', to: 'accueil' });
+  await q(`update public.members set joined_at = now() - interval '2 days' where household_id = $1`, [h]);
+  assert.deepEqual(await push(G4), { title: 'Agenda de garde', body: 'Gaël attend votre réponse pour une demande de garde.', to: 'garde' });
+  assert.equal(await push(G3), null);
+  await as(G4, () => q(`select public.answer_custody($1,'accepted')`, [r]));
+  assert.deepEqual(await push(G3), { title: 'Agenda de garde', body: 'Gwen a accepté votre demande de garde.', to: 'garde' });
+  assert.equal(await push(G4), null); assert.deepEqual(await due('25 hours', [G3, G4]), []);
 });

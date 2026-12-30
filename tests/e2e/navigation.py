@@ -302,7 +302,7 @@ with sync_playwright() as p:
     no_write('accueil'); go(m, 'Dépenses'); m.click('.status-seg button:has-text("Tout")') if m.locator('.status-seg button:has-text("Tout")').count() else None
     m.locator('.item-btn').first.click(); assert 'Cet espace est fermé' in m.inner_text('.sheet'); no_write('fiche'); m.keyboard.press('Escape')
     go(m, 'Échanges'); no_write('échanges'); m.locator('.item-btn').first.click(); assert m.locator('textarea[name=reply]').count() == 0 and 'Cet espace est fermé' in m.inner_text('.chat-foot'); m.keyboard.press('Escape')
-    rules(); assert m.locator('.rules button:enabled, .rules input:enabled, .rules select:enabled').count() == 0 and m.locator('.rules .panel').count() == 6; no_write('règles')
+    rules(); assert m.locator('.rules button:enabled, .rules input:enabled, .rules select:enabled').count() == 0 and m.locator('.rules .panel').count() == 7; no_write('règles')
     assert m.locator('.rules button:visible, .rules form:visible').count() == 0; spaced()
     m.evaluate('scrollTo(0, 0)'); m.screenshot(path=f'{OUT}/103-ferme-reglages.png', full_page=True)
     part(m, 'Documents'); no_write('documents'); m.evaluate("window.print = () => {}"); m.click('button:has-text("Relevé imprimable")'); m.click('.sheet button:has-text("Imprimer")')

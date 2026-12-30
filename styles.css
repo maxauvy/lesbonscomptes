@@ -725,3 +725,47 @@ details.more[open] > * + * { margin-top: 1rem; }
   .create-form > :not(.field) { grid-column: 1 / -1; }
   .create-form > .btn { justify-self: center; max-width: 24rem; }
 }
+
+/* -- agenda de garde : un parent, une couleur ; toujours doublée de son initiale */
+.b1 { --from: var(--p1-soft); } .b2 { --from: var(--p2-soft); }
+.n1 { --to: var(--p1-soft); --who: var(--p1-text); } .n2 { --to: var(--p2-soft); --who: var(--p2-text); }
+.cal, .cyc { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
+.cal th, .cyc th { font-size: .74rem; font-weight: 600; color: var(--muted); padding: .1rem 0; text-align: center; }
+.cal abbr, .cyc abbr { text-decoration: none; }
+.cal td, .cyc td { padding: 0; }
+.cal-day, .cyc-day { font: inherit; color: var(--ink); width: 100%; border: 1.5px solid transparent; border-radius: var(--r-sm); display: flex; }
+.cal-day {
+  flex-direction: column; justify-content: space-between; min-height: 3.3rem; padding: .2rem .35rem; line-height: 1.2;
+  background: linear-gradient(to bottom right, var(--from, var(--paper)) 50%, var(--to, var(--paper)) 50%) border-box;
+}
+.cal-n { font-size: .82rem; text-align: left; }
+.cal-w { font-family: var(--round); font-weight: 800; text-align: right; color: var(--who, var(--muted)); min-height: 1.2em; }
+.cal-mark { margin-left: .15rem; color: var(--ink); }
+.cal-day.today { border-color: var(--ink); } .cal-day.today .cal-n { font-weight: 800; }
+.cal-day.asked { border: 2px dashed var(--ink); }
+.cal-day.out { opacity: .5; }
+.cyc-day { align-items: center; justify-content: center; min-height: 2.3rem; background: var(--to); color: var(--who); font-family: var(--round); font-weight: 800; }
+.cyc.edit .cyc-day { min-height: 2.75rem; }
+button.cal-day, button.cyc-day { cursor: pointer; }
+button.cal-day:hover, button.cyc-day:hover { border-color: var(--me); }
+button.cal-day:focus-visible, button.cyc-day:focus-visible, .cal-go:focus-visible { outline: 3px solid var(--me); outline-offset: 1px; }
+.callout .cyc { background: var(--surface); border-radius: var(--r-md); padding: .3rem; margin: .5rem 0; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .4rem; }
+.cal-head h2 { margin: 0; }
+.cal-go { font: inherit; font-size: 1.5rem; line-height: 1; width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; background: var(--paper); color: var(--ink); cursor: pointer; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; }
+.cal-legend > span { display: inline-flex; align-items: center; gap: .4rem; }
+.cal-sw { width: 1rem; height: 1rem; border-radius: 5px; background: var(--to); border: 1.5px solid var(--who); }
+.custody-now { display: flex; align-items: center; gap: .8rem; } .custody-now p { margin: .1rem 0 0; }
+/* Une colonne sur téléphone, deux sur ordinateur. */
+.custody-cols > .stack + .stack { margin-top: .9rem; }
+.check-row.one { align-items: center; } .check-row.one input { margin: 0; }
+.custody-card .cal { margin: .7rem 0; } .custody-card .btn { width: 100%; }
+.custody-history summary { display: flex; justify-content: space-between; align-items: center; gap: .6rem; cursor: pointer; }
+.custody-history .chip { flex-shrink: 0; }
+.custody-history .cyc { max-width: 22rem; }
+@media (min-width: 1080px) {
+  .custody-cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+  .custody-cols > .stack + .stack { margin-top: 0; }
+  .custody-month .cal-day { min-height: 4.6rem; }
+}
