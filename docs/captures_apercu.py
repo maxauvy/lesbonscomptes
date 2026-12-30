@@ -2,7 +2,7 @@
 
 Un mois raconté avec Camille et Julien, dans un vrai navigateur, contre le FAUX Supabase
 des tests (aucune donnée réelle) : une dépense notée puis validée, une question et une tâche,
-le solde, un accord avant une grosse dépense, la dépense comparée à l'accord, le relevé.
+le solde, un accord avant une grosse dépense, la dépense comparée à l'accord, l'agenda de garde et un changement demandé, le relevé.
 
 Usage (depuis la racine du dépôt) :
   pip install playwright   (Chrome installé, ou bien : python3 -m playwright install chromium)
@@ -81,7 +81,7 @@ with sync_playwright() as p:
         if cat: page.click(f'.sheet .cats-pick label:has-text("{cat}")')
 
     page.goto(f'http://localhost:{port}/'); page.wait_for_selector('input[name=email]')
-    page.evaluate("localStorage.setItem('installHidden', 'true')")     # pas d'encart « Installer » sur les captures
+    page.evaluate("localStorage.setItem('installHidden', 'true'); localStorage.setItem('custodyHidden', 'true')")     # pas d'encart « Installer » sur les captures
 
     # 1. Camille crée l'espace et note la cantine
     login('camille@ex.fr', True); page.wait_for_selector('text=Créer votre espace partagé')
@@ -151,12 +151,28 @@ with sync_playwright() as p:
     if page.locator('.sheet form button.primary').count(): page.click('.sheet form button.primary')
     page.wait_for_selector('.banner.ok')
 
-    # 7. Le relevé imprimable, tel qu'il sort à l'impression
+    logout()
+
+    # 7. L'agenda : Camille propose le rythme, Julien l'accepte, puis prépare l'échange d'un week-end
+    login('camille@ex.fr', False); page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Nos règles")'); page.click('button:has-text("Définir le rythme de garde")')
+    page.wait_for_selector('.custody-rhythm form')
+    page.fill('input[name=from]', '2026-12-14'); page.locator('input[name=from]').blur(); page.click('button:has-text("Proposer à Julien")'); page.wait_for_selector('.banner.ok')
+    logout()
+    login('julien@ex.fr', False); page.click('.custody-callout button:has-text("Accepter")'); page.wait_for_selector('.custody-card')
+    page.click('.custody-card button:has-text("Voir l’agenda")'); page.click('button[aria-label="Mois suivant"]')
+    page.evaluate("() => scrollTo(0, document.querySelector('.custody-month').getBoundingClientRect().top + scrollY - 12)"); shot('7a-agenda')
+    page.locator('.custody-month button[aria-label^="samedi"][aria-label*="chez Camille"]').nth(1).click(); start = page.input_value('.sheet input[name=start]')
+    page.fill('.sheet input[name=end]', start[:8] + f'{int(start[8:]) + 2:02d}'); page.locator('.sheet input[name=end]').blur()
+    page.check('.sheet input[name=swap]'); page.evaluate("() => { document.querySelector('.sheet').scrollTop = 0; document.activeElement.blur(); }"); shot('7b-changement')
+    page.keyboard.press('Escape'); logout(); login('camille@ex.fr', False)
+    page.wait_for_selector('.custody-card'); page.evaluate('scrollTo(0, 0)'); shot('accueil')      # solde et agenda : pour docs/visuels.py
+
+    # 8. Le relevé imprimable, tel qu'il sort à l'impression
     page.evaluate("() => { window.print = () => {}; }")
     page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Documents")'); page.click('button:has-text("Relevé imprimable")'); page.wait_for_selector('.sheet .st-preview')
     page.click('.sheet .pill:has-text("Cette année")'); page.click('.sheet button:has-text("Imprimer ou enregistrer en PDF")')
     page.set_viewport_size({'width': 794, 'height': 1123}); page.emulate_media(media='print'); page.wait_for_timeout(400)
     h = min(1123, page.evaluate("Math.ceil(document.querySelector('#print-root').getBoundingClientRect().height)") + 8)
-    save('7-releve', page.screenshot(clip={'x': 0, 'y': 0, 'width': 794, 'height': h}), width=1000)
+    save('8-releve', page.screenshot(clip={'x': 0, 'y': 0, 'width': 794, 'height': h}), width=1000)
     b.close()
 print('Captures écrites dans', OUT)

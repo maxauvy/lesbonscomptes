@@ -1,7 +1,7 @@
 {
   "name": "Les Bons Comptes",
   "short_name": "Bons Comptes",
-  "description": "Partage des frais des enfants entre deux parents",
+  "description": "Les frais et la garde des enfants, validés à deux",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
