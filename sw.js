@@ -2,7 +2,7 @@
 // Ne met en cache QUE nos propres fichiers (jamais les appels à Supabase :
 // les données sensibles ne passent pas par ce cache).
 // Le numéro de version : à augmenter, ici et dans app.js (VERSION), dès qu'un fichier de l'application change.
-const CACHE = 'lesbonscomptes-v26';
+const CACHE = 'lesbonscomptes-v27';
 const SHELL = ['./', 'index.html', 'app.js', 'ledger.js', 'agenda.js', 'releve.js', 'zip.js', 'config.js', 'styles.css', 'releve.css', 'theme.js',
   'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.svg'];
 

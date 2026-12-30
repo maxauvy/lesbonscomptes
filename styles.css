@@ -748,7 +748,10 @@ details.more[open] > * + * { margin-top: 1rem; }
 .cal-day.ferie .cal-n { align-self: flex-start; background: var(--ink); color: var(--surface); border-radius: 6px; padding: 0 .3rem; }
 .cal-notes { margin: .5rem 0; } .cal-notes li { padding: .1rem 0; }
 .hol-list li { padding: .45rem 0; } .hol-part { display: flex; align-items: center; gap: .45rem; font-size: .88rem; margin-top: .15rem; } .hol-part .cal-sw { flex: none; }
-.hol-rule { border: 0; margin: 0; padding: .6rem 0 0; display: grid; gap: .4rem; } .hol-rule legend { font-weight: 600; font-size: .88rem; padding: 0 0 .3rem; }
+.link-btn { font: inherit; font-size: .9rem; min-height: 2.6rem; padding: 0 .3rem; border: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link-btn:focus-visible { outline: 3px solid var(--me); outline-offset: 1px; border-radius: 6px; }
+.hol-head { display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .hol-list .hol-head + .hol-part { margin-top: 0; }
+.hol-edit { display: grid; gap: .8rem; margin: .5rem 0 .3rem; padding: .8rem; background: var(--paper); border-radius: var(--r-md); }
 .cyc-day { align-items: center; justify-content: center; min-height: 2.3rem; background: var(--to); color: var(--who); font-family: var(--round); font-weight: 800; }
 .cyc.edit .cyc-day { min-height: 2.75rem; }
 button.cal-day, button.cyc-day { cursor: pointer; }
@@ -770,6 +773,7 @@ button.cal-day:focus-visible, button.cyc-day:focus-visible, .cal-go:focus-visibl
 .custody-card .cal { margin: .7rem 0; } .custody-card .btn { width: 100%; }
 .custody-links li { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .5rem 0; }
 .custody-links li p { margin: .1rem 0 0; } .custody-links li .btn { flex-shrink: 0; width: auto; }
+.link-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; flex-shrink: 0; }
 .link-cal { margin: 1rem 0; } .link-cal h3 { display: flex; align-items: center; gap: .45rem; margin: 0 0 .4rem; } .link-cal .link-box { margin: 0 0 .6rem; }
 .link-box { background: var(--paper); border-radius: var(--r-sm); padding: .6rem .8rem; font-size: .85rem; overflow-wrap: anywhere; user-select: all; }
 .custody-history summary { display: flex; justify-content: space-between; align-items: center; gap: .6rem; cursor: pointer; }

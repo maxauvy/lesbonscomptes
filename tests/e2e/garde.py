@@ -119,7 +119,7 @@ with sync_playwright() as p:
     g.click('.custody-rhythm summary'); g.wait_for_selector('.custody-rhythm form'); shot('65-garde-ordinateur')
     g.emulate_media(color_scheme='dark'); shot('66-garde-sombre'); g.emulate_media(color_scheme='light'); g.set_viewport_size({'width': 390, 'height': 844})
 
-    # --- Lien d'abonnement : affiché une fois, vu des deux parents, coupé par son auteur seulement
+    # --- Lien d'abonnement : réaffiché et coupé par son auteur seulement ; l'autre sait qu'il existe, sans son nom
     links = '.custody-links '; g.click(links + 'button:has-text("Créer un lien")')
     assert 'Julien verra que ce lien existe' in text('.sheet'); g.fill('.sheet input[name=label]', 'Mamie <i>'); g.click('.sheet button:has-text("Créer le lien")')
     # Un calendrier par parent, chacun sa couleur ; ou un seul
@@ -130,22 +130,33 @@ with sync_playwright() as p:
     url = g.inner_text('.link-box'); assert url.endswith('/functions/v1/agenda/' + 'a1' * 32 + '.ics') and url.startswith('https://'), url
     assert g.get_attribute('.sheet a.primary', 'href') == url.replace('https:', 'webcal:') and 'calendar.google.com' in g.locator('.sheet a').nth(1).get_attribute('href')
     shot('67-garde-lien-unique', '.sheet'); assert overflow() == 0
-    g.keyboard.press('Escape'); g.wait_for_selector('.sheet', state='detached'); assert 'a1a1' not in g.content() and 'a1a1' not in g.evaluate('JSON.stringify(localStorage)').replace('custody_links', '')
+    g.keyboard.press('Escape'); g.wait_for_selector('.sheet', state='detached'); assert 'a1a1' not in g.content() and 'a1a1' not in g.evaluate("JSON.stringify({ ...localStorage, fake_db: '' })")
+    # On le retrouve, sans avertissement ; un lien d'avant la migration 029 ne se réaffiche pas
+    g.click(links + 'button:has-text("Afficher")'); assert g.locator('.link-box').all_inner_texts() == urls and g.locator('.sheet .warn').count() == 0; g.keyboard.press('Escape'); g.wait_for_selector('.sheet', state='detached')
+    g.evaluate('window.__OLD_LINK = true'); g.click(links + 'button:has-text("Créer un lien")'); g.fill('.sheet input[name=label]', 'Ancien'); g.click('.sheet button:has-text("Créer le lien")'); g.wait_for_selector('.sheet .warn'); g.keyboard.press('Escape'); g.wait_for_selector('.sheet', state='detached')
+    assert g.locator(links + 'button:has-text("Afficher")').count() == 1 and g.locator(links + 'button:has-text("Couper")').count() == 2 and overflow() == 0
     assert 'Mamie <i>' in text('.custody-links') and 'Pas encore utilisé' in text('.custody-links'); shot('68-garde-liens', '.custody-links')
     switch('julien@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")')
-    assert 'Créé par Camille' in text('.custody-links') and g.locator(links + 'button:has-text("Couper")').count() == 0
-    switch('camille@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")'); g.click(links + 'button:has-text("Couper")'); ok('Lien coupé'); assert 'Mamie' not in text('.custody-links')
+    assert text('.custody-links').count('Un lien créé par Camille') == 2 and 'Mamie' not in text('.custody-links') and g.locator(links + 'li button').count() == 0; shot('68-garde-liens-autre', '.custody-links')
+    switch('camille@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")'); g.click(links + 'button[aria-label*="Mamie"]:has-text("Couper")'); ok('Lien coupé'); assert 'Mamie' not in text('.custody-links')
 
     # --- Vacances : Camille propose un partage en zone A, Julien voit les dates et accepte ; le mois suit
-    box = '.custody-holidays '; g.click(box + 'summary:has-text("Proposer un partage")'); assert g.locator(box + 'button.primary').count() == 0
-    g.select_option(box + 'select[name=zone]', 'A'); assert g.locator(box + 'select[name=from] option').first.inner_text().startswith('Hiver 2027')
-    g.select_option(box + 'select[name=mode-printemps]', 'R'); g.select_option(box + 'select[name=mode-ete]', 'Q'); g.select_option(box + 'select[name=mode-hiver]', 'W')
-    assert g.locator(box + 'select[name=mode-noel] option').count() == 3 and g.locator(box + 'select[name=first-printemps]').count() == 0
-    t = text(box); assert 'ven. 12 févr. 2027 au dim. 28 févr. 2027 : chez Julien' in t and t.count('2027 : chez') >= 5, t      # 2027 impaire : l'autre commence
-    g.select_option(box + 'select[name=first-hiver]', label='Années paires : chez Julien'); assert 'dim. 28 févr. 2027 : chez vous' in text(box)
-    shot('69-garde-vacances', '.custody-holidays'); assert overflow() == 0
+    box = '.custody-holidays '; g.click(box + 'summary:has-text("Partager les vacances")'); assert g.locator(box + 'button.primary').count() == 0
+    g.select_option(box + 'select[name=zone]', 'A'); assert 'En 2027, qui commence les vacances' in text(box) and 'En 2028, ce sera l’inverse' in text(box)
+    # Sans rien toucher : la moitié chacun, Camille d'abord, avec les vraies dates ; aucune « année paire » à comprendre
+    t = text(box + '.hol-list'); assert t.index('Hiver 2027') < t.index('Été 2027') < t.index('Noël 2027') and 'Chez vous, du ven. 12 févr. au sam. 20 févr.' in t and 'Chez Julien, du sam. 20 févr. au dim. 28 févr.' in t, t
+    assert 'paires' not in text(box); shot('69-garde-vacances', '.custody-holidays'); assert overflow() == 0
+    choose = lambda name, label: g.locator(f'{box}label.pick:has(input[name="{name}"]):has-text("{label}")').click()
+    choose('first', 'Julien'); assert 'Chez Julien, du ven. 12 févr. au sam. 20 févr.' in text(box); choose('first', 'Vous')
+    choose('summer', 'Par quinzaine'); assert text(box + '.hol-list li:has-text("Été 2027")').count('Chez') == 4
+    # Des exceptions : l'hiver en entier, le printemps comme d'habitude
+    change = lambda name: g.click(f'{box}button[aria-label^="Changer : {name}"]')
+    change('Hiver 2027'); choose('mode-hiver', 'En entier'); assert 'Chez vous, du ven. 12 févr. au dim. 28 févr.' in text(box) and 'En 2027, chez qui' in text(box)
+    choose('first-hiver', 'Chez Julien'); assert 'Chez Julien, du ven. 12 févr. au dim. 28 févr.' in text(box); choose('first-hiver', 'Chez vous'); shot('69-garde-vacances-exception', '.custody-holidays')
+    change('Printemps 2027'); choose('mode-printemps', 'Comme d’habitude'); assert g.locator(box + 'input[name=first-printemps]').count() == 0 and 'selon le rythme' in text(box)
+    assert g.locator(box + '.hol-edit').count() == 1 and overflow() == 0
     g.click(box + 'button:has-text("Proposer à Julien")'); ok('Proposition envoyée'); assert 'attend une réponse' in text(box)
-    switch('julien@exemple.fr'); t = text('.custody-callout'); assert 'Partage des vacances à partir du vendredi 12 février 2027' in t and 'Zone A' in t and 'dim. 28 févr. 2027 : chez Camille' in t, t
+    switch('julien@exemple.fr'); t = text('.custody-callout'); assert 'Partage des vacances à partir du vendredi 12 février 2027' in t and 'Zone A' in t and 'Chez Camille, du ven. 12 févr. au dim. 28 févr.' in t, t
     shot('70-garde-vacances-demande', '.custody-callout'); g.click('.custody-callout button:has-text("Accepter")'); ok('Accepté')
     g.click('.custody-card button:has-text("Voir l’agenda")'); g.click('button[aria-label="Mois suivant"]'); g.click('button[aria-label="Mois suivant"]'); assert 'Février 2027' in text('.cal-head')
     assert all('chez Camille' in day(f'{d} février') and 'vacances scolaires' in day(f'{d} février') for d in ('samedi 13', 'mercredi 17', 'samedi 20', 'samedi 27')), day('samedi 20 février')

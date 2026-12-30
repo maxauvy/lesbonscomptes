@@ -37,7 +37,7 @@ with sync_playwright() as p:
     # --- Page publique « À quoi ça ressemble » : depuis l'accueil, sans compte ; toutes les captures se chargent
     page.wait_for_function("[...document.querySelectorAll('.lp-preview img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=5000)   # vignettes chargées
     page.locator('.lp-preview').screenshot(path=f'{OUT}/01d-carte-apercu.png'); page.click('.lp-preview'); page.wait_for_selector('h1:has-text("À quoi ça ressemble")')
-    assert page.locator('.ap-step').count() == 7 and page.locator('.ap-step img').count() == 8
+    assert page.locator('.ap-step').count() == 8 and page.locator('.ap-step img').count() == 10
     for img in page.locator('.ap-step img').all(): img.scroll_into_view_if_needed()          # images chargées à l'approche
     page.wait_for_function("[...document.querySelectorAll('.ap-step img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=10000)
     assert all(page.locator('.ap-step img').evaluate_all("(l) => l.map((i) => !!i.alt)")), 'texte alternatif manquant'
@@ -65,10 +65,10 @@ with sync_playwright() as p:
     page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")')
     page.wait_for_selector('text=Créer votre espace partagé'); shot('03-create')
     assert page.locator('.test-notice').count() == 1; page.fill('input[name=me]', 'Alice'); page.fill('input[name=pname]', 'Bob'); page.fill('input[name=partner]', 'b@ex.fr'); page.click('button:has-text("Créer l’espace")')
-    # Première arrivée : visite guidée (6 bulles), une seule fois par appareil.
+    # Première arrivée : visite guidée (7 bulles), une seule fois par appareil.
     page.wait_for_selector('.tour'); assert 'Bienvenue, Alice' in page.inner_text('.tour'); shot('04a-tour-start')
     titles = []
-    for i in range(6):
+    for i in range(7):
         titles.append(page.inner_text('.tour h2'))
         assert (page.locator('.tour-hole').count() == 1) == (i > 0), i
         if i == 2:
@@ -76,7 +76,7 @@ with sync_playwright() as p:
             assert hole['x'] < plus['x'] and hole['x'] + hole['width'] > plus['x'] + plus['width'] and hole['y'] < plus['y'], (hole, plus)
             shot('04b-tour-add')
         page.click('.tour-next')
-    assert titles == ['Bienvenue, Alice !', 'Qui doit combien', 'Noter une dépense', 'Les dépenses', 'Les échanges', 'Réglages'], titles
+    assert titles == ['Bienvenue, Alice !', 'Qui doit combien', 'Noter une dépense', 'Les dépenses', 'Les échanges', 'L’agenda de garde', 'Réglages'], titles
     assert page.locator('.tour').count() == 0
     page.reload(); page.wait_for_selector('nav.tabbar'); page.wait_for_timeout(300); assert page.locator('.tour').count() == 0
     page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Revoir la visite guidée")'); page.wait_for_selector('.tour')

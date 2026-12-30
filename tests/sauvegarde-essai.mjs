@@ -131,7 +131,7 @@ try {
   const now = await counts(at('neuve')); assert.deepEqual(['public.custody_requests', 'public.custody_answers', 'private.custody_links'].map((t) => now[t]), [3, 3, 1]);
   assert.match(calendar, /Bob/); assert.equal(feedOf('neuve'), calendar);
   const plain = execFileSync(BIN.tar, ['-xzOf', '-'], { input: execFileSync(BIN.age, ['-d', '-i', keyFile, join(save, 'base/2027-01-01.tgz.age')]) }).toString();
-  assert.ok(plain.includes('Pas cette fois') && plain.includes('Mamie') && !plain.includes(LINK));
+  assert.ok(plain.includes('Pas cette fois') && plain.includes('Mamie') && plain.includes(LINK));
   for (const [n, b] of Object.entries(files)) assert.ok(restored.get(n)[0].equals(b), n);
   assert.deepEqual([...restored.values()].map((v) => v[1]).sort(), ['application/pdf', 'image/jpeg', 'image/png']);
   psql(at('neuve'), as(A, 'a@ex.fr', `insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct) values ('${H}', 'expense', 1, '2026-12-02', 'Après', 'sante', 50)`));

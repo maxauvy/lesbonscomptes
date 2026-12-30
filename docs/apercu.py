@@ -68,13 +68,19 @@ with sync_playwright() as p:
     page.fill('.sheet input[name=t_amount]', '250'); page.click('.sheet .cats-pick label:has-text("Loisirs")')
     page.click('.sheet button:has-text("Demander l’accord")'); page.wait_for_selector('.chat-sheet'); page.click('.chat-head .back')
     logout()
-    # Camille : l'accueil, une dépense en cours de saisie, la liste des dépenses
+    # Le rythme de garde : Camille le propose, Julien l'accepte
+    login('camille@ex.fr', False); page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Nos règles")'); page.click('button:has-text("Définir le rythme de garde")')
+    page.fill('input[name=from]', page.evaluate("new Date().toLocaleDateString('sv')")); page.locator('input[name=from]').blur()     # ramené au lundi de cette semaine
+    page.click('.custody-rhythm button:has-text("Proposer à Julien")'); page.wait_for_selector('.banner.ok'); logout()
+    login('julien@ex.fr', False); page.click('.custody-callout button:has-text("Accepter")'); page.wait_for_selector('.custody-card'); logout()
+    # Camille : l'accueil, une dépense en cours de saisie, l'agenda de garde du mois prochain
     login('camille@ex.fr', False); page.wait_for_selector('.agreement-card'); page.evaluate('scrollTo(0, 0)')
     shots = [phone('accueil')]
     page.click('nav .tab-add'); page.fill('input[name=amount]', '34,50'); page.click('.cats-pick label:has-text("Scolarité")'); page.fill('input[name=desc]', 'Fournitures scolaires')
     shots.append(phone('ajout'))
-    page.click('button.round-btn:has-text("Retour")'); page.click('nav button:has-text("Dépenses")'); page.click('.seg button:text-is("Tout")')
-    shots.append(phone('depenses'))
+    page.click('button.round-btn:has-text("Retour")'); page.click('nav button:has-text("Accueil")'); page.click('.custody-card button:has-text("Voir l’agenda")')
+    page.click('button[aria-label="Mois suivant"]'); page.evaluate("() => scrollTo(0, document.querySelector('.custody-month').getBoundingClientRect().top + scrollY - 12)")
+    shots.append(phone('agenda'))
 
     # Composition : fond aux couleurs de l'application, logo, phrase, trois téléphones.
     logo = base64.b64encode(open(os.path.join(ROOT, 'icons', 'icon-192.png'), 'rb').read()).decode()
@@ -93,7 +99,7 @@ with sync_playwright() as p:
       .ph:nth-child(2) {{ margin-top: 56px; }}
     </style></head><body><div class="b">
       <div class="t"><img src="data:image/png;base64,{logo}" alt=""><h1>Les Bons Comptes</h1>
-        <p>Les frais des enfants, notés et validés à deux. Chacun note ce qu’il a payé, l’autre valide, et les comptes restent clairs pour tous les deux.</p></div>
+        <p>Les frais et la garde des enfants, validés à deux. Chacun note ce qu’il a payé, l’autre valide. L’agenda suit la même règle.</p></div>
       <div class="phones">{''.join(f'<div class="ph"><img src="data:image/png;base64,{s}" alt=""></div>' for s in shots)}</div>
     </div></body></html>"""
     comp = b.new_page(viewport={'width': 1600, 'height': 860}, device_scale_factor=1)
