@@ -78,7 +78,7 @@ with sync_playwright() as p:
 
     # --- Le mois : janvier 2027, une vraie alternance malgré les semaines 53 et 1
     g.click('.custody-card button:has-text("Voir l’agenda")'); g.click('button[aria-label="Mois suivant"]'); assert 'Janvier 2027' in text('.cal-head')
-    assert day('vendredi 1 ') == 'vendredi 1 janvier : chez vous, puis chez Camille à 18 h. Demander un changement', day('vendredi 1 ')
+    assert day('vendredi 1 ') == 'vendredi 1 janvier : chez vous, puis chez Camille à 18 h, Jour de l’an, férié. Demander un changement', day('vendredi 1 ')
     assert 'chez Camille.' in day('jeudi 7 ') and 'chez Camille, puis chez vous' in day('vendredi 8 ')
     assert 'Chez vous : 14 soirs' in text('.cal-legend') and 'Chez Camille : 17 soirs' in text('.cal-legend'), text('.cal-legend')
     assert overflow() == 0
@@ -125,6 +125,24 @@ with sync_playwright() as p:
     switch('julien@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")')
     assert 'Créé par Camille' in text('.custody-links') and g.locator(links + 'button:has-text("Couper")').count() == 0
     switch('camille@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")'); g.click(links + 'button:has-text("Couper")'); ok('Lien coupé'); assert 'Mamie' not in text('.custody-links')
+
+    # --- Vacances : Camille propose un partage en zone A, Julien voit les dates et accepte ; le mois suit
+    box = '.custody-holidays '; g.click(box + 'summary:has-text("Proposer un partage")'); assert g.locator(box + 'button.primary').count() == 0
+    g.select_option(box + 'select[name=zone]', 'A'); assert g.locator(box + 'select[name=from] option').first.inner_text().startswith('Hiver 2027')
+    g.select_option(box + 'select[name=mode-printemps]', 'R'); g.select_option(box + 'select[name=mode-ete]', 'Q'); g.select_option(box + 'select[name=mode-hiver]', 'W')
+    assert g.locator(box + 'select[name=mode-noel] option').count() == 3 and g.locator(box + 'select[name=first-printemps]').count() == 0
+    t = text(box); assert 'ven. 12 févr. 2027 au dim. 28 févr. 2027 : chez Julien' in t and t.count('2027 : chez') >= 5, t      # 2027 impaire : l'autre commence
+    g.select_option(box + 'select[name=first-hiver]', label='Années paires : chez Julien'); assert 'dim. 28 févr. 2027 : chez vous' in text(box)
+    shot('69-garde-vacances', '.custody-holidays'); assert overflow() == 0
+    g.click(box + 'button:has-text("Proposer à Julien")'); ok('Proposition envoyée'); assert 'attend une réponse' in text(box)
+    switch('julien@exemple.fr'); t = text('.custody-callout'); assert 'Partage des vacances à partir du vendredi 12 février 2027' in t and 'Zone A' in t and 'dim. 28 févr. 2027 : chez Camille' in t, t
+    shot('70-garde-vacances-demande', '.custody-callout'); g.click('.custody-callout button:has-text("Accepter")'); ok('Accepté')
+    g.click('.custody-card button:has-text("Voir l’agenda")'); g.click('button[aria-label="Mois suivant"]'); g.click('button[aria-label="Mois suivant"]'); assert 'Février 2027' in text('.cal-head')
+    assert all('chez Camille' in day(f'{d} février') and 'vacances scolaires' in day(f'{d} février') for d in ('samedi 13', 'mercredi 17', 'samedi 20', 'samedi 27')), day('samedi 20 février')
+    assert 'vacances' not in day('vendredi 12 février') and 'Vacances d’hiver : du ven. 12 févr. 2027 après la classe, reprise le lun. 1 mars 2027' in text('.cal-notes').replace('1er', '1'), text('.cal-notes')
+    shot('71-garde-mois-vacances', '.custody-month')
+    for _ in range(3): g.click('button[aria-label="Mois suivant"]')
+    assert 'Ascension, férié' in day('jeudi 6 mai') and 'Lundi de Pentecôte' in text('.cal-notes') and overflow() == 0; shot('72-garde-feries', '.custody-month')
     b.close()
 
 print('ERRORS:', errors if errors else 'none')

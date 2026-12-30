@@ -286,17 +286,28 @@
         l.revoked = true; save(db); return ok(null);
       }
       // Agenda de garde : version simplifiée ; le vrai contrôle est testé sur Postgres (tests/db.test.mjs).
-      if (['propose_custody', 'request_custody_change', 'answer_custody'].includes(fn)) {
+      // Les vraies dates, lues dans la dernière définition de private.school_holidays().
+      const holidays = () => window.__holidays ||= (async () => {
+        const sql = await (await fetch('/supabase/schema.sql')).text();
+        const def = sql.slice(sql.lastIndexOf('create or replace function private.school_holidays()')).split('$$;')[0];
+        return [...def.matchAll(/\('(\w+)', '(\w+)', date '([\d-]+)', date '([\d-]+)'\)/g)].map(([, zone, kind, first_on, back_on]) => ({ zone, kind, first_on, back_on }));
+      })();
+      if (fn === 'school_holidays') return window.__NO_HOLIDAYS ? { data: null, error: { code: 'PGRST202', message: 'introuvable' } } : ok(await holidays());
+      if (['propose_custody', 'propose_holidays', 'request_custody_change', 'answer_custody'].includes(fn)) {
         const hid = myHh(db); if (!hid) return err('not_a_member');
         if (db.members.filter((m) => m.household_id === hid).length !== 2) return err('partner_missing');
         const A = await import('/agenda.js');
         const [reqs, ans] = [db.custody_requests.filter((r) => r.household_id === hid), db.custody_answers.filter((r) => r.household_id === hid)];
-        const c = A.buildCustody(reqs, ans);
+        const c = A.buildCustody(reqs, ans, await holidays());
         const row = { id: uid(), seq: db.seq + 1, household_id: hid, author: me.uid, created_at: nowIso(db) };
         if (fn === 'propose_custody') {
           if (A.weekday(a.p_from) !== 0 || !/^([12]{7}){1,4}$/.test(a.p_pattern) || !a.p_time) return err('bad_custody');
           if (c.pending.some((r) => r.kind === 'rhythm')) return err('custody_already_proposed');
           db.custody_requests.push({ ...row, kind: 'rhythm', start_on: a.p_from, pattern: a.p_pattern, handover_time: `${a.p_time}:00`, reason: a.p_reason });
+        } else if (fn === 'propose_holidays') {
+          if (!c.periods.some((p) => p.zone === a.p_zone && p.first_on === a.p_from)) return err('bad_holidays');
+          if (c.pending.some((r) => r.kind === 'holidays')) return err('holidays_already_proposed');
+          db.custody_requests.push({ ...row, kind: 'holidays', start_on: a.p_from, zone: a.p_zone, holidays: a.p_rules, reason: a.p_reason });
         } else if (fn === 'request_custody_change') {
           if (a.p_end <= a.p_start) return err('bad_custody');
           const nights_before = A.nightsText(c, a.p_start, a.p_end) + (a.p_swap_start ? A.nightsText(c, a.p_swap_start, a.p_swap_end) : '');
@@ -372,7 +383,7 @@
           weeks: [['2026-11-09', 0], ['2026-11-16', 1], ['2026-11-23', 0], ['2026-11-30', 0], ['2026-12-07', 1], ['2026-12-14', 0], ['2026-12-21', 0], ['2026-12-28', 1]].map(([start, n]) => ({ start, n })),
           journal: [{ at: d(12, 29), action: 'consultation' }], failures: [{ kind: 'invitation', at: d(12, 29), status: 401 }] });
         if (fn === 'admin_custody') return window.__NO_CUSTODY ? { data: null, error: { code: 'PGRST202', message: 'introuvable' } }
-          : ok({ active: 1, links: 3, read: 2, spaces: { a: { active: true, requests: 7, pending: 1, links: 3, last_read: d(12, 29) } } });
+          : ok({ active: 1, links: 3, read: 2, holidays_until: window.__OLD_DATES ? '2027-01-31' : '2099-04-26', spaces: { a: { active: true, holidays: true, requests: 7, pending: 1, links: 3, last_read: d(12, 29) } } });
         if (fn === 'admin_backup') {
           if (window.__NO_BACKUP) return { data: null, error: { code: 'PGRST202', message: 'introuvable' } };
           const r = db.admin?.backup; const ago = (min) => new Date(Date.now() - min * 6e4).toISOString();

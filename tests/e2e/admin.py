@@ -56,6 +56,7 @@ with sync_playwright() as p:
     again('window.__REFUSED = 0'); g.clock.run_for(21 * 60000); again('window.__OLD_BACKUP = 1'); assert 'n’a pas abouti' in box() and '36 heures' in box(), box()
     g.screenshot(path=f'{OUT}/114-admin-sauvegarde.png', full_page=True)
     again('window.__NO_TOKEN = 1'); assert 'il manque un jeton' in box() and g.locator('button:has-text("Sauvegarder maintenant")').count() == 0
+    assert 'plus de dates' not in g.inner_text('main'); again('window.__OLD_DATES = 1'); assert 'n’a plus de dates après le 31 janv. 2027' in g.inner_text('main').replace('\xa0', ' ')
     again('window.__NO_CUSTODY = 1'); assert 'agenda de garde' not in g.inner_text('.adm-tiles')
     again('window.__NO_BACKUP = 1'); assert 'migration 023' in box() and g.locator('.adm-tiles').count() == 1
     g.context.close(); print('Sauvegarde OK')
@@ -64,7 +65,7 @@ with sync_playwright() as p:
     g = start('admin@exemple.fr', 390); g.wait_for_selector('.adm-tiles')
     manage = lambda who: g.click(f'button[aria-label^="Gérer l’espace de {who}"]')
     manage('camille'); g.wait_for_selector('h1:has-text("camille@exemple.fr et julien@exemple.fr")'); g.screenshot(path=f'{OUT}/111-admin-espace.png', full_page=True)
-    assert 'Rythme en place, 7 demandes dont 1 en attente, 3 liens de calendrier actifs (dernière lecture le' in g.inner_text('.adm-dl').replace('\xa0', ' '), g.inner_text('.adm-dl')
+    assert 'Rythme en place, vacances partagées, 7 demandes dont 1 en attente, 3 liens de calendrier actifs (dernière lecture le' in g.inner_text('.adm-dl').replace('\xa0', ' '), g.inner_text('.adm-dl')
     g.click('button:has-text("Suspendre (lecture seule)")'); g.wait_for_selector('.adm-ok:has-text("Espace suspendu")'); g.click('button:has-text("Rétablir l’espace")'); g.wait_for_selector('.adm-ok:has-text("rétabli")')
     g.click('button:has-text("Programmer l’effacement")'); g.click('.adm-ask button:has-text("Programmer")'); g.wait_for_selector('.adm-ok:has-text("Les parents sont prévenus")')
     assert g.locator('button:has-text("Effacer définitivement")').count() == 0 and 'Rien ne s’efface tout seul' in g.inner_text('main')

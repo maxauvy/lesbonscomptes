@@ -457,7 +457,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 026 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 027 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -516,6 +516,7 @@ test('migrations 003 à 026 : une base existante migrée est identique à schema
   await old.exec(mig24);
   await old.exec(mig25);
   await old.exec(mig26);
+  await old.exec(readFileSync(new URL('../supabase/migrations/027_vacances.sql', import.meta.url), 'utf8'));
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1896,7 +1897,7 @@ test('abonnement : un lien par personne, visible des deux, coupé par son auteur
   await rejects(as(L1, () => q(`select public.admin_custody()`)), /not_admin/); await rejects(as(ADM, () => q(`select public.admin_custody()`), { aal: 'aal1' }), /not_admin|mfa/);
   const adm = (await as(ADM, () => q(`select public.admin_custody() as a`))).rows[0].a;
   const { last_read, ...space } = adm.spaces[h];
-  assert.deepEqual(space, { active: true, requests: 4, pending: 1, links: 2 }); assert.ok(last_read);
+  assert.deepEqual(space, { active: true, holidays: false, requests: 4, pending: 1, links: 2 }); assert.ok(last_read);
   assert.ok(adm.active >= 1 && adm.links >= 2 && adm.read >= 2); assert.ok(!JSON.stringify(adm).match(/motif|Mamie|Léa|@/));
 
   // Couper : seulement les siens, une seule fois, même dans un espace fermé.
@@ -1910,4 +1911,69 @@ test('abonnement : un lien par personne, visible des deux, coupé par son auteur
   await q(`update public.households set ended_at = null, ended_net = null where id = $1`, [h]);
   for (let i = 0; i < 10; i++) await create(L1, `Lien ${i}`);
   await rejects(create(L1, 'Onzième'), /custody_too_many_links/);
+});
+
+test('vacances : partage proposé par l’un, accepté par l’autre, même calcul que l’application', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [V1, V2] = [id(91), id(92)];
+  Object.assign(EMAIL, { [V1]: 'v1@ex.fr', [V2]: 'v2@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'v1@ex.fr',now()), ($2,'v2@ex.fr',now())`, [V1, V2]);
+  const h = (await as(V1, () => q(`select public.create_household('Vacances','Vic','v2@ex.fr') as id`))).rows[0].id;
+  await as(V2, () => q(`select public.accept_invitation($1, 'Val')`, [h]));
+  const text = (sql, p) => q(sql, p).then((r) => r.rows.map((x) => x.j));
+  const periods = await as(V1, () => text(`select to_jsonb(v) as j from public.school_holidays() v`));
+  await q('set role anon'); try { await rejects(q('select * from public.school_holidays()'), /permission denied/); } finally { await q('reset role'); }
+
+  // Les dates : de vraies périodes, sans chevauchement, qui finissent un jour d'école.
+  assert.deepEqual([...new Set(periods.map((p) => p.zone))], ['A', 'B', 'C', 'Corse']);
+  const { addDays, weekday, buildCustody, nightsText } = await import('../agenda.js');
+  periods.forEach((p, i) => {
+    assert.ok(p.first_on < p.back_on && weekday(p.back_on) < 5, JSON.stringify(p));
+    if (periods[i + 1]?.zone === p.zone) assert.ok(p.back_on < periods[i + 1].first_on);
+  });
+
+  const today = (await q(`select to_char(current_date, 'YYYY-MM-DD') as d`)).rows[0].d;
+  const next = periods.filter((p) => p.zone === 'B' && p.first_on > today); assert.ok(next.length >= 2, 'dates à compléter : node supabase/vacances.mjs');
+  const from = next[0].first_on;
+  const propose = (who, zone, day, rules, o) => as(who, () => q(`select public.propose_holidays($1, $2::date, $3, 'motif') as id`, [zone, day, rules]), o).then((r) => r.rows[0].id);
+  const answer = (who, r, what, why = null) => as(who, () => q(`select public.answer_custody($1,$2,$3)`, [r, what, why]));
+  await rejects(propose(V1, 'B', from, 'H1 H1 H1 H1 Q1'), /no_custody/);                       // un rythme d'abord
+  const r = (await as(V1, () => q(`select public.propose_custody(date_trunc('week', current_date)::date, '11111112222222', '18:00') as id`))).rows[0].id;
+  await answer(V2, r, 'accepted');
+  for (const [z, d, x] of [['D', from, 'H1 H1 H1 H1 Q1'], ['B', addDays(from, 1), 'H1 H1 H1 H1 Q1'], ['B', from, 'H1 H1 H1 H1'], ['B', from, 'H3 H1 H1 H1 Q1'], ['B', from, 'R1 H1 H1 H1 Q1'], [null, from, 'R R R R R'], ['B', null, 'R R R R R'], ['B', from, null]]) await rejects(propose(V1, z, d, x), /bad_holidays/);
+  const past = periods.filter((p) => p.zone === 'B' && p.first_on < addDays(today, -8)); if (past.length) await rejects(propose(V1, 'B', past[0].first_on, 'R R R R R'), /bad_holidays/);
+  await rejects(propose(V1, 'B', from, 'R R R R R', { aal: 'aal1' }), /mfa_required/); await rejects(propose(E, 'B', from, 'R R R R R'), /not_a_member/);
+
+  const nights = async (a, b) => (await q(`select private.custody_nights($1,$2::date,$3::date) as n`, [h, a, b])).rows[0].n;
+  const before = await nights(today, addDays(today, 500));
+  const v1 = await propose(V1, 'B', from, 'H1 W2 H1 W1 Q2');
+  await rejects(propose(V2, 'B', from, 'R R R R R'), /holidays_already_proposed/); await rejects(answer(V1, v1, 'accepted'), /not_yours_to_answer/);
+  assert.equal(await nights(today, addDays(today, 500)), before);
+  // Un changement demandé avant, sur ces soirs-là, ne peut plus être accepté ensuite.
+  const flip = (await as(V1, () => q(`select private.custody_night($1, $2::date) as n`, [h, from])).catch(() => null)); assert.equal(flip, null);
+  const slot = Number((await nights(from, addDays(from, 1))));
+  const asked = (await as(V2, () => q(`select public.request_custody_change($1::date, $2::date, $3::smallint) as id`, [from, addDays(from, 16), 3 - slot]))).rows[0].id;
+  assert.match((await due('25 hours', [V2]))[0].txt, /Partage des vacances à partir du \d\d\/\d\d\/\d{4}/);
+  await answer(V2, v1, 'accepted');
+  const rows = (t) => as(V2, () => text(`select to_jsonb(x) as j from public.${t} x`));
+  const same = async () => { const c = buildCustody(await rows('custody_requests'), await rows('custody_answers'), periods); const n = await nights(today, addDays(today, 500)); assert.equal(nightsText(c, today, addDays(today, 500)), n); return n; };
+  const after = await same(); assert.notEqual(after, before);
+  if (await nights(from, addDays(from, 16)) !== nightsText(buildCustody((await rows('custody_requests')).filter((x) => x.kind !== 'holidays'), await rows('custody_answers')), from, addDays(from, 16))) await rejects(answer(V1, asked, 'accepted'), /custody_changed/);
+  // Changement accepté par-dessus, puis retour au rythme, puis une autre zone : toujours le même calcul.
+  const mid = addDays(from, 3); const now = Number(await nights(mid, addDays(mid, 1)));
+  await answer(V1, (await as(V2, () => q(`select public.request_custody_change($1::date, $2::date, $3::smallint) as id`, [mid, addDays(mid, 2), 3 - now]))).rows[0].id, 'accepted');
+  assert.equal(await nights(mid, addDays(mid, 2)), String(3 - now).repeat(2)); await same();
+  await answer(V1, await propose(V2, 'B', next[1].first_on, 'R R R R R'), 'accepted'); await same();
+  const c2 = periods.find((p) => p.zone === 'C' && p.first_on > next[1].first_on) || periods.find((p) => p.zone === 'C' && p.first_on > today);
+  await answer(V1, await propose(V2, 'C', c2.first_on, 'W1 W1 W1 W1 Q1'), 'accepted'); await same();
+  // Le calendrier abonné suit.
+  const t = (await as(V1, () => q(`select public.create_custody_link('Moi') as t`))).rows[0].t;
+  assert.ok((await q(`select public.custody_feed($1) as f`, [t])).rows[0].f.stays.some((s) => s.start_on === mid || s.end_on === mid));
+  // Une ligne d'une autre sorte ne peut pas porter de règle de vacances, ni l'inverse.
+  await rejects(q(`insert into public.custody_requests (household_id, author, kind, start_on, zone, holidays, pattern, handover_time) values ($1,$2,'rhythm','2027-01-04','A','R R R R R','1111111','18:00')`, [h, V1]), /custody_holidays_ok/);
+  await rejects(q(`insert into public.custody_requests (household_id, author, kind, start_on, zone) values ($1,$2,'holidays','2027-02-12','A')`, [h, V1]), /custody_holidays_ok/);
+
+  await q(`insert into private.admins (user_id) values ($1)`, [V1]);
+  const adm = (await as(V1, () => q(`select public.admin_custody() as a`))).rows[0].a;
+  assert.equal(adm.spaces[h].holidays, true); assert.match(adm.holidays_until, /^\d{4}-\d\d-\d\d$/);
 });

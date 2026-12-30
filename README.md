@@ -48,7 +48,9 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Demander un changement** : toucher un jour de l'agenda, choisir les dates (d'un relais à l'autre), et proposer si on veut un échange. L'agenda ne bouge que si l'autre accepte : **un silence ne vaut jamais accord**, même avec la validation automatique des dépenses. Ce qui s'est décidé de vive voix peut être noté jusqu'à 31 jours après.
 - **Tout reste** : demandes acceptées, refusées ou retirées, avec les raisons et les dates. L'accueil dit où sont les enfants et quand a lieu le prochain relais. Un document imprimable donne le nombre de soirs chez chacun, mois par mois, et toutes les demandes.
 - **Dans votre calendrier** : un lien d'abonnement (iCalendar) montre l'agenda en lecture seule dans le calendrier du téléphone, ou chez un proche, sans compte. Il se met à jour tout seul, sans rien réimporter. On crée un lien par personne et on le coupe quand on veut ; l'autre parent voit quels liens existent. Le lien ne montre que les jours de garde et les prénoms des parents.
-- L'agenda est commun à tous les enfants. Les vacances scolaires ne sont pas reconnues : elles se demandent comme des changements.
+- **Vacances scolaires** : pour la Toussaint, Noël, l'hiver, le printemps et l'été, vous convenez d'un partage par moitié, en entier, par quinzaine (l'été), ou du rythme habituel. Celui qui commence alterne entre années paires et impaires. L'autre parent voit les dates précises avant d'accepter, et la règle vaut ensuite chaque année. Elle passe devant le rythme ; un changement accepté passe devant elle. Les vacances vont du dernier jour de classe à la veille de la reprise, à l'heure habituelle du relais.
+- **Jours fériés** : affichés dans le mois, sans effet sur la garde.
+- L'agenda est commun à tous les enfants. Dates officielles des zones A, B, C et de la Corse ; outre-mer, les vacances se demandent comme des changements, tout comme les ponts.
 
 ### Garder une trace
 - **Rappels par e-mail** quand quelque chose attend votre réponse depuis plus d'un jour, puis tous les 3 jours au plus, et 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages → Mon compte*.
@@ -204,8 +206,14 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/024_bouton_sauvegarde.sql`** (après la 023) : corrige le bouton « Sauvegarder maintenant ».
 - **`supabase/migrations/025_garde.sql`** (après la 024) : agenda de garde. L'application fonctionne sans, l'agenda n'apparaît pas.
 - **`supabase/migrations/026_abonnement_garde.sql`** (après la 025) : liens d'abonnement vers un calendrier, et agenda de garde dans l'espace administrateur. Déployez **d'abord** la fonction serveur (« Le lien vers un calendrier ») : l'application propose les liens dès que la migration est passée. Elle fonctionne sans.
+- **`supabase/migrations/027_vacances.sql`** (après la 026) : partage des vacances scolaires dans l'agenda de garde. L'application fonctionne sans, et ne le propose pas.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
+
+### Ajouter une année de vacances
+Une fois par an, quand le ministère a publié les dates. Sans elles, le rythme habituel s'applique pendant les vacances : l'agenda dit jusqu'où les dates sont connues, et l'espace administrateur prévient quatre mois avant qu'une zone soit à court.
+1. `node supabase/vacances.mjs` affiche les dates officielles (data.education.gouv.fr).
+2. Dans une nouvelle migration, et à l'identique dans `schema.sql`, redéfinissez `private.school_holidays()` avec ces lignes. **Gardez les années passées** : l'agenda des mois écoulés en dépend.
 
 ## Relevé imprimable et sauvegarde complète
 
@@ -324,7 +332,7 @@ Le journal étant définitif, **ne les importez pas dans votre vrai espace** : u
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
-Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (70 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
+Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (71 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
 
 | Tentative d'un parent contre l'autre | Résultat |
 |---|---|

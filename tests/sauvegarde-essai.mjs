@@ -47,6 +47,8 @@ psql(at('origine'), as(A, 'a@ex.fr', `select public.propose_custody(${MONDAY}, '
 psql(at('origine'), as(B, 'b@ex.fr', `select public.answer_custody((select id from public.custody_requests where kind = 'rhythm'), 'accepted')`));
 psql(at('origine'), as(A, 'a@ex.fr', `select public.request_custody_change(${MONDAY} + 4, ${MONDAY} + 6, 2::smallint)`));
 psql(at('origine'), as(B, 'b@ex.fr', `select public.answer_custody((select id from public.custody_requests where kind = 'change'), 'refused', 'Pas cette fois')`));
+psql(at('origine'), as(A, 'a@ex.fr', `select public.propose_holidays('A', (select min(first_on) from public.school_holidays() where zone = 'A' and first_on > current_date), 'H1 H2 R W1 Q2')`));
+psql(at('origine'), as(B, 'b@ex.fr', `select public.answer_custody((select id from public.custody_requests where kind = 'holidays'), 'accepted')`));
 const LINK = psql(at('origine'), as(B, 'b@ex.fr', `select 'lien ' || public.create_custody_link('Mamie')`)).match(/lien (\w{64})/)[1];
 const feedOf = (db) => psql(at(db), `select public.custody_feed('${LINK}')`);
 const calendar = feedOf('origine');                          // avant la sauvegarde : note aussi la date de lecture
@@ -126,7 +128,7 @@ try {
     assert.deepEqual(await sql(at('neuve'), q), await sql(at('origine'), q), t);
   }
   // L'agenda de garde se recalcule à l'identique, et le lien d'abonnement ouvre toujours, sans être lisible dans la sauvegarde.
-  const now = await counts(at('neuve')); assert.deepEqual(['public.custody_requests', 'public.custody_answers', 'private.custody_links'].map((t) => now[t]), [2, 2, 1]);
+  const now = await counts(at('neuve')); assert.deepEqual(['public.custody_requests', 'public.custody_answers', 'private.custody_links'].map((t) => now[t]), [3, 3, 1]);
   assert.match(calendar, /Bob/); assert.equal(feedOf('neuve'), calendar);
   const plain = execFileSync(BIN.tar, ['-xzOf', '-'], { input: execFileSync(BIN.age, ['-d', '-i', keyFile, join(save, 'base/2027-01-01.tgz.age')]) }).toString();
   assert.ok(plain.includes('Pas cette fois') && plain.includes('Mamie') && !plain.includes(LINK));

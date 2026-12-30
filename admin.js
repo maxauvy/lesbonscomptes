@@ -206,7 +206,7 @@ const asking = () => (A.ask ? ask(ASK[A.ask[0]](A.space, A.ask[1])) : null);
 function custodyText(c) {
   if (!c) return 'Pas utilisé';
   const s = (n) => (n > 1 ? 's' : '');
-  return `${c.active ? 'Rythme en place' : 'Pas encore de rythme accepté'}, ${nb(c.requests)} demande${s(c.requests)}${c.pending ? ` dont ${nb(c.pending)} en attente` : ''}, ${nb(c.links)} lien${s(c.links)} de calendrier actif${s(c.links)}${c.last_read ? ` (dernière lecture le ${stamp(c.last_read)})` : ''}`;
+  return `${c.active ? 'Rythme en place' : 'Pas encore de rythme accepté'}${c.holidays ? ', vacances partagées' : ''}, ${nb(c.requests)} demande${s(c.requests)}${c.pending ? ` dont ${nb(c.pending)} en attente` : ''}, ${nb(c.links)} lien${s(c.links)} de calendrier actif${s(c.links)}${c.last_read ? ` (dernière lecture le ${stamp(c.last_read)})` : ''}`;
 }
 
 function viewSpace() {
@@ -289,6 +289,9 @@ function viewMain() {
       tile(nb(o.pushes), 'notifications', 'sur 30 jours'),
       A.data.custody ? tile(nb(A.data.custody.active), `agenda${A.data.custody.active > 1 ? 's' : ''} de garde`, `${nb(A.data.custody.links)} liens de calendrier, dont ${nb(A.data.custody.read)} lus sur 7 jours`) : null)),
 
+    // Sans nouvelles dates, le rythme habituel s'appliquerait pendant les vacances, sans prévenir personne.
+    A.data.custody?.holidays_until && new Date(A.data.custody.holidays_until) - Date.now() < 120 * 864e5
+      ? h('p', { class: 'adm-err' }, `Vacances scolaires : une zone au moins n’a plus de dates après le ${day(`${A.data.custody.holidays_until}T12:00:00`)}. Ajoutez l’année suivante (README, « Ajouter une année de vacances »).`) : null,
     viewBackup(A.data.backup),
 
     h('div', { class: 'adm-two' },

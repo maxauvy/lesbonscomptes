@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, weekday, mondayOf, buildCustody, nightAt, timeAt, nightsText, countNights, handovers, whereNow, monthWeeks,
-  isStale, movedNights, PRESETS, describePattern } from '../agenda.js';
+  isStale, movedNights, PRESETS, describePattern, holidayParts, publicHolidays, describeHolidays } from '../agenda.js';
 
 let seq = 0;
 const rhythm = (start_on, pattern, time = '18:00:00') => ({ id: `r${++seq}`, seq, kind: 'rhythm', start_on, pattern, handover_time: time });
@@ -67,4 +67,41 @@ test('agenda : où sont les enfants maintenant, avant et après l’heure du rel
   assert.deepEqual(whereNow(c, '2027-01-08', '18:00'), { slot: 1, next: { on: '2027-01-15', time: '18:00', from: 1, to: 2 } });
   assert.equal(whereNow(c, '2027-01-01', '10:00'), null);
   assert.deepEqual(whereNow(make(rhythm('2027-01-04', '1111111')), '2027-01-05', '10:00'), { slot: 1, next: null });
+});
+
+const NOEL = { zone: 'A', kind: 'noel', first_on: '2026-12-18', back_on: '2027-01-04' };
+const HIVER = { zone: 'A', kind: 'hiver', first_on: '2027-02-12', back_on: '2027-03-01' };
+const ETE = { zone: 'A', kind: 'ete', first_on: '2027-07-02', back_on: '2027-09-02' };
+const holidays = (start_on, rules, zone = 'A') => ({ id: `r${++seq}`, seq, kind: 'holidays', start_on, zone, holidays: rules });
+
+test('vacances : moitiés, période entière, quarts, et alternance selon l’année', () => {
+  assert.deepEqual(holidayParts('R H1 R R R', NOEL), [{ from: '2026-12-18', to: '2026-12-26', slot: 1 }, { from: '2026-12-26', to: '2027-01-03', slot: 2 }]);   // 2026, paire
+  assert.deepEqual(holidayParts('R R H1 R R', HIVER).map((x) => x.slot), [2, 1]);                                                                              // 2027, impaire
+  assert.deepEqual(holidayParts('R R W1 R R', HIVER), [{ from: '2027-02-12', to: '2027-02-28', slot: 2 }]);
+  const q = holidayParts('R R R R Q2', ETE);
+  assert.deepEqual(q.map((x) => x.slot), [1, 2, 1, 2]); assert.equal(q[0].from, '2027-07-02'); assert.equal(q[3].to, '2027-09-01');
+  q.slice(1).forEach((x, i) => assert.equal(x.from, q[i].to));
+  assert.equal(holidayParts('H1 R H1 H1 H1', NOEL), null);
+});
+
+test('vacances : devant le rythme, derrière un changement accepté, et seulement après leur début', () => {
+  const r = rhythm('2026-11-30', '1111111');
+  const v = holidays('2026-12-18', 'R W2 R H1 R');
+  const ch = change('2026-12-24', '2026-12-26', 1, { nights_before: '22' });
+  const all = [r, v, ch]; const c = buildCustody(all, all.map((x) => yes(x)), [NOEL, HIVER, { ...HIVER, zone: 'B', first_on: '2027-02-19', back_on: '2027-03-08' }]);
+  assert.equal(nightsText(c, '2026-12-17', '2027-01-05'), '1222222112222222211');       // la veille de la reprise : rythme
+  assert.equal(nightAt(c, '2027-02-20'), 1);
+  assert.equal(nightAt(buildCustody(all, [yes(r)], [NOEL]), '2026-12-20'), 1);            // sans réponse, rien ne change
+  // Un nouveau partage remplace l'ancien en entier, zone comprise.
+  const v2 = holidays('2027-02-19', 'W1 W1 W1 W1 W1', 'B'); const more = buildCustody([...all, v2], [...all, v2].map((x) => yes(x)), c.periods);
+  assert.equal(nightAt(more, '2027-02-13'), 1); assert.equal(nightAt(more, '2027-03-01'), 2); assert.equal(nightAt(more, '2026-12-20'), 2);
+});
+
+test('jours fériés : Pâques et les fêtes qui en dépendent', () => {
+  for (const [y, monday, ascension, pentecost] of [[2026, '2026-04-06', '2026-05-14', '2026-05-25'], [2027, '2027-03-29', '2027-05-06', '2027-05-17'], [2028, '2028-04-17', '2028-05-25', '2028-06-05'], [2038, '2038-04-26', '2038-06-03', '2038-06-14']]) {
+    const f = publicHolidays(y); assert.equal(f.size, 11);
+    assert.deepEqual([f.get(monday), f.get(ascension), f.get(pentecost)], ['Lundi de Pâques', 'Ascension', 'Lundi de Pentecôte'], y);
+  }
+  assert.deepEqual(describeHolidays('R H1 W2 R Q1', (s) => `chez ${'?AB'[s]}`).map(([, t]) => t), ['rythme habituel', 'par moitié, chez A en premier les années paires, chez B les années impaires',
+    'en entier chez B les années paires, chez A les années impaires', 'rythme habituel', 'en quatre parts alternées, chez A en premier les années paires, chez B les années impaires']);
 });

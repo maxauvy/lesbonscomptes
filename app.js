@@ -11,6 +11,7 @@ import {
 } from './ledger.js';
 import {
   addDays, daysBetween, mondayOf, buildCustody, changeNight, rhythmAt, nightAt, timeAt, nightsText, countNights, whereNow, monthWeeks, isStale, movedNights, PRESETS, describePattern,
+  HOLIDAYS, holidayRuleAt, holidayParts, describeHolidays, publicHolidays,
 } from './agenda.js';
 import { makeZip } from './zip.js';
 import { statementDocument, discussionsDocument, custodyDocument } from './releve.js';
@@ -153,6 +154,8 @@ const ERR = {
   custody_changed: 'L’agenda de ces jours-là a changé depuis cette demande. Il faut en faire une nouvelle.',
   custody_too_late: 'Cette demande est trop ancienne pour être acceptée. Il faut en faire une nouvelle.',
   custody_too_many: 'Vous avez déjà 20 demandes en attente. Retirez-en, ou attendez une réponse.',
+  bad_holidays: 'Vérifiez la zone et les vacances choisies, puis réessayez.',
+  holidays_already_proposed: 'Une proposition pour les vacances attend déjà une réponse. Actualisez la page.',
   bad_link_label: 'Indiquez pour qui est ce lien, en 40 caractères au plus.',
   custody_too_many_links: 'Vous avez déjà 10 liens actifs. Coupez-en un avant d’en créer un autre.',
   unknown_custody_link: 'Ce lien est déjà coupé. Actualisez la page.',
@@ -189,6 +192,7 @@ const S = {
   shareRules: [], sharesAvailable: false,
   // Agenda de garde (migration 025) : demandes et réponses ; `custody` en est déduit (agenda.js).
   custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false,
+  schoolHolidays: [], holidaysRead: false, holidayForm: null,         // dates officielles (migration 027) ; vide : vacances pas proposées
   custodyLinks: null,                            // liens d'abonnement (migration 026) ; null : pas proposés
   // Remboursements par un tiers (migration 011) : colonne entries.refund_of.
   refundsAvailable: false,
@@ -250,6 +254,7 @@ async function route() {
       threads: cache.threads || [], posts: cache.posts || [], recurrences: cache.recurrences || [], recurrencesAvailable: !!cache.recurrences?.length,
       refundsAvailable: (cache.entries || []).some((e) => 'refund_of' in e),
       agreementsAvailable: (cache.entries || []).some((e) => 'agreement_id' in e),
+      schoolHolidays: cache.schoolHolidays || [],
       custodyRequests: cache.custodyRequests || [], custodyAnswers: cache.custodyAnswers || [], custodyAvailable: !!cache.custodyRequests?.length,
       shareRules: cache.shareRules || [], sharesAvailable: !!cache.household && 'shares_proposed_by' in cache.household,
       pensionTerms: cache.pensionTerms || [], pensionAvailable: !!cache.household && 'pension_proposed_by' in cache.household, household: cache.household || null });
@@ -313,7 +318,7 @@ function teardown() {
     tab: 'home', part: 'rules', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
     recurrences: [], recurrencesAvailable: false,
-    custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false, custodyLinks: null,
+    custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false, custodyLinks: null, holidaysRead: false, holidayForm: null,
     household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
   });
 }
@@ -395,7 +400,7 @@ async function refreshData() {
     }
     const [entries, reviews, { threads, posts }, recurrences] = await Promise.all([fetchAll('entries'), fetchAll('reviews'), fetchThreads(), fetchRecurrences(), fetchRule(), fetchCustody(), probeRefunds(), probeAgreements()]);
     Object.assign(S, { entries, reviews, threads, posts, recurrences, lastSync: new Date() });
-    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, shareRules: S.shareRules, custodyRequests: S.custodyRequests, custodyAnswers: S.custodyAnswers, household: S.household });
+    LS.set('cache', { uid: S.user.id, members: S.members, entries, reviews, threads, posts, recurrences, pensionTerms: S.pensionTerms, shareRules: S.shareRules, custodyRequests: S.custodyRequests, custodyAnswers: S.custodyAnswers, schoolHolidays: S.schoolHolidays, household: S.household });
     recompute();
     await catchUpRecurrences();
     await digestNow();
@@ -451,7 +456,9 @@ async function fetchCustody() {
     const requests = await fetchAll('custody_requests');
     Object.assign(S, { custodyRequests: requests, custodyAnswers: answers, custodyAvailable: true });
     // Liens d'abonnement : jamais gardés hors ligne. Une panne passagère ne vide pas la liste.
-    const { data: links, error } = await S.sb.rpc('custody_links');
+    const [{ data: links, error }, dates] = await Promise.all([S.sb.rpc('custody_links'), S.holidaysRead ? null : S.sb.rpc('school_holidays')]);
+    // Une fois par session : ces dates changent une fois par an.
+    if (!dates) { /* déjà lues */ } else if (!dates.error) Object.assign(S, { schoolHolidays: dates.data, holidaysRead: true }); else if (dates.error.code === 'PGRST202') S.schoolHolidays = [];
     if (!error) S.custodyLinks = links; else if (error.code === 'PGRST202') S.custodyLinks = null;
   } catch (e) {
     if (!missingTable(e)) throw e;
@@ -482,7 +489,7 @@ const daysLabel = (d) => (d ? `${d} jours` : 'désactiver');
 function recompute() {
   S.view = buildState(S.entries, S.reviews, S.members, { rule: ruleOf(S.household), closedThrough: closedThrough() });
   S.tview = buildThreads(S.threads, S.posts, S.user.id, S.entries);
-  S.custody = buildCustody(S.custodyRequests, S.custodyAnswers);
+  S.custody = buildCustody(S.custodyRequests, S.custodyAnswers, S.schoolHolidays);
   if (locked()) { S.tview.myTurnCount = 0; for (const t of S.tview.list) t.myTurn = false; }     // plus personne n'est attendu
 }
 async function digestNow() {
@@ -2008,6 +2015,7 @@ function spanText(from, to) {
 }
 function custodyTitle(r) {
   if (r.kind === 'rhythm') return `Rythme de garde à partir du ${longDay(r.start_on, true)}`;
+  if (r.kind === 'holidays') return `Partage des vacances à partir du ${longDay(r.start_on, true)}`;
   return `Enfants ${chez(r.to_slot)} ${spanText(r.start_on, r.end_on)}`;
 }
 function custodyBody(r) {
@@ -2016,6 +2024,7 @@ function custodyBody(r) {
     return [patternGrid(r.pattern), h('p', { class: 'muted small' }, `Relais à ${hourFr(r.handover_time)}. ${weeks.length > 1 ? `Ces ${weeks.length} semaines se répètent.` : 'Chaque semaine est identique.'}`),
       r.reason ? h('p', { class: 'small' }, `« ${r.reason} »`) : null];
   }
+  if (r.kind === 'holidays') return holidayBody(r);
   const n = movedNights(r);
   return [
     r.swap_start ? h('p', {}, `En échange : ${chez(3 - r.to_slot)} ${spanText(r.swap_start, r.swap_end)}.`) : null,
@@ -2065,7 +2074,7 @@ function custodyCallout(r) {
   return h('section', { class: 'callout custody-callout' },
     h('p', { class: 'muted small' }, mine ? `Votre demande, en attente de la réponse ${deName(other().display_name)}` : `${nameOf(r.author)} vous demande, le ${fmtStamp(r.created_at)}`),
     h('p', {}, h('strong', {}, custodyTitle(r))), custodyBody(r),
-    late ? h('p', { class: 'muted small' }, 'Les changements déjà acceptés restent valables.') : null,
+    late ? h('p', { class: 'muted small' }, 'Les changements déjà acceptés et le partage des vacances restent valables.') : null,
     custodyActions(r));
 }
 function custodyRefuseSheet() {
@@ -2111,9 +2120,10 @@ function calendarTable(weeks, month, canAsk) {
     const changed = c.changes.some((r) => changeNight(r, d));
     const asked = c.pending.some((r) => { const to = r.kind === 'change' ? changeNight(r, d) : null; return to && to !== night; });
     const out = month && d.slice(0, 7) !== month.slice(0, 7);
-    const cls = `cal-day${night ? ` b${before} n${night}` : ''}${d === today ? ' today' : ''}${asked ? ' asked' : ''}${out ? ' out' : ''}`;
+    const fete = ferie(d); const vac = schoolBreak(d);
+    const cls = `cal-day${fete ? ' ferie' : ''}${vac ? ' vac' : ''}${night ? ` b${before} n${night}` : ''}${d === today ? ' today' : ''}${asked ? ' asked' : ''}${out ? ' out' : ''}`;
     const label = `${longDay(d)} : ${!night ? 'pas de garde définie' : before === night ? chez(night) : `${chez(before)}, puis ${chez(night)} à ${hourFr(timeAt(c, d))}`}`
-      + `${changed ? ' (changement accepté)' : ''}${asked ? ' (changement demandé)' : ''}`;
+      + `${changed ? ' (changement accepté)' : ''}${asked ? ' (changement demandé)' : ''}${fete ? `, ${fete}, férié` : ''}${vac ? ', vacances scolaires' : ''}`;
     const kids = [h('span', { class: 'cal-n' }, String(Number(d.slice(8)))),
       h('span', { class: 'cal-w' }, night ? (memberAt(night)?.display_name || '?').trim().charAt(0).toUpperCase() : '', changed ? h('span', { class: 'cal-mark' }, '•') : null)];
     return h('td', {}, canAsk && night && d >= oldest
@@ -2137,7 +2147,8 @@ function custodyMonth() {
     month === monthStart(todayLocal()) ? null : btn('Revenir à aujourd’hui', go(null), 'btn link'),
     calendarTable(monthWeeks(month), month, canAsk),
     h('p', { class: 'cal-legend small' }, [S.me, other()].map((m) => h('span', {}, h('span', { class: `cal-sw n${m.slot}` }), `${m.user_id === S.user.id ? 'Chez vous' : `Chez ${m.display_name}`} : ${soirs(n[m.slot])}`))),
-    h('p', { class: 'hint' }, `• changement accepté · cadre en pointillé : changement demandé.${canAsk ? ' Touchez un jour pour demander un changement.' : ''}`),
+    monthNotes(month),
+    h('p', { class: 'hint' }, `• changement accepté · cadre en pointillé : changement demandé · trait en haut : vacances · chiffre sur fond foncé : férié.${canAsk ? ' Touchez un jour pour demander un changement.' : ''}`),
     canAsk ? btn('Demander un changement', () => openCustodyChange(null), 'primary') : null);
 }
 
@@ -2265,6 +2276,97 @@ function rhythmPanel() {
       : waiting ? h('p', { class: 'muted small' }, 'Une proposition de rythme attend une réponse.')
       : S.custody.rhythms.length ? h('details', { ...keepOpen('#custody') }, h('summary', {}, 'Proposer un autre rythme'), rhythmForm()) : rhythmForm());
 }
+// -- vacances scolaires (migration 027) : une règle par sorte de vacances, décidée à deux comme le rythme.
+const holidayName = (p) => (p.kind === 'ete' ? 'Été' : HOLIDAYS.find(([k]) => k === p.kind)[1]);
+const vacances = (p) => ({ toussaint: 'Vacances de la Toussaint', noel: 'Vacances de Noël', hiver: 'Vacances d’hiver', printemps: 'Vacances de printemps', ete: 'Vacances d’été' })[p.kind];
+const ZONES = { A: 'Zone A', B: 'Zone B', C: 'Zone C', Corse: 'Corse' };
+const zonePeriods = (zone) => S.custody.periods.filter((p) => p.zone === zone);
+// Ce que la règle donne, vacances par vacances : ce sont ces dates que l'autre parent accepte.
+function holidayPreview(rules, zone, from, count = 5) {
+  const list = zonePeriods(zone).filter((p) => p.first_on >= from).slice(0, count);
+  return h('ul', { class: 'plain hol-list' }, list.map((p) => {
+    const parts = holidayParts(rules, p);
+    return h('li', {}, h('strong', {}, `${holidayName(p)} ${p.first_on.slice(0, 4)}`),
+      parts ? parts.map((x) => h('span', { class: 'hol-part' }, h('span', { class: `cal-sw n${x.slot}`, 'aria-hidden': 'true' }), `${shortDay(x.from)} au ${shortDay(x.to)} : ${chez(x.slot)}`))
+        : h('span', { class: 'hol-part muted' }, 'rythme habituel'));
+  }));
+}
+function holidayBody(r) {
+  return [h('p', {}, `${ZONES[r.zone]}.`),
+    h('ul', { class: 'plain small' }, describeHolidays(r.holidays, chez).map(([name, text]) => h('li', {}, h('strong', {}, `${name} : `), text))),
+    // En attente : les dates restent sous les yeux de qui doit répondre.
+    r.status === 'pending' ? holidayPreview(r.holidays, r.zone, r.start_on)
+      : h('details', { ...keepOpen(`hol:${r.id}`) }, h('summary', {}, 'Ce que ça donne'), holidayPreview(r.holidays, r.zone, r.start_on)),
+    r.reason ? h('p', { class: 'small' }, `« ${r.reason} »`) : null];
+}
+function holidayForm() {
+  const o = other();
+  const cur = S.custody.holidays[0];
+  const today = todayLocal();
+  const f = S.holidayForm ||= { zone: cur?.zone || '', rules: (cur?.holidays || HOLIDAYS.map(() => `H${S.me.slot}`).join(' ')).split(' '), from: '', reason: '' };
+  const choices = f.zone ? zonePeriods(f.zone).filter((p) => p.first_on >= today) : [];
+  if (!choices.some((p) => p.first_on === f.from)) f.from = choices[0]?.first_on || '';
+  const set = (i, rule) => { f.rules[i] = rule; render(); };
+  return h('form', {
+    class: 'stack',
+    onsubmit: (ev) => {
+      ev.preventDefault();
+      busy(async () => {
+        const { error } = await S.sb.rpc('propose_holidays', { p_zone: f.zone, p_from: f.from, p_rules: f.rules.join(' '), p_reason: f.reason.trim() || null });
+        if (error) return flash('err', errText(error));
+        S.holidayForm = null; S.openChart.delete('#holidays');
+        await refreshData();
+        flash('ok', `Proposition envoyée à ${o.display_name}.`);
+      });
+    },
+  },
+  field('Zone de l’école', h('select', { name: 'zone', 'data-keep': 'ho-zone', required: true, onchange: (ev) => { f.zone = ev.target.value; render(); } },
+    f.zone ? null : h('option', { value: '', selected: true }, 'Choisir…'), Object.entries(ZONES).map(([k, label]) => h('option', { value: k, selected: k === f.zone }, label))),
+  'A : Besançon, Bordeaux, Clermont-Ferrand, Dijon, Grenoble, Limoges, Lyon, Poitiers. C : Créteil, Montpellier, Paris, Toulouse, Versailles. B : les autres académies de métropole.'),
+  f.zone ? [
+    choices.length ? field('À partir des vacances', h('select', { name: 'from', 'data-keep': 'ho-from', onchange: (ev) => { f.from = ev.target.value; render(); } },
+      choices.map((p) => h('option', { value: p.first_on, selected: p.first_on === f.from }, `${holidayName(p)} ${p.first_on.slice(0, 4)} (${shortDay(p.first_on)})`))))
+      : h('p', { class: 'warn' }, 'Les prochaines dates officielles de cette zone ne sont pas encore connues.'),
+    HOLIDAYS.map(([k, name], i) => h('fieldset', { class: 'hol-rule' }, h('legend', {}, name),
+      h('select', { name: `mode-${k}`, 'data-keep': `ho-m${i}`, 'aria-label': `${name} : partage`, onchange: (ev) => set(i, ev.target.value === 'R' ? 'R' : `${ev.target.value}${f.rules[i][1] || S.me.slot}`) },
+        [['H', 'Par moitié'], ['W', 'En entier'], ...(k === 'ete' ? [['Q', 'Par quinzaine']] : []), ['R', 'Rythme habituel']].map(([v, label]) => h('option', { value: v, selected: f.rules[i][0] === v }, label))),
+      f.rules[i] === 'R' ? null : h('select', { name: `first-${k}`, 'data-keep': `ho-f${i}`, 'aria-label': `${name} : qui commence les années paires`, onchange: (ev) => set(i, `${f.rules[i][0]}${ev.target.value}`) },
+        [S.me.slot, o.slot].map((s) => h('option', { value: s, selected: String(s) === f.rules[i][1] }, `Années paires : ${f.rules[i][0] === 'W' ? '' : 'd’abord '}${chez(s)}`))))),
+    h('p', { class: 'hint' }, 'Les années impaires, c’est l’inverse. À Noël, l’année est celle de décembre.'),
+    f.from ? h('div', {}, h('p', { class: 'lbl' }, 'Ce que ça donne'), holidayPreview(f.rules.join(' '), f.zone, f.from)) : null,
+    h('p', { class: 'hint' }, 'Les vacances commencent le dernier jour de classe et finissent la veille de la reprise, à l’heure habituelle du relais.'),
+    field('Message (facultatif)', h('input', { name: 'reason', 'data-keep': 'ho-reason', maxlength: 500, value: f.reason, oninput: (ev) => { f.reason = ev.target.value; } })),
+    h('button', { class: 'btn primary', disabled: S.busy || !f.from }, `Proposer à ${o.display_name}`)] : null);
+}
+function holidaysPanel() {
+  const c = S.custody;
+  if (!c.periods.length) return null;                                  // migration 027 pas passée
+  const cur = holidayRuleAt(c, todayLocal());
+  const next = c.holidays.find((r) => r.start_on > todayLocal() && (!cur || r.answer.seq > cur.answer.seq));
+  const zone = (next || cur)?.zone;
+  const until = zone && zonePeriods(zone).at(-1);
+  return h('section', { class: 'panel custody-holidays' }, h('h2', {}, 'Vacances scolaires'),
+    cur ? holidayBody(cur) : null,
+    next ? [h('p', {}, h('strong', {}, `À partir du ${longDay(next.start_on, true)} :`)), holidayBody(next)] : null,
+    !cur && !next ? h('p', { class: 'muted small' }, 'Pour l’instant, le rythme habituel continue pendant les vacances. Vous pouvez convenir d’un partage, valable d’une année sur l’autre.') : null,
+    until ? h('p', { class: 'hint' }, `Dates officielles connues jusqu’aux vacances ${{ toussaint: 'de la Toussaint', noel: 'de Noël', hiver: 'd’hiver', printemps: 'de printemps', ete: 'd’été' }[until.kind]} ${until.first_on.slice(0, 4)}. Ensuite, le rythme habituel s’applique tant que les suivantes ne sont pas ajoutées.`) : null,
+    locked() ? null : c.pending.some((r) => r.kind === 'holidays') ? h('p', { class: 'muted small' }, 'Une proposition attend une réponse.')
+      : h('details', { ...keepOpen('#holidays') }, h('summary', {}, cur || next ? 'Proposer un autre partage' : 'Proposer un partage des vacances'), holidayForm()));
+}
+// Repères du mois : jours fériés, et vacances de la zone convenue.
+const ferie = (d) => publicHolidays(Number(d.slice(0, 4))).get(d);
+function schoolBreak(d) {
+  const zone = (holidayRuleAt(S.custody, d) || S.custody.holidays[0])?.zone;
+  return zone ? zonePeriods(zone).find((p) => d > p.first_on && d < p.back_on) : null;
+}
+function monthNotes(month) {
+  const days = monthWeeks(month).flat().filter((d) => d.slice(0, 7) === month.slice(0, 7));
+  const breaks = [...new Set(days.map(schoolBreak).filter(Boolean))];
+  const notes = [...breaks.map((p) => `${vacances(p)} : du ${shortDay(p.first_on)} après la classe, reprise le ${shortDay(p.back_on)}`),
+    ...days.filter(ferie).map((d) => `${shortDay(d)} : ${ferie(d)}, férié`)];
+  return notes.length ? h('ul', { class: 'plain cal-notes small' }, notes.map((t) => h('li', {}, t))) : null;
+}
+
 const CUSTODY_STATUS = { pending: ['wait', 'clock', 'En attente'], accepted: ['ok', 'check', 'Acceptée'], refused: ['bad', 'cross', 'Refusée'], withdrawn: ['', 'undo', 'Retirée'] };
 function custodyHistory() {
   const list = S.custody.list.filter((r) => r.answer);
@@ -2290,7 +2392,7 @@ function viewCustody() {
     waiting.map(custodyCallout),
     started ? h('div', { class: 'custody-cols' },
       h('div', { class: 'stack' }, h('section', { class: 'panel' }, custodyNow()), custodyMonth()),
-      h('div', { class: 'stack' }, rhythmPanel(), linksPanel(), custodyHistory())) : [rhythmPanel(), custodyHistory()]);
+      h('div', { class: 'stack' }, rhythmPanel(), holidaysPanel(), linksPanel(), custodyHistory())) : [rhythmPanel(), custodyHistory()]);
 }
 
 // -- l'agenda dans un calendrier (migration 026) : un lien d'abonnement par personne, en lecture seule.
