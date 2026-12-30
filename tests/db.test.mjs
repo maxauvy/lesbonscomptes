@@ -457,7 +457,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 027 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 028 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -517,9 +517,10 @@ test('migrations 003 à 027 : une base existante migrée est identique à schema
   await old.exec(mig25);
   await old.exec(mig26);
   await old.exec(readFileSync(new URL('../supabase/migrations/027_vacances.sql', import.meta.url), 'utf8'));
+  await old.exec(readFileSync(new URL('../supabase/migrations/028_calendrier_par_parent.sql', import.meta.url), 'utf8'));
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2, n.nspname`)).rows,
     columns: (await pg.query(`select table_schema, table_name, column_name, data_type, is_nullable from information_schema.columns
       where table_schema in ('public', 'private') order by 1, 2, 3`)).rows,
     checks: (await pg.query(`select conname, pg_get_constraintdef(oid) as def from pg_constraint
@@ -1883,6 +1884,7 @@ test('abonnement : un lien par personne, visible des deux, coupé par son auteur
   await ask(`select public.request_custody_change($1::date, $2::date, 2::smallint) as id`, [await d(30), await d(32)]);   // sans réponse : invisible
   await yes(await ask(`select public.propose_custody($1::date, '2222111', '09:00') as id`, [await d(70)]));
   const f = await feed(t2);
+  assert.deepEqual(f.parents, { 1: 'Léa', 2: 'Luc' }); assert.ok(f.stays.every((s) => f.parents[s.slot] === s.who));
   const { buildCustody, handovers, addDays } = await import('../agenda.js');
   const rows = async (t) => (await as(L1, () => q(`select to_jsonb(x) as j from public.${t} x`))).rows.map((r) => r.j);
   const c = buildCustody(await rows('custody_requests'), await rows('custody_answers'));

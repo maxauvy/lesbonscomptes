@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { calendar, fold, handle, serverKey } from '../supabase/functions/agenda/handler.js';
 
 const token = 'a1'.repeat(32);
-const feed = { space: '0123456789abcdef', version: 7, updated_at: '2026-12-30T09:15:42.123+00:00', stays: [
-  { who: 'Léa', start_on: '2026-12-28', start_time: '18:30', end_on: '2027-01-04', end_time: '18:30' },
-  { who: 'Jean; \\Luc,\r\nBEGIN:VEVENT', start_on: '2027-01-04', start_time: '18:30', end_on: '2027-01-11', end_time: '09:00' }] };
+const feed = { space: '0123456789abcdef', version: 7, parents: { 1: 'Léa', 2: 'Jean; \\Luc,\r\nBEGIN:VEVENT' }, updated_at: '2026-12-30T09:15:42.123+00:00', stays: [
+  { slot: 1, who: 'Léa', start_on: '2026-12-28', start_time: '18:30', end_on: '2027-01-04', end_time: '18:30' },
+  { slot: 2, who: 'Jean; \\Luc,\r\nBEGIN:VEVENT', start_on: '2027-01-04', start_time: '18:30', end_on: '2027-01-11', end_time: '09:00' }] };
 const env = { url: 'https://p.supabase.co', key: 'sb_secret_x' };
 const ask = (path = `/functions/v1/agenda/${token}.ics`, o = {}) => new Request(`https://x.fr${path}`, o);
 const from = (body, status = 200) => { const calls = []; const send = async (...a) => { calls.push(a); return new Response(JSON.stringify(body), { status }); }; send.calls = calls; return send; };
@@ -46,6 +46,23 @@ test('calendrier : lecture seule, secret obligatoire, et rien à retélécharger
   for (const method of ['POST', 'PUT', 'DELETE']) assert.equal((await handle(ask(undefined, { method }), env, none)).status, 405);
   assert.equal((await handle(ask(), { url: env.url }, none)).status, 500);
   assert.equal(none.calls.length, 0);                                                          // aucun refus n'a touché à la base
+});
+
+test('calendrier : un par parent, à sa couleur, sans rien perdre ni répéter', async () => {
+  const get = async (path, body = feed) => { const send = from(body); const r = await handle(ask(`/functions/v1/agenda/${path}`), env, send); return { r, send, text: await r.text() }; };
+  const lines = (t) => t.replace(/\r\n /g, '').split('\r\n'); const uids = (t) => lines(t).filter((l) => l.startsWith('UID:'));
+  const [both, one, two] = [await get(`${token}.ics`), await get(`${token}-1.ics`), await get(`${token}-2.ics`)];
+  assert.deepEqual(JSON.parse(one.send.calls[0][1].body), { p_token: token });                 // le même secret
+  assert.deepEqual([...uids(one.text), ...uids(two.text)], uids(both.text)); assert.equal(uids(one.text).length, 1);
+  for (const l of ['X-WR-CALNAME:Garde · chez Léa', 'NAME:Garde · chez Léa', 'COLOR:teal', 'X-APPLE-CALENDAR-COLOR:#13777A', 'SUMMARY:Enfants chez Léa']) assert.ok(lines(one.text).includes(l), l);
+  assert.ok(lines(two.text).includes('X-APPLE-CALENDAR-COLOR:#E2A21F') && lines(two.text).filter((l) => l === 'BEGIN:VEVENT').length === 1);
+  assert.ok(!both.text.includes('COLOR') && both.text.includes('X-WR-CALNAME:Garde des enfants'));                // les liens existants ne changent pas
+  assert.notEqual(one.r.headers.get('etag'), two.r.headers.get('etag'));
+  for (const p of [`${token}-0.ics`, `${token}-3.ics`, `${token}-12.ics`, `${token}-.ics`]) { const x = await get(p); assert.equal(x.r.status, 404, p); assert.equal(x.send.calls.length, 0); }
+  // Fonction déployée avant la migration 028 : l'ancien lien marche, le nouveau attend au lieu de se vider.
+  const { parents, ...before } = feed;
+  assert.equal((await get(`${token}-1.ics`, before)).r.status, 503); assert.equal((await get(`${token}.ics`, before)).r.status, 200);
+  assert.equal((await get(`${token}-1.ics`, null)).r.status, 404);
 });
 
 test('calendrier : lien coupé 404, panne 503 (jamais un agenda vide)', async () => {

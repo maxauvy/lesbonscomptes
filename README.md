@@ -47,7 +47,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Le rythme** : chez qui sont les enfants, soir par soir, sur un cycle d'une à quatre semaines qui se répète (une semaine sur deux, un week-end sur deux, ou le vôtre), avec l'heure du relais. L'un propose, l'autre accepte ou refuse en disant pourquoi. C'est une vraie alternance : elle ne suit pas les semaines paires et impaires, qui donneraient deux semaines de suite au même parent quand une année compte 53 semaines, comme 2026.
 - **Demander un changement** : toucher un jour de l'agenda, choisir les dates (d'un relais à l'autre), et proposer si on veut un échange. L'agenda ne bouge que si l'autre accepte : **un silence ne vaut jamais accord**, même avec la validation automatique des dépenses. Ce qui s'est décidé de vive voix peut être noté jusqu'à 31 jours après.
 - **Tout reste** : demandes acceptées, refusées ou retirées, avec les raisons et les dates. L'accueil dit où sont les enfants et quand a lieu le prochain relais. Un document imprimable donne le nombre de soirs chez chacun, mois par mois, et toutes les demandes.
-- **Dans votre calendrier** : un lien d'abonnement (iCalendar) montre l'agenda en lecture seule dans le calendrier du téléphone, ou chez un proche, sans compte. Il se met à jour tout seul, sans rien réimporter. On crée un lien par personne et on le coupe quand on veut ; l'autre parent voit quels liens existent. Le lien ne montre que les jours de garde et les prénoms des parents.
+- **Dans votre calendrier** : un lien d'abonnement (iCalendar) montre l'agenda en lecture seule dans le calendrier du téléphone, ou chez un proche, sans compte. Il se met à jour tout seul, sans rien réimporter. Un calendrier abonné n'ayant qu'une couleur, chaque lien en propose deux, un par parent (ou un seul pour tout). On crée un lien par personne et on le coupe quand on veut, ce qui coupe ses calendriers ; l'autre parent voit quels liens existent. Le lien ne montre que les jours de garde et les prénoms des parents.
 - **Vacances scolaires** : pour la Toussaint, Noël, l'hiver, le printemps et l'été, vous convenez d'un partage par moitié, en entier, par quinzaine (l'été), ou du rythme habituel. Celui qui commence alterne entre années paires et impaires. L'autre parent voit les dates précises avant d'accepter, et la règle vaut ensuite chaque année. Elle passe devant le rythme ; un changement accepté passe devant elle. Les vacances vont du dernier jour de classe à la veille de la reprise, à l'heure habituelle du relais.
 - **Jours fériés** : affichés dans le mois, sans effet sur la garde.
 - L'agenda est commun à tous les enfants. Dates officielles des zones A, B, C et de la Corse ; outre-mer, les vacances se demandent comme des changements, tout comme les ponts.
@@ -207,6 +207,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/025_garde.sql`** (après la 024) : agenda de garde. L'application fonctionne sans, l'agenda n'apparaît pas.
 - **`supabase/migrations/026_abonnement_garde.sql`** (après la 025) : liens d'abonnement vers un calendrier, et agenda de garde dans l'espace administrateur. Déployez **d'abord** la fonction serveur (« Le lien vers un calendrier ») : l'application propose les liens dès que la migration est passée. Elle fonctionne sans.
 - **`supabase/migrations/027_vacances.sql`** (après la 026) : partage des vacances scolaires dans l'agenda de garde. L'application fonctionne sans, et ne le propose pas.
+- **`supabase/migrations/028_calendrier_par_parent.sql`** (après la 027) : un calendrier abonné par parent. Redéployez aussi la fonction serveur « agenda », **avant** de publier l'application : sans elles, les nouveaux liens n'ouvrent rien. Les anciens continuent de fonctionner.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -376,7 +377,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 
 ```bash
 npm install
-npm test            # 143 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
+npm test            # 144 tests : règles de sécurité SQL (PGlite), soldes, import CSV, questions, accords
 ```
 Test d'interface bout en bout (facultatif, nécessite Chrome et `pip install playwright`) :
 `python3 -m http.server 8765` dans ce dossier, puis `CHROME_PATH=/usr/bin/google-chrome python3 tests/e2e/run.py`.
