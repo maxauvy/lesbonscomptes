@@ -3,7 +3,7 @@
   const KEY = 'fake_db';
   const load = () => {
     const db = JSON.parse(localStorage.getItem(KEY) || 'null') || (window.__FAKE_SEED && structuredClone(window.__FAKE_SEED)) || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
-    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= []; db.pension_terms ||= []; db.share_rules ||= []; db.push_subscriptions ||= []; db.household_end_events ||= [];
+    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= []; db.pension_terms ||= []; db.share_rules ||= []; db.push_subscriptions ||= []; db.household_end_events ||= []; db.custody_requests ||= []; db.custody_answers ||= [];
     return db;
   };
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
@@ -165,7 +165,7 @@
           return ok(q.single ? row : [row]);
         }
         if (name === 'push_subscriptions') return ok(db.push_subscriptions.filter((r) => aal2(db) && r.user_id === db.session.uid));
-        const src = { household_end_events: db.household_end_events, share_rules: db.share_rules, pension_terms: db.pension_terms, recurrences: db.recurrences, members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
+        const src = { custody_requests: db.custody_requests, custody_answers: db.custody_answers, household_end_events: db.household_end_events, share_rules: db.share_rules, pension_terms: db.pension_terms, recurrences: db.recurrences, members: db.members, household_events: db.household_events, closure_events: db.closure_events, entries: db.entries, reviews: db.reviews, invitations: db.invitations, threads: db.threads, thread_posts: db.thread_posts }[name].filter((r) => r.household_id === hh);
         const rows = src.slice().sort((a, b) => (name === 'members' ? a.slot - b.slot : a.created_at < b.created_at ? -1 : 1)).slice(q.lo, q.hi + 1);
         return q.single ? ok(rows[0] || null) : ok(rows);
       };
@@ -270,6 +270,34 @@
           if (a.p_accept && h.pension_proposed_by === me.uid) return err('cannot_accept_own_proposal');
           if (a.p_accept) db.pension_terms.push({ id: uid(), household_id: hid, payer: h.pension_proposed_payer, amount_cents: h.pension_proposed_amount, from_month: h.pension_proposed_from, due_day: h.pension_proposed_due_day, proposed_by: h.pension_proposed_by, accepted_by: me.uid, created_at: nowIso(db) });
           Object.assign(h, { pension_proposed_by: null, pension_proposed_payer: null, pension_proposed_amount: null, pension_proposed_from: null, pension_proposed_due_day: null });
+        }
+        save(db); return ok(null);
+      }
+      // Agenda de garde : version simplifiée ; le vrai contrôle est testé sur Postgres (tests/db.test.mjs).
+      if (['propose_custody', 'request_custody_change', 'answer_custody'].includes(fn)) {
+        const hid = myHh(db); if (!hid) return err('not_a_member');
+        if (db.members.filter((m) => m.household_id === hid).length !== 2) return err('partner_missing');
+        const A = await import('/agenda.js');
+        const [reqs, ans] = [db.custody_requests.filter((r) => r.household_id === hid), db.custody_answers.filter((r) => r.household_id === hid)];
+        const c = A.buildCustody(reqs, ans);
+        const row = { id: uid(), seq: db.seq + 1, household_id: hid, author: me.uid, created_at: nowIso(db) };
+        if (fn === 'propose_custody') {
+          if (A.weekday(a.p_from) !== 0 || !/^([12]{7}){1,4}$/.test(a.p_pattern) || !a.p_time) return err('bad_custody');
+          if (c.pending.some((r) => r.kind === 'rhythm')) return err('custody_already_proposed');
+          db.custody_requests.push({ ...row, kind: 'rhythm', start_on: a.p_from, pattern: a.p_pattern, handover_time: `${a.p_time}:00`, reason: a.p_reason });
+        } else if (fn === 'request_custody_change') {
+          if (a.p_end <= a.p_start) return err('bad_custody');
+          const nights_before = A.nightsText(c, a.p_start, a.p_end) + (a.p_swap_start ? A.nightsText(c, a.p_swap_start, a.p_swap_end) : '');
+          if (nights_before.includes('-')) return err('no_custody');
+          db.custody_requests.push({ ...row, kind: 'change', start_on: a.p_start, end_on: a.p_end, to_slot: a.p_to, swap_start: a.p_swap_start, swap_end: a.p_swap_end, nights_before, reason: a.p_reason });
+        } else {
+          const r = c.list.find((x) => x.id === a.p_request);
+          if (!r) return err('unknown_custody_request');
+          if (r.answer) return err('custody_already_answered');
+          if ((r.author === me.uid) !== (a.p_decision === 'withdrawn')) return err('custody_not_yours_to_answer');
+          if (a.p_decision === 'refused' && !a.p_comment) return err('custody_refusal_needs_comment');
+          if (a.p_decision === 'accepted' && A.isStale(c, r)) return err('custody_changed');
+          db.custody_answers.push({ ...row, request_id: r.id, decision: a.p_decision, comment: a.p_comment });
         }
         save(db); return ok(null);
       }

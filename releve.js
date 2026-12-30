@@ -2,7 +2,8 @@
 // sur une période, présentable à un tiers (médiateur, avocat, juge).
 // Construit nœud par nœud : jamais d'innerHTML, le texte saisi est NON FIABLE.
 // Le même document sert à l'impression et, autonome, dans la sauvegarde ZIP.
-import { formatEuros, describeNet, monthLabel, deName, childrenLabel, agreementState } from './ledger.js';
+import { formatEuros, describeNet, monthLabel, deName, childrenLabel, agreementState, monthStart } from './ledger.js';
+import { countNights, describePattern } from './agenda.js';
 
 function h(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -206,4 +207,44 @@ export function discussionsDocument(list, ctx) {
       ctx.digest?.hex ? h('p', { class: 'rl-muted rl-mono' }, `Empreinte complète (SHA-256 chaînée) : ${ctx.digest.hex}`) : null,
       h('p', { class: 'rl-muted' }, 'Ce code est calculé à partir de tous les messages, qui ne peuvent être ni modifiés ni supprimés. En le comparant avec celui qu’affiche l’application de l’autre parent '
         + '(Réglages → Documents → Vérifier que rien n’a été modifié), on peut confirmer que l’historique est le même des deux côtés.')));
+}
+
+/**
+ * Agenda de garde imprimable : rythmes, soirs chez chacun mois par mois, et toutes les demandes avec leur réponse.
+ * @param c    agenda.buildCustody(...)
+ * @param ctx  { householdName, members, nameOf, me, today, now }
+ */
+export function custodyDocument(c, ctx) {
+  const { members, nameOf } = ctx;
+  const at = (slot) => members.find((m) => m.slot === slot)?.display_name ?? '?';
+  const STATUS = { pending: 'En attente', accepted: 'Acceptée', refused: 'Refusée', withdrawn: 'Retirée' };
+  const table = (head, rows) => h('table', {}, h('thead', {}, h('tr', {}, head.map((x) => h('th', {}, x)))),
+    h('tbody', {}, rows.map((r) => h('tr', {}, r.map((x) => h('td', {}, x))))));
+  const what = (r) => (r.kind === 'rhythm'
+    ? [`Rythme à partir du ${day(r.start_on)}, relais à ${r.handover_time.slice(0, 5)}`, describePattern(r.pattern, at).map((w, i, all) => h('div', { class: 'rl-muted' }, all.length > 1 ? `Semaine ${i + 1} : ${w}` : w))]
+    : [`Chez ${at(r.to_slot)} du ${day(r.start_on)} au ${day(r.end_on)}`, r.swap_start ? h('div', {}, `En échange, chez ${at(3 - r.to_slot)} du ${day(r.swap_start)} au ${day(r.swap_end)}`) : null]);
+  // Des soirs passés seulement : ceux qui viennent peuvent encore changer.
+  const months = [];
+  const first = c.rhythms.reduce((a, r) => (!a || r.start_on < a ? r.start_on : a), null);
+  if (first) {
+    for (let m = monthStart(first); m <= ctx.today; m = monthStart(m, 1)) {
+      const end = monthStart(m, 1);
+      const n = countNights(c, m, end < ctx.today ? end : ctx.today);
+      if (n[1] + n[2]) months.push([monthLabel(m), String(n[1]), String(n[2])]);
+    }
+  }
+  return h('article', { class: 'releve' },
+    h('header', {},
+      h('p', { class: 'rl-kicker' }, 'Les Bons Comptes · agenda de garde'),
+      h('h1', {}, ctx.householdName || 'Garde des enfants'),
+      h('p', { class: 'rl-muted' }, `Parents : ${[1, 2].map((s) => members.find((m) => m.slot === s)).map((m) => `${m?.display_name} (${m?.email})`).join(' et ')}. `
+        + `Établi le ${stamp(ctx.now || new Date().toISOString())} par ${ctx.me.display_name}.`),
+      h('p', { class: 'rl-muted' }, 'Les dates vont d’un relais à l’autre. L’agenda convenu ne dit pas ce qui s’est réellement passé : il montre ce que les deux parents ont accepté.')),
+    months.length ? h('section', {}, h('h2', {}, 'Soirs convenus, mois par mois'),
+      h('p', { class: 'rl-muted' }, `Jusqu’à la veille du ${day(ctx.today)}.`), table(['Mois', `Chez ${at(1)}`, `Chez ${at(2)}`], months)) : null,
+    h('section', {}, h('h2', {}, 'Toutes les demandes'),
+      table(['Demandée', 'Objet', 'Motif', 'Réponse'], [...c.list].reverse().map((r) => [
+        [`${nameOf(r.author)}, le ${stamp(r.created_at)}`], what(r), r.reason ? `« ${r.reason} »` : '—',
+        r.answer ? [`${STATUS[r.status]} par ${nameOf(r.answer.author)}, le ${stamp(r.answer.created_at)}`, r.answer.comment ? h('div', {}, `« ${r.answer.comment} »`) : null] : STATUS.pending]))),
+    h('footer', {}, h('p', { class: 'rl-muted' }, 'Document établi automatiquement à partir des demandes et des réponses des deux parents, qui ne peuvent être ni modifiées ni supprimées. Il ne remplace ni un accord, ni une décision de justice.')));
 }

@@ -43,6 +43,12 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Validation automatique**, si vous l'acceptez tous les deux : une dépense restée sans aucune réponse pendant 7, 15 ou 30 jours est validée d'office, pour qu'un parent qui ne répond pas ne bloque pas tout. On peut toujours répondre « Pas d'accord » ensuite. La règle ne s'applique et ne change que si l'autre l'accepte, et chaque étape est gardée dans un historique.
 - **Arrêter les comptes** : par exemple chaque mois, l'un propose « comptes arrêtés au 30/11, avec tel solde », l'autre accepte. Tout ce qui précède est alors figé : plus rien ne s'ajoute, ne se corrige ni ne se conteste avant cette date. C'est possible une fois que plus rien n'attend de réponse sur la période.
 
+### L'agenda de garde
+- **Le rythme** : chez qui sont les enfants, soir par soir, sur un cycle d'une à quatre semaines qui se répète (une semaine sur deux, un week-end sur deux, ou le vôtre), avec l'heure du relais. L'un propose, l'autre accepte ou refuse en disant pourquoi. C'est une vraie alternance : elle ne suit pas les semaines paires et impaires, qui donneraient deux semaines de suite au même parent quand une année compte 53 semaines, comme 2026.
+- **Demander un changement** : toucher un jour de l'agenda, choisir les dates (d'un relais à l'autre), et proposer si on veut un échange. L'agenda ne bouge que si l'autre accepte : **un silence ne vaut jamais accord**, même avec la validation automatique des dépenses. Ce qui s'est décidé de vive voix peut être noté jusqu'à 31 jours après.
+- **Tout reste** : demandes acceptées, refusées ou retirées, avec les raisons et les dates. L'accueil dit où sont les enfants et quand a lieu le prochain relais. Un document imprimable donne le nombre de soirs chez chacun, mois par mois, et toutes les demandes.
+- L'agenda est commun à tous les enfants. Les vacances scolaires ne sont pas reconnues : elles se demandent comme des changements.
+
 ### Garder une trace
 - **Rappels par e-mail** quand quelque chose attend votre réponse depuis plus d'un jour, puis tous les 3 jours au plus, et 2 jours avant une validation d'office. Chacun peut couper les siens dans *Réglages → Mon compte*.
 - **Relevé imprimable** (PDF) sur une période, et **sauvegarde complète** (ZIP, avec les photos des justificatifs) : voir [plus bas](#relevé-imprimable-et-sauvegarde-complète).
@@ -186,6 +192,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/022_delai_suspension.sql`** (après la 021) : le délai de validation d'office s'arrête pendant une suspension. L'application fonctionne sans, mais le délai continue alors de courir.
 - **`supabase/migrations/023_suivi_sauvegarde.sql`** (après la 022) : date de la dernière sauvegarde de nuit et bouton pour en lancer une, dans l'espace administrateur. L'application fonctionne sans.
 - **`supabase/migrations/024_bouton_sauvegarde.sql`** (après la 023) : corrige le bouton « Sauvegarder maintenant ».
+- **`supabase/migrations/025_garde.sql`** (après la 024) : agenda de garde. L'application fonctionne sans, l'agenda n'apparaît pas.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -201,11 +208,14 @@ Si votre base a été créée **avant** l'arrivée des questions / tâches, exé
 
 **Réglages → Documents → Échanges imprimables (PDF)** : les questions, tâches et demandes d'accord de la période, avec toutes les réponses, mot pour mot et datées, et le code de vérification des discussions. Un échange actif pendant la période y figure en entier.
 
+**Réglages → Documents → Agenda de garde imprimable (PDF)** : le nombre de soirs convenus chez chacun, mois par mois, et toutes les demandes avec leur réponse.
+
 **Réglages → Documents → Sauvegarde complète (ZIP)** télécharge une archive avec :
 - `LISEZMOI.txt` ;
 - le **CSV** décrit ci-dessous, réimportable ;
 - `releve-AAAA-MM-JJ.html` : le relevé de tout l'historique, à ouvrir dans un navigateur, avec des liens vers les justificatifs ;
 - `echanges-AAAA-MM-JJ.html` : tous les échanges, dans la même présentation que le document imprimable ;
+- `garde-AAAA-MM-JJ.html` : l'agenda de garde et toutes ses demandes, si vous l'utilisez ;
 - `justificatifs/` : **toutes les photos et PDF joints**, toutes versions comprises, nommés « date description (code).jpg ». Le code court figure aussi dans le relevé (« oui · 1a2b3c4d »).
 
 L'administrateur peut aussi mettre en place une **sauvegarde automatique** chiffrée de tous les espaces, chaque nuit, dans Dropbox : voir [`sauvegarde/README.md`](sauvegarde/README.md). Elle ne remplace pas la vôtre : faites-en une chaque mois et gardez-en chacun une copie.
@@ -303,7 +313,7 @@ Le journal étant définitif, **ne les importez pas dans votre vrai espace** : u
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
-Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (46 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
+Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (69 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
 
 | Tentative d'un parent contre l'autre | Résultat |
 |---|---|
@@ -329,6 +339,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Voir ou supprimer les appareils de l'autre, lui envoyer une notification de son cru, ou lire le secret d'envoi | **Refusé** : chacun ne voit et ne gère que ses appareils, le texte est toujours écrit par la base, le secret (Vault) et la configuration sont hors de portée de l'API |
 | Lire les notifications de l'autre sur un appareil partagé | **Évité** : se déconnecter désabonne l'appareil, et un appareil n'appartient qu'à un seul compte à la fois |
 | Changer après coup l'enfant concerné par une dépense | **Impossible** : le prénom est enregistré avec la dépense, qui ne se modifie pas. Chaque parent peut compléter ou réduire la liste des prénoms proposés, mais cela ne change rien aux dépenses passées |
+| Changer seul l'agenda de garde, répondre à sa propre demande, accepter une demande devenue sans objet, ou effacer un refus | **Refusé** : seul l'autre parent répond, une seule fois ; la base compare l'agenda à ce qu'il était au moment de la demande ; demandes et réponses en ajout seul |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
 ## Limites à connaître honnêtement
@@ -366,7 +377,7 @@ Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mo
 
 `vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`, puis reporter la version et, si elles ont changé, les licences dans `vendor/LICENCES.txt`.
 
-Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `sauvegarde/` et `supabase/functions/sauvegarde/` (sauvegarde de nuit) · `tests/`.
+Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `agenda.js` (calcul de l'agenda de garde) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `sauvegarde/` et `supabase/functions/sauvegarde/` (sauvegarde de nuit) · `tests/`.
 
 ## Licence
 
