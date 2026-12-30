@@ -25,7 +25,7 @@ const setup = readFileSync(join(root, 'tests/fixtures/supabase.sql'), 'utf8');
 const [mockRoles, mockRest] = [setup.match(/^create role.*$/m)[0], setup.replace(/^create role.*$/m, '')];
 const schema = readFileSync(join(root, 'supabase/schema.sql'), 'utf8');
 psql(ADMIN, 'drop database if exists origine'); psql(ADMIN, 'drop database if exists neuve');
-psql(ADMIN, 'drop role if exists sauvegarde'); psql(ADMIN, 'drop role if exists anon'); psql(ADMIN, 'drop role if exists authenticated');
+psql(ADMIN, 'drop role if exists sauvegarde'); psql(ADMIN, 'drop role if exists anon'); psql(ADMIN, 'drop role if exists authenticated'); psql(ADMIN, 'drop role if exists service_role');
 psql(ADMIN, mockRoles);
 const IDENT = 'create table auth.identities (id uuid primary key, user_id uuid references auth.users (id) on delete cascade, provider text);';
 for (const db of ['origine', 'neuve']) { psql(ADMIN, `create database ${db}`); psql(at(db), `${mockRest}\n${IDENT}`); psql(at(db), schema); }
@@ -41,6 +41,15 @@ const files = Object.fromEntries(['un.jpg', 'Deux.PDF', 'trois.png'].map((f) => 
 for (const n of Object.keys(files)) psql(at('origine'), `insert into storage.objects (bucket_id, name, owner) values ('receipts', '${n}', '${A}')`);
 psql(at('origine'), as(A, 'a@ex.fr', `insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct)
   select '${H}', 'expense', 1000 + i, '2026-12-01', E'Pharmacie n°' || i || E'\\t\\\\ l''été 🎒', 'sante', 50 from generate_series(1, 200) i`));
+// L'agenda de garde : un rythme accepté, un changement refusé, un lien d'abonnement.
+const MONDAY = "date_trunc('week', current_date)::date";
+psql(at('origine'), as(A, 'a@ex.fr', `select public.propose_custody(${MONDAY}, '11111112222222', '18:00', 'L''école 🎒')`));
+psql(at('origine'), as(B, 'b@ex.fr', `select public.answer_custody((select id from public.custody_requests where kind = 'rhythm'), 'accepted')`));
+psql(at('origine'), as(A, 'a@ex.fr', `select public.request_custody_change(${MONDAY} + 4, ${MONDAY} + 6, 2::smallint)`));
+psql(at('origine'), as(B, 'b@ex.fr', `select public.answer_custody((select id from public.custody_requests where kind = 'change'), 'refused', 'Pas cette fois')`));
+const LINK = psql(at('origine'), as(B, 'b@ex.fr', `select 'lien ' || public.create_custody_link('Mamie')`)).match(/lien (\w{64})/)[1];
+const feedOf = (db) => psql(at(db), `select public.custody_feed('${LINK}')`);
+const calendar = feedOf('origine');                          // avant la sauvegarde : note aussi la date de lecture
 
 // -- imitations : Dropbox, stockage d'origine (derrière la vraie fonction), stockage neuf
 const box = new Map(); const uploads = []; let corrupt = false; const restored = new Map(); const secret = 'k'.repeat(64);
@@ -116,6 +125,11 @@ try {
     const q = `select to_jsonb(x) as r from ${t} x order by to_jsonb(x)::text`;
     assert.deepEqual(await sql(at('neuve'), q), await sql(at('origine'), q), t);
   }
+  // L'agenda de garde se recalcule à l'identique, et le lien d'abonnement ouvre toujours, sans être lisible dans la sauvegarde.
+  const now = await counts(at('neuve')); assert.deepEqual(['public.custody_requests', 'public.custody_answers', 'private.custody_links'].map((t) => now[t]), [2, 2, 1]);
+  assert.match(calendar, /Bob/); assert.equal(feedOf('neuve'), calendar);
+  const plain = execFileSync(BIN.tar, ['-xzOf', '-'], { input: execFileSync(BIN.age, ['-d', '-i', keyFile, join(save, 'base/2027-01-01.tgz.age')]) }).toString();
+  assert.ok(plain.includes('Pas cette fois') && plain.includes('Mamie') && !plain.includes(LINK));
   for (const [n, b] of Object.entries(files)) assert.ok(restored.get(n)[0].equals(b), n);
   assert.deepEqual([...restored.values()].map((v) => v[1]).sort(), ['application/pdf', 'image/jpeg', 'image/png']);
   psql(at('neuve'), as(A, 'a@ex.fr', `insert into public.entries (household_id, kind, amount_cents, spent_on, description, category, author_share_pct) values ('${H}', 'expense', 1, '2026-12-02', 'Après', 'sante', 50)`));

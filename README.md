@@ -47,6 +47,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Le rythme** : chez qui sont les enfants, soir par soir, sur un cycle d'une à quatre semaines qui se répète (une semaine sur deux, un week-end sur deux, ou le vôtre), avec l'heure du relais. L'un propose, l'autre accepte ou refuse en disant pourquoi. C'est une vraie alternance : elle ne suit pas les semaines paires et impaires, qui donneraient deux semaines de suite au même parent quand une année compte 53 semaines, comme 2026.
 - **Demander un changement** : toucher un jour de l'agenda, choisir les dates (d'un relais à l'autre), et proposer si on veut un échange. L'agenda ne bouge que si l'autre accepte : **un silence ne vaut jamais accord**, même avec la validation automatique des dépenses. Ce qui s'est décidé de vive voix peut être noté jusqu'à 31 jours après.
 - **Tout reste** : demandes acceptées, refusées ou retirées, avec les raisons et les dates. L'accueil dit où sont les enfants et quand a lieu le prochain relais. Un document imprimable donne le nombre de soirs chez chacun, mois par mois, et toutes les demandes.
+- **Dans votre calendrier** : un lien d'abonnement (iCalendar) montre l'agenda en lecture seule dans le calendrier du téléphone, ou chez un proche, sans compte. Il se met à jour tout seul, sans rien réimporter. On crée un lien par personne et on le coupe quand on veut ; l'autre parent voit quels liens existent. Le lien ne montre que les jours de garde et les prénoms des parents.
 - L'agenda est commun à tous les enfants. Les vacances scolaires ne sont pas reconnues : elles se demandent comme des changements.
 
 ### Garder une trace
@@ -150,6 +151,15 @@ Une notification sur le téléphone regroupe ce qui attend une réponse : dépen
 - Le test arrive, mais pas le reste : `select jobname, schedule from cron.job;` doit montrer `notifications`. Sinon, relancez `select cron.schedule('notifications', '* * * * *', 'select private.send_pushes()');`. Ce qui attend de partir : `select * from private.push_queue;`.
 - Accepté, mais invisible : regardez les réglages de notification du téléphone (mode Concentration, « Ne pas déranger », économie de batterie).
 
+### Le lien vers un calendrier (facultatif, 2 minutes)
+Une seconde fonction serveur rend l'agenda de garde au format iCalendar. Il n'y a aucun secret à régler :
+```bash
+npx supabase functions deploy agenda --project-ref VOTRE-PROJET --no-verify-jwt --use-api
+```
+`--no-verify-jwt` est nécessaire : un calendrier ne sait pas se connecter. C'est le secret contenu dans chaque lien qui ouvre l'agenda, et lui seul.
+
+**Vérifier** : `https://VOTRE-PROJET.supabase.co/functions/v1/agenda/essai.ics` doit répondre « Lien inconnu. ». Sans cette fonction, un lien créé dans l'application n'ouvre rien. Un lien contient l'adresse du projet : après une restauration dans un projet neuf, il faut en créer de nouveaux.
+
 ### 8. Première connexion (à faire ensemble, 5 minutes)
 La page d'accueil explique l'application avant toute inscription : comment ça marche, ce qui est garanti, les étapes de l'inscription (dont l'application de codes et pourquoi) et une courte FAQ. À la première arrivée dans l'application, une **visite guidée** en 5 bulles montre le solde, le bouton +, les dépenses, les questions et les réglages ; elle peut être passée, et revue dans *Réglages*.
 
@@ -193,6 +203,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/023_suivi_sauvegarde.sql`** (après la 022) : date de la dernière sauvegarde de nuit et bouton pour en lancer une, dans l'espace administrateur. L'application fonctionne sans.
 - **`supabase/migrations/024_bouton_sauvegarde.sql`** (après la 023) : corrige le bouton « Sauvegarder maintenant ».
 - **`supabase/migrations/025_garde.sql`** (après la 024) : agenda de garde. L'application fonctionne sans, l'agenda n'apparaît pas.
+- **`supabase/migrations/026_abonnement_garde.sql`** (après la 025) : liens d'abonnement vers un calendrier, et agenda de garde dans l'espace administrateur. Déployez **d'abord** la fonction serveur (« Le lien vers un calendrier ») : l'application propose les liens dès que la migration est passée. Elle fonctionne sans.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -231,7 +242,7 @@ Un parent ne peut avoir qu'un espace à la fois, même fermé. Rien n'est effac�
 
 ## Espace administrateur
 
-`admin.html` (à la suite de l'adresse de l'application) montre les comptes, les espaces, leur activité et les envois en échec. Elle n'affiche **que des adresses, des dates et des comptages** : aucune dépense, aucun montant, aucun échange, aucun prénom. La page est publique mais vide ; c'est la base qui vérifie, à chaque appel, que le compte est administrateur et a saisi son code de sécurité.
+`admin.html` (à la suite de l'adresse de l'application) montre les comptes, les espaces, leur activité et les envois en échec. Elle n'affiche **que des adresses, des dates et des comptages** : aucune dépense, aucun montant, aucun échange, aucun jour de garde, aucun prénom. Pour l'agenda de garde, elle indique s'il est utilisé, le nombre de demandes et de liens de calendrier actifs, et la date de dernière lecture. La page est publique mais vide ; c'est la base qui vérifie, à chaque appel, que le compte est administrateur et a saisi son code de sécurité.
 
 Pour ajouter un administrateur :
 1. Choisissez une **adresse réservée à cet usage**, différente de celle d'un parent. Un alias (`nom+admin@…`) convient.
@@ -313,7 +324,7 @@ Le journal étant définitif, **ne les importez pas dans votre vrai espace** : u
 
 ## Ce que la sécurité garantit (et comment c'est vérifié)
 
-Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (69 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
+Toutes les règles sont imposées **par la base de données**, pas par l'application : un navigateur modifié ou un appel direct à l'API ne les contourne pas. Elles sont couvertes par `npm test` (70 scénarios sur un vrai Postgres, dont toutes les tentatives ci-dessous, et j'ai vérifié que les principales gardes sont bien détectées : en en désactivant une, un test échoue).
 
 | Tentative d'un parent contre l'autre | Résultat |
 |---|---|
@@ -340,6 +351,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Lire les notifications de l'autre sur un appareil partagé | **Évité** : se déconnecter désabonne l'appareil, et un appareil n'appartient qu'à un seul compte à la fois |
 | Changer après coup l'enfant concerné par une dépense | **Impossible** : le prénom est enregistré avec la dépense, qui ne se modifie pas. Chaque parent peut compléter ou réduire la liste des prénoms proposés, mais cela ne change rien aux dépenses passées |
 | Changer seul l'agenda de garde, répondre à sa propre demande, accepter une demande devenue sans objet, ou effacer un refus | **Refusé** : seul l'autre parent répond, une seule fois ; la base compare l'agenda à ce qu'il était au moment de la demande ; demandes et réponses en ajout seul |
+| Lire l'agenda de garde avec un lien deviné ou coupé, retrouver un lien dans la base ou une sauvegarde, couper celui de l'autre | **Refusé** : le secret fait 64 caractères et seule son empreinte est gardée ; un lien ne donne accès qu'à l'agenda, en lecture seule |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
 ## Limites à connaître honnêtement
@@ -350,6 +362,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 4. **Perte du téléphone / de l'application d'authentification** : sans second facteur, pas d'accès. D'où l'intérêt d'en enregistrer deux. Sinon, l'administrateur peut réinitialiser son code depuis l'espace administrateur, ou dans Supabase (SQL Editor : `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'adresse@exemple.fr');`) ; la personne devra tout de même recevoir le code envoyé à **son** e-mail, donc l'administrateur n'obtient pas pour autant l'accès à son compte.
 5. **Justificatifs** : photos réduites et débarrassées de leurs métadonnées (GPS) avant envoi, stockées dans un espace privé, non remplaçables. Les deux parents y ont accès.
 6. **Données personnelles** : l'espace contient des noms, e-mails, dépenses liées aux enfants. Hébergement en région UE recommandé (étape 1). La page « Vos données » (`donnees.html`) l'explique aux utilisateurs, et un espace peut être effacé à la demande (voir « Effacer un espace »). Les rappels passent par **Brevo** (société française, données hébergées dans l’UE), qui voit donc le contenu de ces e-mails : prénoms, libellés et montants en attente. Les **notifications** passent par le service du navigateur (Apple, Google, Mozilla ou Microsoft) : leur contenu est chiffré de bout en bout jusqu'à l'appareil, ces services voient seulement qu'un message part et quand.
+7. **Lien vers un calendrier** : qui a le lien voit l'agenda, et peut le transmettre. Le service de calendrier (Google, Apple…) en reçoit une copie. Couper un lien arrête les mises à jour, mais n'efface pas ce qui a déjà été copié. C'est aussi ce service qui choisit quand il se met à jour : de quelques heures à plus d'un jour.
 
 ## Développement
 
@@ -377,7 +390,7 @@ Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mo
 
 `vendor/supabase.js` est une copie de `@supabase/supabase-js` (v2.120.1) pour éviter tout script chargé depuis un tiers. Pour la mettre à jour : `npm update @supabase/supabase-js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js vendor/`, puis reporter la version et, si elles ont changé, les licences dans `vendor/LICENCES.txt`.
 
-Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `agenda.js` (calcul de l'agenda de garde) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `sauvegarde/` et `supabase/functions/sauvegarde/` (sauvegarde de nuit) · `tests/`.
+Structure : `supabase/schema.sql` (base et sécurité) · `ledger.js` (calcul des soldes, empreinte) · `agenda.js` (calcul de l'agenda de garde) · `app.js` (interface) · `sw.js` (hors ligne, notifications) · `supabase/functions/push/` (envoi des notifications) · `supabase/functions/agenda/` (agenda de garde pour un calendrier) · `sauvegarde/` et `supabase/functions/sauvegarde/` (sauvegarde de nuit) · `tests/`.
 
 ## Licence
 

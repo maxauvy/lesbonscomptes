@@ -761,6 +761,9 @@ button.cal-day:focus-visible, button.cyc-day:focus-visible, .cal-go:focus-visibl
 .custody-cols > .stack + .stack { margin-top: .9rem; }
 .check-row.one { align-items: center; } .check-row.one input { margin: 0; }
 .custody-card .cal { margin: .7rem 0; } .custody-card .btn { width: 100%; }
+.custody-links li { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .5rem 0; }
+.custody-links li p { margin: .1rem 0 0; } .custody-links li .btn { flex-shrink: 0; width: auto; }
+.link-box { background: var(--paper); border-radius: var(--r-sm); padding: .6rem .8rem; font-size: .85rem; overflow-wrap: anywhere; user-select: all; }
 .custody-history summary { display: flex; justify-content: space-between; align-items: center; gap: .6rem; cursor: pointer; }
 .custody-history .chip { flex-shrink: 0; }
 .custody-history .cyc { max-width: 22rem; }

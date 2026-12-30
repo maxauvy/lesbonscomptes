@@ -3,7 +3,7 @@
   const KEY = 'fake_db';
   const load = () => {
     const db = JSON.parse(localStorage.getItem(KEY) || 'null') || (window.__FAKE_SEED && structuredClone(window.__FAKE_SEED)) || { users: {}, session: null, factors: {}, members: [], invitations: [], entries: [], reviews: [], seq: 0 };
-    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= []; db.pension_terms ||= []; db.share_rules ||= []; db.push_subscriptions ||= []; db.household_end_events ||= []; db.custody_requests ||= []; db.custody_answers ||= [];
+    db.threads ||= []; db.thread_posts ||= []; db.households ||= []; db.household_events ||= []; db.closure_events ||= []; db.pension_terms ||= []; db.share_rules ||= []; db.push_subscriptions ||= []; db.household_end_events ||= []; db.custody_requests ||= []; db.custody_answers ||= []; db.custody_links ||= [];
     return db;
   };
   const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
@@ -273,6 +273,18 @@
         }
         save(db); return ok(null);
       }
+      if (fn === 'custody_links') {
+        if (window.__NO_LINKS) return { data: null, error: { code: 'PGRST202', message: 'introuvable' } };
+        return ok(db.custody_links.filter((l) => l.household_id === myHh(db) && !l.revoked).map(({ id, author, label, created_at, last_used_at }) => ({ id, author, label, created_at, last_used_at })));
+      }
+      if (fn === 'create_custody_link') {
+        if (!a.p_label?.trim()) return err('bad_link_label');
+        db.custody_links.push({ id: uid(), household_id: myHh(db), author: me.uid, label: a.p_label.trim(), created_at: nowIso(db), last_used_at: null }); save(db); return ok('a1'.repeat(32));
+      }
+      if (fn === 'revoke_custody_link') {
+        const l = db.custody_links.find((x) => x.id === a.p_link && x.author === me.uid && !x.revoked); if (!l) return err('unknown_custody_link');
+        l.revoked = true; save(db); return ok(null);
+      }
       // Agenda de garde : version simplifiée ; le vrai contrôle est testé sur Postgres (tests/db.test.mjs).
       if (['propose_custody', 'request_custody_change', 'answer_custody'].includes(fn)) {
         const hid = myHh(db); if (!hid) return err('not_a_member');
@@ -359,6 +371,8 @@
         if (fn === 'admin_overview') return ok({ accounts: 6, spaces: 3, waiting: 1, pairs: 1, ended: 1, active: 2, files: 14, bytes: 1310000, invitations: 3, reminders: 9, pushes: 41,
           weeks: [['2026-11-09', 0], ['2026-11-16', 1], ['2026-11-23', 0], ['2026-11-30', 0], ['2026-12-07', 1], ['2026-12-14', 0], ['2026-12-21', 0], ['2026-12-28', 1]].map(([start, n]) => ({ start, n })),
           journal: [{ at: d(12, 29), action: 'consultation' }], failures: [{ kind: 'invitation', at: d(12, 29), status: 401 }] });
+        if (fn === 'admin_custody') return window.__NO_CUSTODY ? { data: null, error: { code: 'PGRST202', message: 'introuvable' } }
+          : ok({ active: 1, links: 3, read: 2, spaces: { a: { active: true, requests: 7, pending: 1, links: 3, last_read: d(12, 29) } } });
         if (fn === 'admin_backup') {
           if (window.__NO_BACKUP) return { data: null, error: { code: 'PGRST202', message: 'introuvable' } };
           const r = db.admin?.backup; const ago = (min) => new Date(Date.now() - min * 6e4).toISOString();

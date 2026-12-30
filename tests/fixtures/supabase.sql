@@ -1,5 +1,5 @@
 -- Imitation minimale de Supabase (rôles, auth, storage), pour les tests.
-create role anon nologin; create role authenticated nologin;
+create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth;
 create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz,
   created_at timestamptz default now(), last_sign_in_at timestamptz);
