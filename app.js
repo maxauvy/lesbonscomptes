@@ -1563,7 +1563,7 @@ function todoCard(it) {
         h('span', { class: 'amount' }, formatEuros(it.amount_cents)),
         settlement ? null : h('span', { class: 'item-sub' }, `votre part ${formatEuros(Math.abs(it.valueCents ?? otherOwesCents(it)))}`))),
     unusualShare(it) ? h('p', { class: 'auto-note share-note' }, icon('alert', 13), h('span', {}, unusualShare(it))) : null,
-    it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), `Sans réponse de votre part, validé${it.kind === 'expense' ? 'e' : ''} d’office le ${fmtStamp(it.autoAcceptAt)}`) : null,
+    it.autoAcceptAt ? h('p', { class: 'auto-note' }, icon('clock', 13), h('span', {}, `Sans réponse de votre part, validé${it.kind === 'expense' ? 'e' : ''} d’office le ${fmtStamp(it.autoAcceptAt)}`)) : null,
     // « Valider » envoie directement (un geste) ; contester demande toujours un motif.
     h('div', { class: 'todo-actions' },
       btn(settlement ? '✓ Bien reçu' : '✓ Valider', () => quickAccept(it), 'ok'),
@@ -3525,7 +3525,7 @@ function banner() {
 const SCREENS = {
   config: viewConfig, login: viewLogin, 'mfa-enroll': viewMfaEnroll, 'mfa-challenge': viewMfaChallenge,
   create: viewCreate, join: viewJoin, main: viewMain,
-  boot: () => card(brand(), h('p', { class: 'muted' }, 'Chargement…')),
+  boot: () => h('main', { class: 'boot' }, brand(), h('p', { class: 'muted' }, 'Chargement…')),
 };
 function render() {
   const y = window.scrollY;
