@@ -112,7 +112,19 @@ with sync_playwright() as p:
     g.click('nav button:has-text("Accueil")'); g.click('.custody-card button:has-text("Voir l’agenda")'); g.evaluate('history.back()'); g.wait_for_selector('.custody-card')
     g.set_viewport_size({'width': 1440, 'height': 900}); g.click('.rail button:has-text("Agenda")'); g.wait_for_selector('.custody-cols'); assert overflow() == 0
     g.click('.custody-rhythm summary'); g.wait_for_selector('.custody-rhythm form'); shot('65-garde-ordinateur')
-    g.emulate_media(color_scheme='dark'); shot('66-garde-sombre')
+    g.emulate_media(color_scheme='dark'); shot('66-garde-sombre'); g.emulate_media(color_scheme='light'); g.set_viewport_size({'width': 390, 'height': 844})
+
+    # --- Lien d'abonnement : affiché une fois, vu des deux parents, coupé par son auteur seulement
+    links = '.custody-links '; g.click(links + 'button:has-text("Créer un lien")')
+    assert 'Julien verra que ce lien existe' in text('.sheet'); g.fill('.sheet input[name=label]', 'Mamie <i>'); g.click('.sheet button:has-text("Créer le lien")')
+    g.wait_for_selector('.link-box'); url = g.inner_text('.link-box'); assert url.endswith('/functions/v1/agenda/' + 'a1' * 32 + '.ics') and url.startswith('https://'), url
+    assert g.get_attribute('.sheet a.primary', 'href') == url.replace('https:', 'webcal:') and 'calendar.google.com' in g.locator('.sheet a').nth(1).get_attribute('href')
+    shot('67-garde-lien', '.sheet'); assert overflow() == 0
+    g.keyboard.press('Escape'); g.wait_for_selector('.sheet', state='detached'); assert 'a1a1' not in g.content() and 'a1a1' not in g.evaluate('JSON.stringify(localStorage)').replace('custody_links', '')
+    assert 'Mamie <i>' in text('.custody-links') and 'Pas encore utilisé' in text('.custody-links'); shot('68-garde-liens', '.custody-links')
+    switch('julien@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")')
+    assert 'Créé par Camille' in text('.custody-links') and g.locator(links + 'button:has-text("Couper")').count() == 0
+    switch('camille@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")'); g.click(links + 'button:has-text("Couper")'); ok('Lien coupé'); assert 'Mamie' not in text('.custody-links')
     b.close()
 
 print('ERRORS:', errors if errors else 'none')

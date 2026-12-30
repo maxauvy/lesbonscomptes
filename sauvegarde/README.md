@@ -5,6 +5,7 @@ Chaque nuit, la base et les justificatifs de **tous les espaces** sont chiffrés
 - **Dropbox ne voit que des fichiers illisibles.** La clé qui les ouvre n'est ni dans Dropbox, ni sur GitHub, ni dans Supabase : seulement chez vous.
 - **Lecture seule** : le compte de base de données et la fonction `sauvegarde` ne permettent pas de modifier ou d'effacer quoi que ce soit. Seule exception : le compte ajoute une ligne « sauvegarde réussie » (date et taille), affichée dans l'espace administrateur.
 - **Durée** : 30 jours, plus le temps pendant lequel Dropbox permet de récupérer un fichier supprimé (30 jours pour Basic, Plus et Family, 180 pour Professional). Si vous avez une offre à 180 jours, corrigez la durée dans `donnees.html`.
+- **Ce qui est sauvegardé** : toutes les tables de l'application. Une nouvelle fonctionnalité (l'agenda de garde, par exemple) y entre dès que sa migration est passée, sans rien changer ici.
 - **Pas sauvegardés** : les seconds facteurs (chacun réenregistre le sien), les secrets du Vault et les réglages du projet.
 
 ## Mise en place (environ 30 minutes, une seule fois)

@@ -457,7 +457,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 025 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 026 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -482,6 +482,7 @@ test('migrations 003 à 025 : une base existante migrée est identique à schema
   const mig23 = readFileSync(new URL('../supabase/migrations/023_suivi_sauvegarde.sql', import.meta.url), 'utf8');
   const mig24 = readFileSync(new URL('../supabase/migrations/024_bouton_sauvegarde.sql', import.meta.url), 'utf8');
   const mig25 = readFileSync(new URL('../supabase/migrations/025_garde.sql', import.meta.url), 'utf8');
+  const mig26 = readFileSync(new URL('../supabase/migrations/026_abonnement_garde.sql', import.meta.url), 'utf8');
   const old = new PGlite();
   await old.exec(MOCK);
   await old.exec(fixture);
@@ -514,6 +515,7 @@ test('migrations 003 à 025 : une base existante migrée est identique à schema
   await old.exec(mig23);
   await old.exec(mig24);
   await old.exec(mig25);
+  await old.exec(mig26);
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2`)).rows,
@@ -1485,12 +1487,13 @@ test('effacement : simulation d’abord, justificatifs avant, tout l’espace et
   await as(X1, () => q(`select public.propose_auto_accept(7)`));
   const rhythm = (await as(X1, () => q(`select public.propose_custody(date_trunc('week', current_date)::date, '1111111', '18:00') as id`))).rows[0].id;
   await as(X2, () => q(`select public.answer_custody($1, 'accepted')`, [rhythm]));
+  await as(X2, () => q(`select public.create_custody_link('Mamie')`));
 
   const erase = (mail, ok) => q(`select * from private.erase_household($1, $2)`, [mail, ok]).then((r) => Object.fromEntries(r.rows.map((x) => [x.element, x.valeur])));
   const tables = (await q(`select table_schema || '.' || table_name as t from information_schema.columns where column_name = 'household_id' and table_schema in ('public', 'private')`)).rows.map((r) => r.t);
   const count = async (neg) => { const o = {}; for (const t of tables) o[t] = (await q(`select count(*)::int as n from ${t} where household_id ${neg ? '<>' : '='} $1`, [h])).rows[0].n; return o; };
   const [mine, others] = [await count(false), await count(true)];
-  assert.ok(mine['public.custody_requests'] === 1 && mine['public.custody_answers'] === 1);
+  assert.ok(mine['public.custody_requests'] === 1 && mine['public.custody_answers'] === 1 && mine['private.custody_links'] === 1);
   assert.ok(mine['public.entries'] === 2 && mine['public.threads'] === 2 && others['public.entries'] > 0);
 
   await rejects(as(X1, () => q(`select * from private.erase_household('x1@ex.fr', true)`)), /permission denied/);
@@ -1835,4 +1838,76 @@ test('garde : rappel par e-mail et notification, à l’autre parent puis à cel
   await as(G4, () => q(`select public.answer_custody($1,'accepted')`, [r]));
   assert.deepEqual(await push(G3), { title: 'Agenda de garde', body: 'Gwen a accepté votre demande de garde.', to: 'garde' });
   assert.equal(await push(G4), null); assert.deepEqual(await due('25 hours', [G3, G4]), []);
+});
+
+test('abonnement : un lien par personne, visible des deux, coupé par son auteur, lu par la seule fonction serveur', async () => {
+  const id = (n) => `00000000-0000-4000-8000-000000c0de${n}`;
+  const [L1, L2, ADM] = [id(85), id(86), id(87)];
+  Object.assign(EMAIL, { [L1]: 'l1@ex.fr', [L2]: 'l2@ex.fr', [ADM]: 'ladm@ex.fr' });
+  await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,'l1@ex.fr',now()), ($2,'l2@ex.fr',now()), ($3,'ladm@ex.fr',now())`, [L1, L2, ADM]);
+  await q(`insert into private.admins (user_id) values ($1)`, [ADM]);
+  const h = (await as(L1, () => q(`select public.create_household('Liens','Léa','l2@ex.fr') as id`))).rows[0].id;
+  const create = (who, label, o) => as(who, () => q(`select public.create_custody_link($1) as t`, [label]), o).then((r) => r.rows[0].t);
+  const links = (who, o) => as(who, () => q(`select * from public.custody_links()`), o).then((r) => r.rows);
+  const revoke = (who, l, o) => as(who, () => q(`select public.revoke_custody_link($1)`, [l]), o);
+  const feed = async (t) => { await q('set role service_role'); try { return (await q(`select public.custody_feed($1) as f`, [t])).rows[0].f; } finally { await q('reset role'); } };
+
+  await rejects(create(L1, 'Seule'), /partner_missing/);
+  await as(L2, () => q(`select public.accept_invitation($1, 'Luc')`, [h]));
+  for (const bad of ['', '   ', 'x'.repeat(41), null]) await rejects(create(L1, bad), /bad_link_label/);
+  await rejects(create(L1, 'x', { aal: 'aal1' }), /mfa_required/); await rejects(create(E, 'x'), /not_a_member/);
+  const t1 = await create(L1, ' Mamie '); const t2 = await create(L2, 'Mon téléphone');
+  assert.match(t1, /^[0-9a-f]{64}$/); assert.notEqual(t1, t2);
+
+  // Le secret n'est gardé nulle part, et personne d'autre que la fonction serveur ne lit par un lien.
+  const kept = (await q(`select to_jsonb(l)::text as j from private.custody_links l where household_id = $1`, [h])).rows.map((r) => r.j).join();
+  assert.ok(!kept.includes(t1) && !kept.includes(t2));
+  await rejects(as(L1, () => q(`select public.custody_feed($1)`, [t1])), /permission denied/);
+  await q('set role anon'); try { await rejects(q(`select public.custody_feed($1)`, [t1]), /permission denied/); await rejects(q(`select * from public.custody_links()`), /permission denied/); } finally { await q('reset role'); }
+  await rejects(as(L1, () => q(`select * from private.custody_links`)), /permission denied/);
+
+  // Les deux parents voient les deux liens ; un autre espace, aucun des leurs.
+  assert.deepEqual((await links(L1)).map((l) => [l.label, l.author, l.last_used_at]), [['Mamie', L1, null], ['Mon téléphone', L2, null]]);
+  assert.equal((await links(L2)).length, 2); assert.equal((await links(C)).length, 0); await rejects(links(L1, { aal: 'aal1' }), /mfa_required/);
+
+  // Vide sans rythme, puis exactement l'agenda de l'application, changement compris.
+  assert.deepEqual((await feed(t1)).stays, []);
+  const seen = (await links(L2))[0].last_used_at; assert.ok(seen);
+  await feed(t1); assert.deepEqual((await links(L2))[0].last_used_at, seen);                      // une écriture par heure
+  const d = async (n) => (await q(`select to_char(date_trunc('week', current_date)::date + $1::int, 'YYYY-MM-DD') as d`, [n])).rows[0].d;
+  const yes = (r) => as(L2, () => q(`select public.answer_custody($1, 'accepted')`, [r]));
+  const ask = (sql, p) => as(L1, () => q(sql, p)).then((r) => r.rows[0].id);
+  await yes(await ask(`select public.propose_custody($1::date, '11111112222222', '18:30', 'motif secret') as id`, [await d(0)]));
+  await yes(await ask(`select public.request_custody_change($1::date, $2::date, 2::smallint, null, null, 'motif secret') as id`, [await d(16), await d(18)]));
+  await ask(`select public.request_custody_change($1::date, $2::date, 2::smallint) as id`, [await d(30), await d(32)]);   // sans réponse : invisible
+  await yes(await ask(`select public.propose_custody($1::date, '2222111', '09:00') as id`, [await d(70)]));
+  const f = await feed(t2);
+  const { buildCustody, handovers, addDays } = await import('../agenda.js');
+  const rows = async (t) => (await as(L1, () => q(`select to_jsonb(x) as j from public.${t} x`))).rows.map((r) => r.j);
+  const c = buildCustody(await rows('custody_requests'), await rows('custody_answers'));
+  const last = f.stays.at(-1).end_on;
+  assert.deepEqual(f.stays.slice(1).map((s) => [s.start_on, s.start_time, s.who]), handovers(c, await d(0), last).map((x) => [x.on, x.time, x.to === 1 ? 'Léa' : 'Luc']));
+  assert.deepEqual([f.stays[0].start_on, f.stays[0].start_time, f.stays[0].who], [await d(0), '18:30', 'Léa']);
+  f.stays.slice(1).forEach((s, i) => assert.deepEqual([f.stays[i].end_on, f.stays[i].end_time], [s.start_on, s.start_time]));
+  assert.ok(f.stays.some((s) => s.start_time === '09:00') && last > addDays(await d(0), 330));
+  assert.ok(!JSON.stringify(f).match(/motif|ex\.fr|Liens|Mamie/) && !JSON.stringify(f).includes(h));   // rien de plus que nécessaire
+
+  // L'administrateur : des nombres seulement.
+  await rejects(as(L1, () => q(`select public.admin_custody()`)), /not_admin/); await rejects(as(ADM, () => q(`select public.admin_custody()`), { aal: 'aal1' }), /not_admin|mfa/);
+  const adm = (await as(ADM, () => q(`select public.admin_custody() as a`))).rows[0].a;
+  const { last_read, ...space } = adm.spaces[h];
+  assert.deepEqual(space, { active: true, requests: 4, pending: 1, links: 2 }); assert.ok(last_read);
+  assert.ok(adm.active >= 1 && adm.links >= 2 && adm.read >= 2); assert.ok(!JSON.stringify(adm).match(/motif|Mamie|Léa|@/));
+
+  // Couper : seulement les siens, une seule fois, même dans un espace fermé.
+  const [mamie] = await links(L1);
+  await rejects(revoke(L2, mamie.id), /unknown_custody_link/); await rejects(revoke(L1, mamie.id, { aal: 'aal1' }), /mfa_required/);
+  await q(`update public.households set ended_at = now(), ended_net = 0 where id = $1`, [h]);
+  await rejects(create(L1, 'Fermé'), /space_ended/);
+  await revoke(L1, mamie.id); await rejects(revoke(L1, mamie.id), /unknown_custody_link/);
+  assert.equal(await feed(t1), null); assert.ok(await feed(t2)); assert.equal(await feed(null), null); assert.equal(await feed('0'.repeat(64)), null);
+  assert.equal((await links(L1)).length, 1);
+  await q(`update public.households set ended_at = null, ended_net = null where id = $1`, [h]);
+  for (let i = 0; i < 10; i++) await create(L1, `Lien ${i}`);
+  await rejects(create(L1, 'Onzième'), /custody_too_many_links/);
 });

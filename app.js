@@ -153,6 +153,9 @@ const ERR = {
   custody_changed: 'L’agenda de ces jours-là a changé depuis cette demande. Il faut en faire une nouvelle.',
   custody_too_late: 'Cette demande est trop ancienne pour être acceptée. Il faut en faire une nouvelle.',
   custody_too_many: 'Vous avez déjà 20 demandes en attente. Retirez-en, ou attendez une réponse.',
+  bad_link_label: 'Indiquez pour qui est ce lien, en 40 caractères au plus.',
+  custody_too_many_links: 'Vous avez déjà 10 liens actifs. Coupez-en un avant d’en créer un autre.',
+  unknown_custody_link: 'Ce lien est déjà coupé. Actualisez la page.',
   unknown_custody_request: 'Cette demande est introuvable. Actualisez la page.',
 };
 function errText(e) {
@@ -186,6 +189,7 @@ const S = {
   shareRules: [], sharesAvailable: false,
   // Agenda de garde (migration 025) : demandes et réponses ; `custody` en est déduit (agenda.js).
   custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false,
+  custodyLinks: null,                            // liens d'abonnement (migration 026) ; null : pas proposés
   // Remboursements par un tiers (migration 011) : colonne entries.refund_of.
   refundsAvailable: false,
   // Accord avant de dépenser (migration 012) : colonne entries.agreement_id.
@@ -309,7 +313,7 @@ function teardown() {
     tab: 'home', part: 'rules', filter: 'all', sheet: null, draft: null, flash: null, invites: [], invitation: null, lastSync: null,
     threads: [], posts: [], tview: null, ddigest: null, qfilter: 'open', qcat: LS.get('qcat', ''), child: LS.get('child', ''), compose: {}, threadsAvailable: true,
     recurrences: [], recurrencesAvailable: false,
-    custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false,
+    custodyRequests: [], custodyAnswers: [], custodyAvailable: false, custody: null, custodyMonth: null, custodyForm: null, custodyAll: false, custodyLinks: null,
     household: null, hevents: [], rulesAvailable: false, cevents: [], closuresAvailable: false, closureSel: null,
   });
 }
@@ -446,6 +450,9 @@ async function fetchCustody() {
     const answers = await fetchAll('custody_answers');
     const requests = await fetchAll('custody_requests');
     Object.assign(S, { custodyRequests: requests, custodyAnswers: answers, custodyAvailable: true });
+    // Liens d'abonnement : jamais gardés hors ligne. Une panne passagère ne vide pas la liste.
+    const { data: links, error } = await S.sb.rpc('custody_links');
+    if (!error) S.custodyLinks = links; else if (error.code === 'PGRST202') S.custodyLinks = null;
   } catch (e) {
     if (!missingTable(e)) throw e;
     Object.assign(S, { custodyRequests: [], custodyAnswers: [], custodyAvailable: false });
@@ -2283,7 +2290,57 @@ function viewCustody() {
     waiting.map(custodyCallout),
     started ? h('div', { class: 'custody-cols' },
       h('div', { class: 'stack' }, h('section', { class: 'panel' }, custodyNow()), custodyMonth()),
-      h('div', { class: 'stack' }, rhythmPanel(), custodyHistory())) : [rhythmPanel(), custodyHistory()]);
+      h('div', { class: 'stack' }, rhythmPanel(), linksPanel(), custodyHistory())) : [rhythmPanel(), custodyHistory()]);
+}
+
+// -- l'agenda dans un calendrier (migration 026) : un lien d'abonnement par personne, en lecture seule.
+function linksPanel() {
+  if (!S.custodyLinks) return null;
+  return h('section', { class: 'panel custody-links' }, h('h2', {}, 'Dans votre calendrier'),
+    h('p', { class: 'muted small' }, 'Suivez l’agenda depuis le calendrier de votre téléphone, ou partagez-le en lecture seule avec un proche ou une nounou. Il se met à jour tout seul.'),
+    S.custodyLinks.length ? h('ul', { class: 'plain' }, S.custodyLinks.map((l) => h('li', {},
+      h('div', {}, h('strong', {}, l.label),
+        h('p', { class: 'muted small' }, `Créé par ${whoIs(l.author)} le ${fmtStamp(l.created_at)}. ${l.last_used_at ? `Dernière lecture le ${fmtStamp(l.last_used_at)}.` : 'Pas encore utilisé.'}`)),
+      l.author === S.user.id ? h('button', { type: 'button', class: 'btn', disabled: S.busy, 'aria-label': `Couper le lien « ${l.label} »`, onclick: () => {
+        if (!confirm(`Couper le lien « ${l.label} » ? Les calendriers qui l’utilisent ne seront plus mis à jour.`)) return;
+        busy(async () => {
+          const { error } = await S.sb.rpc('revoke_custody_link', { p_link: l.id });
+          await refreshData();
+          if (error) return flash('err', errText(error));
+          flash('ok', 'Lien coupé.');
+        });
+      } }, 'Couper') : null))) : null,
+    locked() ? null : btn('Créer un lien', () => { S.sheet = { type: 'custody-link', label: '', url: null }; render(); }, 'btn'));
+}
+function custodyLinkSheet() {
+  const f = S.sheet;
+  if (!f.url) {
+    return sheetWrap(h('h2', {}, 'Créer un lien vers l’agenda'),
+      h('p', {}, `Toute personne qui a ce lien voit les jours de garde et vos deux prénoms, sans se connecter. Elle ne voit ni les demandes, ni leurs motifs, ni les dépenses, et ne peut rien modifier. ${other().display_name} verra que ce lien existe.`),
+      h('form', { class: 'stack', onsubmit: (ev) => {
+        ev.preventDefault();
+        busy(async () => {
+          const { data, error } = await S.sb.rpc('create_custody_link', { p_label: f.label });
+          if (error) return flash('err', errText(error));
+          f.url = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/agenda/${data}.ics`;
+          await refreshData();
+        });
+      } },
+      field('Pour qui ?', h('input', { name: 'label', 'data-keep': 'cl-label', required: true, maxlength: 40, autofocus: true, value: f.label, placeholder: 'Mon téléphone, Mamie…', oninput: (ev) => { f.label = ev.target.value; } }),
+        'Un lien par personne : vous pourrez couper l’un sans toucher aux autres.'),
+      h('button', { class: 'btn primary', disabled: S.busy }, 'Créer le lien')));
+  }
+  const webcal = f.url.replace(/^https:/, 'webcal:');
+  return sheetWrap(h('h2', {}, `Lien pour « ${f.label.trim()} »`),
+    h('p', { class: 'warn' }, 'Copiez-le ou ajoutez-le maintenant : il ne sera plus affiché.'),
+    h('p', { class: 'link-box' }, f.url),
+    h('div', { class: 'stack' },
+      h('a', { class: 'btn primary', href: webcal }, 'Ajouter à ce calendrier (iPhone, Mac)'),
+      h('a', { class: 'btn', href: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`, target: '_blank', rel: 'noopener noreferrer' }, 'Ajouter à Google Agenda'),
+      copyBtn(f.url, 'Copier le lien'),
+      navigator.share ? btn('Envoyer le lien', async () => { try { await navigator.share({ text: `L’agenda de garde des enfants, à ajouter comme abonnement dans votre calendrier : ${f.url}` }); } catch { /* partage annulé */ } }) : null),
+    h('p', { class: 'hint' }, 'Google Agenda : à faire depuis un ordinateur ; le calendrier apparaît ensuite sur le téléphone. Dans une autre application, cherchez « S’abonner à un calendrier » ou « Ajouter à partir de l’URL », et non « Importer ».'),
+    h('p', { class: 'hint' }, 'C’est votre calendrier qui décide quand il se met à jour : quelques heures en général, parfois plus d’un jour avec Google. Pour un changement de dernière minute, fiez-vous à l’application.'));
 }
 // Réglages → Nos règles : un rappel, et le chemin vers l'agenda.
 function custodyPanel() {
@@ -3110,6 +3167,7 @@ function sheetView() {
   if (S.sheet.type === 'pension-pay') return pensionPaySheet();
   if (S.sheet.type === 'pension-months') return pensionMonthsSheet();
   if (S.sheet.type === 'custody-change') return custodyChangeSheet();
+  if (S.sheet.type === 'custody-link') return custodyLinkSheet();
   if (S.sheet.type === 'custody-refuse') return custodyRefuseSheet();
   if (S.sheet.type === 'thread') return threadSheet();
   if (S.sheet.type === 'new-thread') return newThreadSheet();
@@ -3826,7 +3884,7 @@ addEventListener('resize', () => { if (S.tour) render(); });
 const RUN = uuid();                      // les étapes d'avant un rechargement ne sont plus connues
 const trail = { steps: [], at: -1, moving: false };
 // Étapes où l'on ne revient pas une fois terminées (formulaires) : la suivante les remplace.
-const ONCE = ['review', 'void', 'new-thread', 'rec-edit', 'pension-pay', 'review-all', 'import', 'invite', 'welcome', 'custody-change', 'custody-refuse'];
+const ONCE = ['review', 'void', 'new-thread', 'rec-edit', 'pension-pay', 'review-all', 'import', 'invite', 'welcome', 'custody-change', 'custody-refuse', 'custody-link'];
 function currentStep() {
   if (S.screen === 'mfa-enroll' && S.ctx.returnTo) return { key: 'mfa-enroll', once: true };
   if (S.screen !== 'main') return { key: 'out', out: true };

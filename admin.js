@@ -72,10 +72,10 @@ async function route() {
   A.factor = data; A.screen = 'enroll';
 }
 async function load() {
-  const [o, s, l, b] = await Promise.all([sb.rpc('admin_overview'), sb.rpc('admin_spaces', { p_search: A.search }), sb.rpc('admin_lone_accounts'), sb.rpc('admin_backup')]);
+  const [o, s, l, b, c] = await Promise.all([sb.rpc('admin_overview'), sb.rpc('admin_spaces', { p_search: A.search }), sb.rpc('admin_lone_accounts'), sb.rpc('admin_backup'), sb.rpc('admin_custody')]);
   const error = o.error || s.error || l.error;
   if (error) { A.data = null; A.screen = String(error.message).includes('not_admin') ? 'denied' : 'error'; fail(error); return; }
-  A.data = { overview: o.data, spaces: s.data, lone: l.data, backup: b.error ? null : b.data, at: new Date() };   // null : migration 023 pas passée
+  A.data = { overview: o.data, spaces: s.data, lone: l.data, backup: b.error ? null : b.data, custody: c.error ? null : c.data, at: new Date() };   // null : migration 023 (026 pour la garde) pas passée
   if (A.space) A.space = s.data.rows.find((x) => x.id === A.space.id) || null;
   A.screen = A.space ? 'space' : 'main';
   followBackup();
@@ -202,6 +202,13 @@ const ASK = {
 const doneNote = () => (A.done ? h('p', { class: 'adm-ok', role: 'status' }, A.done) : null);
 const asking = () => (A.ask ? ask(ASK[A.ask[0]](A.space, A.ask[1])) : null);
 
+// Des nombres seulement : ni jours de garde, ni motifs, ni noms donnés aux liens.
+function custodyText(c) {
+  if (!c) return 'Pas utilisé';
+  const s = (n) => (n > 1 ? 's' : '');
+  return `${c.active ? 'Rythme en place' : 'Pas encore de rythme accepté'}, ${nb(c.requests)} demande${s(c.requests)}${c.pending ? ` dont ${nb(c.pending)} en attente` : ''}, ${nb(c.links)} lien${s(c.links)} de calendrier actif${s(c.links)}${c.last_read ? ` (dernière lecture le ${stamp(c.last_read)})` : ''}`;
+}
+
 function viewSpace() {
   const s = A.space;
   const ready = s.erase_after && new Date(s.erase_after) <= new Date();
@@ -212,6 +219,7 @@ function viewSpace() {
       ['État', s.erase_after ? `Suspendu, effacement ${ready ? 'possible depuis' : 'prévu à partir'} ${ready ? 'le' : 'du'} ${day(s.erase_after)}` : s.suspended_at ? `Suspendu depuis le ${day(s.suspended_at)}` : status(s)],
       ['Créé le', day(s.created_at)], ['Dernière activité', day(s.last_activity)],
       ['Contenu', `${nb(s.entries)} écritures, ${nb(s.threads)} échanges, ${nb(s.files)} justificatifs`],
+      A.data.custody ? ['Agenda de garde', custodyText(A.data.custody.spaces[s.id])] : null,
       s.invited ? ['Personne invitée', s.invited] : null].filter(Boolean).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))))),
     A.ask ? h('section', { class: 'panel' }, asking()) : [
       h('section', { class: 'panel stack' }, h('h2', {}, 'Dépanner'),
@@ -278,7 +286,8 @@ function viewMain() {
       tile(nb(o.active), 'espaces actifs', 'sur 30 jours'),
       tile(size(o.bytes), 'de justificatifs', `${nb(o.files)} fichiers`),
       tile(nb(o.invitations + o.reminders), 'e-mails sur 30 jours', `${nb(o.invitations)} invitations, ${nb(o.reminders)} rappels. Codes de connexion non comptés.`),
-      tile(nb(o.pushes), 'notifications', 'sur 30 jours'))),
+      tile(nb(o.pushes), 'notifications', 'sur 30 jours'),
+      A.data.custody ? tile(nb(A.data.custody.active), `agenda${A.data.custody.active > 1 ? 's' : ''} de garde`, `${nb(A.data.custody.links)} liens de calendrier, dont ${nb(A.data.custody.read)} lus sur 7 jours`) : null)),
 
     viewBackup(A.data.backup),
 
@@ -310,7 +319,7 @@ function viewMain() {
 
     h('details', { class: 'panel' }, h('summary', {}, 'Journal de l’administration'),
       h('ul', {}, o.journal.map((j) => h('li', {}, `${stamp(j.at)} : ${j.action}`)))),
-    h('p', { class: 'muted small' }, 'Cette page n’affiche ni les dépenses, ni les montants, ni les échanges, ni les prénoms.'));
+    h('p', { class: 'muted small' }, 'Cette page n’affiche ni les dépenses, ni les montants, ni les échanges, ni les jours de garde, ni les prénoms.'));
 }
 
 function render() { root.replaceChildren(screens[A.screen]()); root.querySelector('[autofocus]')?.focus(); }
