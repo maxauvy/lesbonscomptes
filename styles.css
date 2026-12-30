@@ -568,8 +568,9 @@ details.more[open] > * + * { margin-top: 1rem; }
 .share-line { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 7.5rem; gap: .6rem; align-items: center; margin-top: .5rem; }
 .share-line .small { overflow-wrap: anywhere; }
 @media (max-width: 359px) { .share-line { grid-template-columns: minmax(0, 1fr) 4.4rem 5.4rem; gap: .4rem; } }
-.two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
-@media (max-width: 359px) { .two-cols { grid-template-columns: 1fr; } }
+/* Côte à côte tant que le contenu tient, sinon l'un sous l'autre (police large, texte agrandi). */
+.two-cols { display: flex; flex-wrap: wrap; gap: .75rem; }
+.two-cols > * { flex: 1 1 8rem; }
 
 /* Case à cocher sur une ligne (« Me le reproposer chaque mois ») */
 .check-row { display: flex; gap: .65rem; align-items: flex-start; cursor: pointer; }

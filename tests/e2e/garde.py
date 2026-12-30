@@ -171,8 +171,15 @@ with sync_playwright() as p:
     shot('73-barre-accueil'); g.click('nav [data-tab=custody]'); assert g.inner_text('h1') == 'Agenda de garde' and g.get_attribute('nav [data-tab=custody]', 'aria-current') == 'page'; shot('74-barre-agenda')
     g.click('header [data-tab=settings]'); assert g.inner_text('h1') == 'Réglages' and g.get_attribute('header [data-tab=settings]', 'aria-current') == 'page' and g.locator('nav .on').count() == 0; shot('75-barre-reglages')
     g.go_back(); g.wait_for_selector('nav [data-tab=custody].on')
-    for w in (320, 360):
-        g.set_viewport_size({'width': w, 'height': 640}); assert overflow() == 0 and g.locator('header [data-tab=settings]').bounding_box()['height'] >= 44; shot(f'76-barre-{w}')
+    # Aussi avec des lettres larges : les polices changent d'un appareil à l'autre
+    wide = "e => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + .5 }"
+    for ls in ('normal', '.08em'):
+        g.evaluate("(l) => { const s = new CSSStyleSheet(); s.replaceSync(l === 'normal' ? '' : `* { font-family: Verdana, 'DejaVu Sans', sans-serif !important; letter-spacing: ${l} !important }`); document.adoptedStyleSheets = [s]; }", ls)
+        for w in (320, 360):
+            g.set_viewport_size({'width': w, 'height': 640}); assert overflow() == 0, (w, ls, overflow(), g.evaluate(f"[...document.querySelectorAll('body *')].filter({wide}).map((e) => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)).slice(-6)"))
+            size = g.locator('header [data-tab=settings]').bounding_box(); assert size['height'] >= 44, (w, ls, size)
+            if ls == 'normal': shot(f'76-barre-{w}')
+    g.evaluate('document.adoptedStyleSheets = []')
     g.set_viewport_size({'width': 1440, 'height': 900}); g.wait_for_selector('.rail'); assert bar() == ['Accueil', 'Dépenses', 'Ajouter', 'Échanges', 'Agenda', 'Réglages'] and g.locator('[data-tab=settings]').count() == 1, bar()
     g.set_viewport_size({'width': 390, 'height': 844})
 
