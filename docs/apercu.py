@@ -36,7 +36,7 @@ with sync_playwright() as p:
         page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
 
     def logout():
-        page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+        page.click('[data-tab=settings]'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
     def add(amount, desc, cat):
         page.click('nav .tab-add'); page.fill('input[name=amount]', amount); page.fill('input[name=desc]', desc)
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     page.click('.sheet button:has-text("Demander l’accord")'); page.wait_for_selector('.chat-sheet'); page.click('.chat-head .back')
     logout()
     # Le rythme de garde : Camille le propose, Julien l'accepte
-    login('camille@ex.fr', False); page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Nos règles")'); page.click('button:has-text("Définir le rythme de garde")')
+    login('camille@ex.fr', False); page.click('[data-tab=settings]'); page.click('.set-seg button:has-text("Nos règles")'); page.click('button:has-text("Définir le rythme de garde")')
     page.fill('input[name=from]', page.evaluate("new Date().toLocaleDateString('sv')")); page.locator('input[name=from]').blur()     # ramené au lundi de cette semaine
     page.click('.custody-rhythm button:has-text("Proposer à Julien")'); page.wait_for_selector('.banner.ok'); logout()
     login('julien@ex.fr', False); page.click('.custody-callout button:has-text("Accepter")'); page.wait_for_selector('.custody-card'); logout()

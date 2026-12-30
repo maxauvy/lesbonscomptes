@@ -17,7 +17,7 @@ import { makeZip } from './zip.js';
 import { statementDocument, discussionsDocument, custodyDocument } from './releve.js';
 
 // Version de ce code : le même numéro que dans sw.js (vérifié par npm test).
-const VERSION = 27;
+const VERSION = 28;
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
 const SOURCE_URL = CONFIG.SOURCE_URL || 'https://github.com/maxauvy/lesbonscomptes';
@@ -2145,7 +2145,7 @@ function custodyNow() {
   const w = whereText();
   return h('div', { class: 'custody-now' }, w.slot ? avatar(memberAt(w.slot)) : null, h('div', {}, h('strong', {}, w.title), h('p', { class: 'muted small' }, w.sub)));
 }
-// Tant qu'aucun rythme n'est accepté, l'accueil dit que l'agenda existe : sur téléphone, il n'est pas dans le menu.
+// Tant qu'aucun rythme n'est accepté, l'accueil explique à quoi sert l'agenda.
 function custodyStart() {
   if (locked() || isInviteePending()) return null;
   const mine = S.custody.pending.find((r) => r.kind === 'rhythm');
@@ -2154,7 +2154,7 @@ function custodyStart() {
   return h('section', { class: 'panel custody-start' }, h('h2', { class: 'sec-head' }, icon('calendar', 20), ' Agenda de garde'),
     h('p', {}, mine ? `Votre proposition de rythme attend la réponse ${deName(other().display_name)}.` : 'Chez qui sont les enfants, et quand ? Fixez le rythme à deux, puis demandez un changement quand il le faut.'),
     btn(mine ? 'Voir l’agenda' : 'Définir le rythme de garde', () => goTab('custody'), 'btn'),
-    mine ? null : btn('Ne plus proposer', () => { LS.set('custodyHidden', true); flash('ok', 'C’est noté. L’agenda reste dans Réglages, « Nos règles ».'); render(); }, 'btn link'));
+    mine ? null : btn('Ne plus proposer', () => { LS.set('custodyHidden', true); flash('ok', 'C’est noté. L’agenda reste dans le menu.'); render(); }, 'btn link'));
 }
 function custodyCard() {
   if (!custodyOn()) return null;
@@ -3263,7 +3263,7 @@ function viewSettings() {
       h('p', { class: 'muted small' }, 'Dernière synchronisation : ' + (S.lastSync ? S.lastSync.toLocaleTimeString('fr-FR') : 'jamais')),
     ],
   }[part];
-  return h('div', { class: 'stack settings' }, isWide() ? h('h1', { class: 'page-title' }, 'Réglages') : null,
+  return h('div', { class: 'stack settings' }, h('h1', { class: 'page-title' }, 'Réglages'),
     h('div', { class: 'seg set-seg', role: 'group', 'aria-label': 'Parties des réglages' }, PARTS.map(([k, label]) =>
       h('button', { type: 'button', class: k === part ? 'on' : '', 'aria-pressed': String(k === part), onclick: () => { S.part = k; render(); } }, label))),
     view());
@@ -3877,8 +3877,8 @@ function viewMain() {
   const tabs = [['home', 'Accueil', todo, 'home'], ['journal', 'Dépenses', 0, 'list'], ['add'], ['questions', 'Échanges', S.tview?.myTurnCount, 'chat'], ['settings', 'Réglages', 0, 'gear']].filter(([k]) => k !== 'add' || !locked());
   const adding = S.tab === 'add';
   const wide = isWide();
-  // Sur ordinateur, le menu a la place d'un bouton de plus ; sur téléphone, l'agenda s'ouvre depuis l'accueil.
-  if (wide && custodyOn()) tabs.splice(tabs.length - 1, 0, ['custody', 'Agenda', custodyWaiting().length, 'calendar']);
+  // Sur ordinateur, le menu a la place d'un bouton de plus ; sur téléphone, l'agenda prend celle des Réglages, ouverts par le prénom en haut.
+  if (custodyOn()) tabs.splice(tabs.length - 1, wide ? 0 : 1, ['custody', 'Agenda', custodyWaiting().length, 'calendar']);
   // Pendant un ajout, la version large garde les dépenses à côté du formulaire.
   const current = !adding ? S.tab : wide ? 'journal' : S.addFrom || 'journal';
   const VIEWS = { home: viewHome, journal: viewJournal, questions: viewQuestions, add: viewAdd, settings: viewSettings, custody: viewCustody };
@@ -3896,7 +3896,8 @@ function viewMain() {
   }
   // L'ajout s'affiche en plein écran : ni en-tête ni barre du bas, le bouton d'envoi est fixé en bas.
   return h('div', { class: `shell${adding ? ' adding' : ''}` },
-    adding ? null : h('header', { class: 'top' }, brand(), h('span', { class: 'who' }, S.me.display_name, avatar(S.me))),
+    adding ? null : h('header', { class: 'top' }, brand(), h('button', { type: 'button', 'data-tab': 'settings', class: `who${current === 'settings' ? ' on' : ''}`, 'aria-label': `Réglages (${S.me.display_name})`, 'aria-current': current === 'settings' ? 'page' : null, onclick: () => goTab('settings') },
+      icon('gear', 18), h('span', { class: 'who-name' }, S.me.display_name), avatar(S.me))),
     h('main', { class: 'content' }, S.tab === 'home' ? updateNote() : null, VIEWS[S.tab]()),
     adding ? null : nav());
 }
@@ -3957,10 +3958,10 @@ function tourSteps() {
     { sel: '.tab-add', title: 'Noter une dépense', text: `Appuyez sur +, puis indiquez le montant et à quoi il correspond. ${o.display_name} n’aura plus qu’à valider. C’est aussi là que vous notez un remboursement.` },
     { sel: '.tabbar [data-tab=journal]', title: 'Les dépenses', text: `Vous retrouvez ici tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
     { sel: '.tabbar [data-tab=questions]', title: 'Les échanges', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? »), confier une tâche (« Peux-tu prendre rendez-vous ? ») ou demander un accord avant une grosse dépense, puis suivre la réponse.' },
-    custodyOn() ? { sel: isWide() ? '.tabbar [data-tab=custody]' : '.tabbar [data-tab=home]', title: 'L’agenda de garde', text: `${pending ? `Dès que ${o.display_name} vous aura rejoint, fixez` : 'Fixez'} à deux chez qui sont les enfants, vacances comprises. Un changement se demande, et ne compte que si l’autre l’accepte.${isWide() ? '' : ' L’agenda s’ouvre depuis l’accueil.'}` } : null,
-    { sel: '.tabbar [data-tab=settings]', title: 'Réglages', text: pending
+    custodyOn() ? { sel: '.tabbar [data-tab=custody]', title: 'L’agenda de garde', text: `${pending ? `Dès que ${o.display_name} vous aura rejoint, fixez` : 'Fixez'} à deux chez qui sont les enfants, vacances comprises. Un changement se demande, et ne compte que si l’autre l’accepte.` } : null,
+    { sel: '[data-tab=settings]', title: 'Réglages', text: (isWide() ? '' : 'Votre prénom ouvre les réglages. ') + (pending
       ? `Vous pouvez y télécharger une sauvegarde chaque mois. Pour inviter ou relancer ${o.display_name}, le bouton est sur l’accueil.`
-      : 'Vous pouvez y télécharger une sauvegarde chaque mois et revoir cette visite.' },
+      : 'Vous pouvez y télécharger une sauvegarde chaque mois et revoir cette visite.') },
   ].filter((s) => s && (s.sel !== '.tab-add' || !locked()));
 }
 // ---------------------------------------------------------------- installation sur l'écran d'accueil
@@ -4141,6 +4142,8 @@ const SCREENS = {
   create: viewCreate, join: viewJoin, main: viewMain,
   boot: () => h('main', { class: 'boot' }, brand(), h('p', { class: 'muted' }, 'Chargement…')),
 };
+// Au doigt, donner le focus à ces champs ouvre leur sélecteur : une liste se rouvrait juste après le choix (iPhone).
+const opensPicker = (n) => matchMedia('(pointer: coarse)').matches && n.matches('select, input[type=date], input[type=time], input[type=month]');
 function render() {
   const y = window.scrollY;
   root.querySelectorAll('details[data-open]').forEach(noteOpen);
@@ -4148,7 +4151,7 @@ function render() {
   // Une réponse de l'autre parent peut arriver pendant qu'on écrit : le texte est
   // conservé dans S.compose (champs data-keep), on restaure ici focus et défilement.
   const a = document.activeElement;
-  const focusKey = a && root.contains(a) ? a.getAttribute('data-keep') : null;
+  const focusKey = a && root.contains(a) && !opensPicker(a) ? a.getAttribute('data-keep') : null;
   const sel = focusKey ? [a.selectionStart, a.selectionEnd] : null;
   const oldSheet = root.querySelector('.sheet');
   const sheetKey = oldSheet?.dataset.key;

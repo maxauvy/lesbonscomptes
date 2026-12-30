@@ -66,13 +66,13 @@ def main():
             page.fill('input[name=code]', '654321'); page.click('button:has-text("Activer")' if first else 'button:has-text("Valider")')
 
         def logout():
-            page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
+            page.click('[data-tab=settings]'); page.click('.set-seg button:has-text("Mon compte")'); page.click('button:has-text("Se déconnecter")'); page.wait_for_selector('input[name=email]')
 
         def relogin(email):
             logout(); login(email, False); page.wait_for_selector('nav.tabbar')
 
         def import_csv(path):
-            page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Documents")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest')
+            page.click('[data-tab=settings]'); page.click('.set-seg button:has-text("Documents")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest')
             page.set_input_files('input[type=file][accept*=csv]', path)
             page.wait_for_selector('.sheet'); page.click('.sheet button:has-text("Importer")')
             page.wait_for_selector('.banner.ok'); page.wait_for_timeout(300)
@@ -123,7 +123,7 @@ def main():
         page.click('nav button:has-text("Échanges")'); page.wait_for_selector('.item-btn'); shot('06-questions')
         page.locator('.item-btn').first.click(); page.wait_for_selector('.sheet .bubble'); shot('07-discussion')
         page.click('.sheet button.back')
-        page.click('nav button:has-text("Réglages")'); page.click('.set-seg button:has-text("Documents")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest'); shot('08-reglages')
+        page.click('[data-tab=settings]'); page.click('.set-seg button:has-text("Documents")'); page.evaluate("document.querySelector('details.verify').open = true"); page.wait_for_selector('.digest'); shot('08-reglages')
         page.click('.set-seg button:has-text("Mon compte")'); page.click('.seg button:has-text("Sombre")')
         page.click('nav button:has-text("Accueil")'); page.wait_for_selector('.balance'); shot('09-accueil-sombre')
         page.click('nav button:has-text("Dépenses")'); page.click('button:has-text("Tout")'); shot('10-depenses-sombre')

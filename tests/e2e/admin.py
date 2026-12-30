@@ -94,7 +94,7 @@ with sync_playwright() as p:
         assert g.locator('.tab-add, section.todo').count() == 0 and g.locator('button:text-is("Valider"), button:has-text("Tout valider"), button:has-text("Noter un remboursement")').count() == 0, g.inner_text('#app')
         g.click('nav button:has-text("Dépenses")'); w < 1080 and g.locator('.item-btn').first.click(); g.wait_for_selector('.closed-note:has-text("suspendu")'); g.keyboard.press('Escape')
         g.click('nav button:has-text("Échanges")'); assert g.locator('button:has-text("Poser une question")').count() == 0 and 'suspendu' in g.inner_text('#app')
-        g.click('nav button:has-text("Réglages")'); g.click('.set-seg button:has-text("Nos règles")'); assert g.locator('fieldset.rules[disabled]').count() == 1
+        g.click('[data-tab=settings]'); g.click('.set-seg button:has-text("Nos règles")'); assert g.locator('fieldset.rules[disabled]').count() == 1
         g.click('.set-seg button:has-text("Documents")'); assert g.locator('button:has-text("Sauvegarde")').count() > 0 and g.locator('text=Importer un CSV').count() == 0
         g.context.close()
     print('Espace suspendu OK')

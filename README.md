@@ -30,6 +30,7 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants e
 - **Échanges** : poser une question ou confier une tâche. « As-tu pris rendez-vous chez le médecin ? », « Peux-tu acheter les fournitures ? ». Une question peut aussi porter sur une dépense, pour demander une précision sans la contester. Les deux parents échangent dans un fil, mais seul celui qui a posé la question la marque comme répondue ou faite. Celui qui reçoit une tâche peut répondre « C'est fait » d'un geste. Questions et tâches se classent dans les mêmes catégories que les dépenses.
 - **À qui de jouer** : dans *Dépenses*, « À traiter » montre ce qui vous attend (à valider, ou à corriger après un « Pas d'accord »), « En attente » ce qui dépend de l'autre parent.
 - **Bilan** : dans *Dépenses*, « Bilan » montre les dépenses mois par mois (12 mois au plus), avec la part payée par chacun, et leur répartition par catégorie. Toucher un mois affiche ses catégories.
+- **Sur téléphone**, la barre du bas mène à l'accueil, aux dépenses, aux échanges et à l'agenda de garde. Les *Réglages* s'ouvrent en touchant votre prénom, en haut à droite.
 - **Sur ordinateur**, à partir de 1080 pixels de large, l'affichage change : menu à gauche, accueil en colonnes, dépenses en tableau (avec un filtre par catégorie). Un volet à droite montre la fiche, la conversation ou le formulaire d'ajout, sans quitter la liste. Dans une fenêtre plus étroite, on retrouve l'affichage du téléphone.
 - **Hors ligne**, les ajouts sont gardés sur le téléphone et partent au retour du réseau.
 
