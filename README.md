@@ -101,7 +101,7 @@ Ces deux valeurs sont publiques par conception. **Ne mettez jamais la clé `serv
 ### 5. Publier sur GitHub Pages
 1. Créez un dépôt GitHub et envoyez-y tous les fichiers de ce dossier (sans `node_modules`).
    Un dépôt **public** est sans risque : il ne contient aucune donnée, seulement le code et les deux valeurs publiques de l'étape 4. (Pages sur dépôt privé exige un abonnement payant.)
-2. **Settings → Pages → Deploy from a branch → `main` / `(root)`**. L'adresse sera de la forme `https://votre-nom.github.io/nom-du-depot/`.
+2. **Settings → Pages → Deploy from a branch → `main` / `(root)`**. L'adresse sera de la forme `https://votre-nom.github.io/nom-du-depot/`. Dans `index.html`, `apercu.html` et `donnees.html`, remplacez l'adresse des balises `og:url` et `og:image` par la vôtre : elles servent à l'aperçu affiché quand on partage le lien.
 3. **Authentication → URL Configuration** → *Site URL* = cette adresse, avec le `/` final (le logo des e-mails de code en dépend).
 
 ### 6. Activer les e-mails : invitation et rappels (5 minutes)
