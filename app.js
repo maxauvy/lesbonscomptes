@@ -17,7 +17,7 @@ import { makeZip } from './zip.js';
 import { statementDocument, discussionsDocument, custodyDocument } from './releve.js';
 
 // Version de ce code : le même numéro que dans sw.js (vérifié par npm test).
-const VERSION = 25;
+const VERSION = 26;
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
 const SOURCE_URL = CONFIG.SOURCE_URL || 'https://github.com/maxauvy/lesbonscomptes';
@@ -2486,15 +2486,24 @@ function custodyLinkSheet() {
         'Un lien par personne : vous pourrez couper l’un sans toucher aux autres.'),
       h('button', { class: 'btn primary', disabled: S.busy }, 'Créer le lien')));
   }
-  const webcal = f.url.replace(/^https:/, 'webcal:');
+  // Un calendrier abonné n'a qu'une couleur : deux calendriers pour en voir deux (migration 028).
+  const cals = f.single ? [{ name: 'Garde des enfants', url: f.url }]
+    : [S.me, other()].map((m) => ({ slot: m.slot, name: `Garde · chez ${m.display_name}`, url: f.url.replace(/\.ics$/, `-${m.slot}.ics`) }));
+  const webcal = (url) => url.replace(/^https:/, 'webcal:');
   return sheetWrap(h('h2', {}, `Lien pour « ${f.label.trim()} »`),
     h('p', { class: 'warn' }, 'Copiez-le ou ajoutez-le maintenant : il ne sera plus affiché.'),
-    h('p', { class: 'link-box' }, f.url),
-    h('div', { class: 'stack' },
-      h('a', { class: 'btn primary', href: webcal }, 'Ajouter à ce calendrier (iPhone, Mac)'),
-      h('a', { class: 'btn', href: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`, target: '_blank', rel: 'noopener noreferrer' }, 'Ajouter à Google Agenda'),
-      copyBtn(f.url, 'Copier le lien'),
-      navigator.share ? btn('Envoyer le lien', async () => { try { await navigator.share({ text: `L’agenda de garde des enfants, à ajouter comme abonnement dans votre calendrier : ${f.url}` }); } catch { /* partage annulé */ } }) : null),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Nombre de calendriers' }, [[false, 'Deux couleurs'], [true, 'Un seul calendrier']].map(([k, label]) =>
+      h('button', { type: 'button', class: !!f.single === k ? 'on' : '', 'aria-pressed': String(!!f.single === k), onclick: () => { f.single = k; render(); } }, label))),
+    f.single ? null : h('p', { class: 'muted small' }, 'Un calendrier abonné n’a qu’une couleur : ajoutez les deux.'),
+    cals.map((c) => h('section', { class: 'link-cal' },
+      h('h3', {}, c.slot ? h('span', { class: `cal-sw n${c.slot}` }) : null, c.name),
+      h('p', { class: 'link-box' }, c.url),
+      h('div', { class: 'stack' },
+        h('a', { class: 'btn primary', href: webcal(c.url), 'aria-label': `Ajouter « ${c.name} » à ce calendrier (iPhone, Mac)` }, 'Ajouter à ce calendrier (iPhone, Mac)'),
+        h('a', { class: 'btn', href: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal(c.url))}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Ajouter « ${c.name} » à Google Agenda` }, 'Ajouter à Google Agenda'),
+        copyBtn(c.url, 'Copier le lien')))),
+    navigator.share ? btn(f.single ? 'Envoyer le lien' : 'Envoyer les deux liens', async () => { try { await navigator.share({ text: `L’agenda de garde des enfants, à ajouter comme abonnement dans votre calendrier :\n${cals.map((c) => (f.single ? c.url : `${c.name} : ${c.url}`)).join('\n')}` }); } catch { /* partage annulé */ } }) : null,
+    f.single ? null : h('p', { class: 'hint' }, 'Si les couleurs ne sont pas celles de l’application, changez-les dans les réglages de votre calendrier. Couper ce lien coupe les deux calendriers.'),
     h('p', { class: 'hint' }, 'Google Agenda : à faire depuis un ordinateur ; le calendrier apparaît ensuite sur le téléphone. Dans une autre application, cherchez « S’abonner à un calendrier » ou « Ajouter à partir de l’URL », et non « Importer ».'),
     h('p', { class: 'hint' }, 'C’est votre calendrier qui décide quand il se met à jour : quelques heures en général, parfois plus d’un jour avec Google. Pour un changement de dernière minute, fiez-vous à l’application.'));
 }

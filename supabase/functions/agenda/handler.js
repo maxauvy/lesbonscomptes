@@ -1,8 +1,12 @@
 // L'agenda de garde au format iCalendar (RFC 5545), pour un calendrier abonné.
-//   GET …/functions/v1/agenda/SECRET.ics
+//   GET …/functions/v1/agenda/SECRET.ics      les deux parents
+//   GET …/functions/v1/agenda/SECRET-1.ics    seulement chez le parent 1 (ou 2) : un calendrier
+//                                             abonné n'a qu'une couleur, il en faut donc deux.
 // Lecture seule. Le secret de l'adresse est la seule autorisation : la base n'en
 // garde que l'empreinte, et ne rend rien pour un lien inconnu ou coupé.
-const PATH = /\/([0-9a-f]{64})(\.ics)?$/;
+const PATH = /\/([0-9a-f]{64})(?:-([12]))?(\.ics)?$/;
+// Les couleurs de l'application : un nom CSS (RFC 7986), et la valeur exacte que lisent les calendriers d'Apple.
+const COLORS = { 1: ['teal', '#13777A'], 2: ['goldenrod', '#E2A21F'] };
 
 /** Nouvelles clés (SUPABASE_SECRET_KEYS, JSON) ou ancienne (service_role). */
 export function serverKey(get) {
@@ -28,16 +32,18 @@ const PARIS = ['BEGIN:VTIMEZONE', 'TZID:Europe/Paris',
   'BEGIN:STANDARD', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'TZNAME:CET', 'DTSTART:19701025T030000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
   'END:VTIMEZONE'];
 
-/** feed : ce que rend public.custody_feed. Même agenda, même texte : l'empreinte (ETag) en dépend. */
-export function calendar(feed) {
+/** feed : ce que rend public.custody_feed ; slot : un seul parent (1 ou 2), ou rien pour les deux. Même agenda, même texte : l'empreinte (ETag) en dépend. */
+export function calendar(feed, slot = null) {
   const stamp = new Date(feed.updated_at).toISOString().replace(/[-:]|\.\d+/g, '');
-  const events = feed.stays.flatMap((s) => ['BEGIN:VEVENT',
+  const name = slot ? `Garde · chez ${feed.parents[slot]}` : 'Garde des enfants';
+  const color = slot ? [`COLOR:${COLORS[slot][0]}`, `X-APPLE-CALENDAR-COLOR:${COLORS[slot][1]}`] : [];
+  const events = feed.stays.filter((s) => !slot || s.slot === slot).flatMap((s) => ['BEGIN:VEVENT',
     `UID:garde-${s.start_on}-${feed.space}@lesbonscomptes`, `DTSTAMP:${stamp}`, `LAST-MODIFIED:${stamp}`, `SEQUENCE:${feed.version}`,
     `DTSTART;TZID=Europe/Paris:${local(s.start_on, s.start_time)}`, `DTEND;TZID=Europe/Paris:${local(s.end_on, s.end_time)}`,
     `SUMMARY:${escape(`Enfants chez ${s.who}`)}`,
     'TRANSP:TRANSPARENT', 'END:VEVENT']);                                  // n'occupe pas la personne abonnée
   return `${['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Les Bons Comptes//Agenda de garde//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    'NAME:Garde des enfants', 'X-WR-CALNAME:Garde des enfants', 'X-WR-TIMEZONE:Europe/Paris',
+    `NAME:${escape(name)}`, `X-WR-CALNAME:${escape(name)}`, ...color, 'X-WR-TIMEZONE:Europe/Paris',
     'REFRESH-INTERVAL;VALUE=DURATION:PT4H', 'X-PUBLISHED-TTL:PT4H', ...PARIS, ...events, 'END:VCALENDAR'].map(fold).join('\r\n')}\r\n`;
 }
 
@@ -47,7 +53,8 @@ const reply = (status, text, headers = {}) => new Response(text, { status, heade
 export async function handle(req, env, send = fetch) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'Lecture seule.', { allow: 'GET, HEAD' });
   if (!env.url || !env.key) return reply(500, 'Fonction non configurée.');
-  const token = new URL(req.url).pathname.match(PATH)?.[1];
+  const [, token, only] = new URL(req.url).pathname.match(PATH) || [];
+  const slot = Number(only) || null;
   if (!token) return reply(404, 'Lien inconnu.');
   const headers = { apikey: env.key, 'content-type': 'application/json' };
   if (env.key.startsWith('ey')) headers.authorization = `Bearer ${env.key}`;       // ancienne clé : un JWT
@@ -59,7 +66,9 @@ export async function handle(req, env, send = fetch) {
     feed = await r.json();
   } catch { return reply(503, 'Agenda momentanément indisponible.', { 'retry-after': '600' }); }
   if (!feed) return reply(404, 'Lien inconnu ou désactivé.');
-  const body = calendar(feed);
+  // Base pas encore à jour (migration 028) : une panne passagère, pas un agenda vide.
+  if (slot && !feed.parents?.[slot]) return reply(503, 'Agenda momentanément indisponible.', { 'retry-after': '600' });
+  const body = calendar(feed, slot);
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.encode(body)));
   const etag = `"${[...hash.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('')}"`;
   const cache = { etag, 'cache-control': 'private, no-cache', 'x-robots-tag': 'noindex' };

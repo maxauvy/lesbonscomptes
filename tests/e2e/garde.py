@@ -122,9 +122,14 @@ with sync_playwright() as p:
     # --- Lien d'abonnement : affiché une fois, vu des deux parents, coupé par son auteur seulement
     links = '.custody-links '; g.click(links + 'button:has-text("Créer un lien")')
     assert 'Julien verra que ce lien existe' in text('.sheet'); g.fill('.sheet input[name=label]', 'Mamie <i>'); g.click('.sheet button:has-text("Créer le lien")')
-    g.wait_for_selector('.link-box'); url = g.inner_text('.link-box'); assert url.endswith('/functions/v1/agenda/' + 'a1' * 32 + '.ics') and url.startswith('https://'), url
+    # Un calendrier par parent, chacun sa couleur ; ou un seul
+    g.wait_for_selector('.link-box'); urls = g.locator('.link-box').all_inner_texts(); assert [u[-6:] for u in urls] == ['-1.ics', '-2.ics'], urls
+    assert g.locator('.link-cal h3').all_inner_texts() == ['Garde · chez Camille', 'Garde · chez Julien'] and g.locator('.link-cal .cal-sw.n2').count() == 1
+    assert [a.get_attribute('href') for a in g.locator('.sheet a.primary').all()] == [u.replace('https:', 'webcal:') for u in urls]
+    shot('67-garde-lien', '.sheet'); assert overflow() == 0; g.click('.sheet button:has-text("Un seul calendrier")'); assert g.locator('.link-box').count() == 1
+    url = g.inner_text('.link-box'); assert url.endswith('/functions/v1/agenda/' + 'a1' * 32 + '.ics') and url.startswith('https://'), url
     assert g.get_attribute('.sheet a.primary', 'href') == url.replace('https:', 'webcal:') and 'calendar.google.com' in g.locator('.sheet a').nth(1).get_attribute('href')
-    shot('67-garde-lien', '.sheet'); assert overflow() == 0
+    shot('67-garde-lien-unique', '.sheet'); assert overflow() == 0
     g.keyboard.press('Escape'); g.wait_for_selector('.sheet', state='detached'); assert 'a1a1' not in g.content() and 'a1a1' not in g.evaluate('JSON.stringify(localStorage)').replace('custody_links', '')
     assert 'Mamie <i>' in text('.custody-links') and 'Pas encore utilisé' in text('.custody-links'); shot('68-garde-liens', '.custody-links')
     switch('julien@exemple.fr'); g.click('.custody-card button:has-text("Voir l’agenda")')
