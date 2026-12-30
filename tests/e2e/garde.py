@@ -44,7 +44,10 @@ with sync_playwright() as p:
     def overflow(): return g.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
 
     g.goto(BASE); login('camille@exemple.fr')
-    assert g.locator('.custody-card').count() == 0                               # rien tant qu'il n'y a pas de rythme
+    # Sans rythme : l'accueil propose l'agenda, et on peut écarter la carte sans perdre le chemin des Réglages
+    assert g.locator('.custody-card').count() == 0 and 'Chez qui sont les enfants' in text('.custody-start'); shot('59-garde-decouverte', '.custody-start')
+    g.click('.custody-start button:has-text("Définir le rythme")'); g.wait_for_selector('.custody-rhythm form'); g.click('nav button:has-text("Accueil")')
+    g.click('.custody-start button:has-text("Ne plus proposer")'); ok('C’est noté'); assert g.locator('.custody-start').count() == 0
 
     # --- Camille propose : semaine alternée, relais le vendredi, puis change un jour à la main
     g.click('nav button:has-text("Réglages")'); g.click('button:has-text("Définir le rythme de garde")')
@@ -62,6 +65,8 @@ with sync_playwright() as p:
     g.fill('input[name=reason]', 'Comme convenu'); shot('60-garde-rythme'); assert overflow() == 0
     g.click('button:has-text("Proposer à Julien")'); ok('Proposition envoyée')
     assert 'Votre demande, en attente' in text('.custody-callout') and g.locator('.cal').count() == 0
+
+    g.click('nav button:has-text("Accueil")'); assert 'attend la réponse de Julien' in text('.custody-start') and g.locator('.custody-start button').count() == 1
 
     # --- Julien refuse (raison exigée), Camille repropose, Julien accepte
     switch('julien@exemple.fr'); g.wait_for_selector('.custody-callout'); shot('61-garde-demande', '.custody-callout')

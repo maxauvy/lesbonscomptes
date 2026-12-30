@@ -2101,8 +2101,20 @@ function custodyNow() {
   const w = whereText();
   return h('div', { class: 'custody-now' }, w.slot ? avatar(memberAt(w.slot)) : null, h('div', {}, h('strong', {}, w.title), h('p', { class: 'muted small' }, w.sub)));
 }
+// Tant qu'aucun rythme n'est accepté, l'accueil dit que l'agenda existe : sur téléphone, il n'est pas dans le menu.
+function custodyStart() {
+  if (locked() || isInviteePending()) return null;
+  const mine = S.custody.pending.find((r) => r.kind === 'rhythm');
+  if (mine && mine.author !== S.user.id) return null;                  // la demande est déjà en haut de l'accueil
+  if (!mine && LS.get('custodyHidden', false)) return null;
+  return h('section', { class: 'panel custody-start' }, h('h2', { class: 'sec-head' }, icon('calendar', 20), ' Agenda de garde'),
+    h('p', {}, mine ? `Votre proposition de rythme attend la réponse ${deName(other().display_name)}.` : 'Chez qui sont les enfants, et quand ? Fixez le rythme à deux, puis demandez un changement quand il le faut.'),
+    btn(mine ? 'Voir l’agenda' : 'Définir le rythme de garde', () => goTab('custody'), 'btn'),
+    mine ? null : btn('Ne plus proposer', () => { LS.set('custodyHidden', true); flash('ok', 'C’est noté. L’agenda reste dans Réglages, « Nos règles ».'); render(); }, 'btn link'));
+}
 function custodyCard() {
-  if (!custodyOn() || !S.custody.rhythms.length) return null;
+  if (!custodyOn()) return null;
+  if (!S.custody.rhythms.length) return custodyStart();
   const monday = mondayOf(todayLocal());
   return h('section', { class: 'panel custody-card' }, h('h2', { class: 'sec-head' }, 'Agenda de garde'), custodyNow(),
     calendarTable([Array.from({ length: 7 }, (_, i) => addDays(monday, i))], null, false),
