@@ -73,6 +73,13 @@ code, .secret { font-family: ui-monospace, Menlo, Consolas, monospace; font-size
 .steps { padding-left: 1.2rem; } .qr { text-align: center; } .qr img { background: #fff; padding: 8px; border-radius: var(--r-sm); }
 .callout { background: var(--me-soft); color: var(--ink); border-radius: var(--r-md); padding: .8rem 1rem; }
 
+/* -- lancement : le logo au centre ; « Chargement… » seulement si l'attente se prolonge */
+.boot { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: .9rem; padding: 1.5rem; text-align: center; }
+.boot .brand { flex-direction: column; gap: .9rem; font-size: 1.5rem; }
+.boot .logo { width: 6rem; height: 6rem; }
+.boot p { margin: 0; animation: boot-wait .3s 1s both; }
+@keyframes boot-wait { from { opacity: 0; } }
+
 /* -- formulaires */
 .field { display: block; } .lbl { display: block; font-weight: 600; margin-bottom: .3rem; font-size: .92rem; }
 .hint { display: block; color: var(--muted); font-size: .85rem; margin-top: .3rem; }
@@ -160,6 +167,8 @@ input[type=file] { padding: .5rem; }
 .todo-actions { display: flex; gap: .5rem; padding: 0 1rem; }
 .todo-actions .btn { min-height: 2.8rem; border-radius: var(--r-md); padding-inline: .6rem; }
 .todo > .btn { margin-top: .6rem; }
+.auto-note { display: flex; align-items: flex-start; gap: .4rem; margin: 0; padding: 0 1rem .7rem; font-size: .85rem; color: var(--muted); }
+.auto-note .ic { flex-shrink: 0; margin-top: .2rem; }
 
 /* -- listes d'écritures */
 .list { list-style: none; padding: 0; margin: 0; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--lift); overflow: hidden; }
@@ -546,7 +555,7 @@ details.more[open] > * + * { margin-top: 1rem; }
 
 /* Relevé imprimable : choix de la période */
 .chips-row { display: flex; flex-wrap: wrap; gap: .4rem; }
-.share-note { display: flex; align-items: center; gap: .4rem; margin: 0; padding: 0 1rem .7rem; font-size: .85rem; font-weight: 600; color: var(--wait); } .share-note .ic { flex-shrink: 0; }
+.share-note { display: flex; align-items: center; gap: .4rem; margin: 0; padding: 0 1rem .7rem; font-size: .85rem; font-weight: 600; color: var(--wait); } .share-note .ic { margin-top: 0; }
 .shares-list li + li { margin-top: .3rem; }
 .share-line { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 7.5rem; gap: .6rem; align-items: center; margin-top: .5rem; }
 .share-line .small { overflow-wrap: anywhere; }
@@ -611,7 +620,7 @@ details.more[open] > * + * { margin-top: 1rem; }
   .home-cols .todo-card:not(.agreement-card) .todo-actions .btn { width: auto; min-height: 2.6rem; padding: .4rem .95rem; white-space: nowrap; }
   .latest-head { display: flex; justify-content: space-between; align-items: baseline; }
   .latest-head .btn { width: auto; min-height: 2rem; padding: 0; color: var(--me-text); }
-  .home-cols .todo-card .auto-note { order: 3; flex-basis: 100%; margin: 0; padding: 0 1rem .7rem; }
+  .home-cols .todo-card .auto-note { order: 3; flex-basis: 100%; }
   .cat-go { width: auto; min-height: 2rem; padding: 0; margin-bottom: .4rem; color: var(--me-text); }
 
   /* Dépenses : filtres sur une ligne, puis le tableau */
