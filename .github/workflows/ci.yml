@@ -36,6 +36,11 @@ jobs:
         run: for f in app.js admin.js ledger.js agenda.js releve.js zip.js sw.js config.js theme.js supabase/cles-push.mjs supabase/functions/*/*.js sauvegarde/*.mjs; do node --check "$f"; done
       - name: npm test (calculs, import CSV, 34 scénarios d'attaque sur Postgres)
         run: npm test
+      - name: Le numéro de version augmente quand l'application change
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch -q --depth=1 origin "$GITHUB_BASE_REF"
+          node tests/version.mjs FETCH_HEAD
 
   sauvegarde:
     name: Sauvegarde et restauration
@@ -95,6 +100,8 @@ jobs:
         run: python3 tests/e2e/navigation.py
       - name: Agenda de garde (rythme, changements, échange)
         run: python3 tests/e2e/garde.py
+      - name: Version et mise à jour
+        run: python3 tests/e2e/version.py
       - name: Notifications (réglages et service worker)
         run: python3 tests/e2e/notifications.py
       - name: Espace administrateur
