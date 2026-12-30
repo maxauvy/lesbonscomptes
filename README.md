@@ -1,13 +1,14 @@
 # Les Bons Comptes
 
-![Trois écrans de Les Bons Comptes : l'accueil avec le solde et ce qui attend une validation, l'ajout d'une dépense, la liste des dépenses du mois](docs/apercu.png)
+![Trois écrans de Les Bons Comptes : l'accueil avec le solde et ce qui attend une validation, l'ajout d'une dépense, l'agenda de garde du mois](docs/apercu.png)
 
-**Les frais des enfants, notés et validés à deux.**
+**Les frais et la garde des enfants, validés à deux.**
 
-Les Bons Comptes aide deux parents séparés à partager les frais des enfants. Chacun note ce qu'il a payé, l'autre valide, et tous les deux voient le même solde, à jour. C'est une application web qui s'installe sur le téléphone comme une vraie application. Elle est gratuite, sans publicité, et les données restent entre vous deux.
+Les Bons Comptes aide deux parents séparés à partager les frais des enfants et à s'organiser pour la garde. Chacun note ce qu'il a payé, l'autre valide, et tous les deux voient le même solde, à jour. L'agenda de garde suit la même règle : rien ne change sans l'accord des deux. C'est une application web qui s'installe sur le téléphone comme une vraie application. Elle est gratuite, sans publicité, et les données restent entre vous deux.
 
 - **Noter une dépense prend quelques secondes** : le montant, ce que c'était, la catégorie, et une photo du ticket si vous voulez.
 - **Rien ne compte sans l'accord de l'autre.** Il valide d'un clic, ou répond « Pas d'accord » en expliquant pourquoi.
+- **L'agenda de garde se décide à deux** : le rythme, les vacances scolaires, puis chaque changement demandé, accepté ou refusé. Il se suit aussi dans le calendrier du téléphone.
 - **On peut poser une question sans contester** (« Remboursée par la mutuelle ? ») et se répartir des tâches.
 - **L'historique ne s'efface pas.** Une correction garde l'ancienne version, et les deux parents voient exactement la même chose.
 - **Un relevé PDF** peut être montré à un médiateur ou à un avocat, et une sauvegarde complète se télécharge à tout moment.
@@ -47,8 +48,8 @@ Les Bons Comptes aide deux parents séparés à partager les frais des enfants. 
 - **Le rythme** : chez qui sont les enfants, soir par soir, sur un cycle d'une à quatre semaines qui se répète (une semaine sur deux, un week-end sur deux, ou le vôtre), avec l'heure du relais. L'un propose, l'autre accepte ou refuse en disant pourquoi. C'est une vraie alternance : elle ne suit pas les semaines paires et impaires, qui donneraient deux semaines de suite au même parent quand une année compte 53 semaines, comme 2026.
 - **Demander un changement** : toucher un jour de l'agenda, choisir les dates (d'un relais à l'autre), et proposer si on veut un échange. L'agenda ne bouge que si l'autre accepte : **un silence ne vaut jamais accord**, même avec la validation automatique des dépenses. Ce qui s'est décidé de vive voix peut être noté jusqu'à 31 jours après.
 - **Tout reste** : demandes acceptées, refusées ou retirées, avec les raisons et les dates. L'accueil dit où sont les enfants et quand a lieu le prochain relais. Un document imprimable donne le nombre de soirs chez chacun, mois par mois, et toutes les demandes.
-- **Dans votre calendrier** : un lien d'abonnement (iCalendar) montre l'agenda en lecture seule dans le calendrier du téléphone, ou chez un proche, sans compte. Il se met à jour tout seul, sans rien réimporter. Un calendrier abonné n'ayant qu'une couleur, chaque lien en propose deux, un par parent (ou un seul pour tout). On crée un lien par personne et on le coupe quand on veut, ce qui coupe ses calendriers ; l'autre parent voit quels liens existent. Le lien ne montre que les jours de garde et les prénoms des parents.
-- **Vacances scolaires** : pour la Toussaint, Noël, l'hiver, le printemps et l'été, vous convenez d'un partage par moitié, en entier, par quinzaine (l'été), ou du rythme habituel. Celui qui commence alterne entre années paires et impaires. L'autre parent voit les dates précises avant d'accepter, et la règle vaut ensuite chaque année. Elle passe devant le rythme ; un changement accepté passe devant elle. Les vacances vont du dernier jour de classe à la veille de la reprise, à l'heure habituelle du relais.
+- **Dans votre calendrier** : un lien d'abonnement (iCalendar) montre l'agenda en lecture seule dans le calendrier du téléphone, ou chez un proche, sans compte. Il se met à jour tout seul, sans rien réimporter. Un calendrier abonné n'ayant qu'une couleur, chaque lien en propose deux, un par parent (ou un seul pour tout). On crée un lien par personne et on le coupe quand on veut, ce qui coupe ses calendriers ; on peut aussi réafficher ses propres liens. L'autre parent sait qu'un lien existe et quand il a été créé, mais pas son nom. Le lien ne montre que les jours de garde et les prénoms des parents.
+- **Vacances scolaires** : pour la Toussaint, Noël, l'hiver, le printemps et l'été, vous convenez d'un partage par moitié, en entier, par quinzaine (l'été), ou du rythme habituel. On part de « la moitié chacun » et on ne change que les exceptions, avec les vraies dates sous les yeux. Celui qui commence une année passe en second la suivante. L'autre parent voit les dates précises avant d'accepter, et la règle vaut ensuite chaque année. Elle passe devant le rythme ; un changement accepté passe devant elle. Les vacances vont du dernier jour de classe à la veille de la reprise, à l'heure habituelle du relais.
 - **Jours fériés** : affichés dans le mois, sans effet sur la garde.
 - L'agenda est commun à tous les enfants. Dates officielles des zones A, B, C et de la Corse ; outre-mer, les vacances se demandent comme des changements, tout comme les ponts.
 
@@ -163,7 +164,7 @@ npx supabase functions deploy agenda --project-ref VOTRE-PROJET --no-verify-jwt 
 **Vérifier** : `https://VOTRE-PROJET.supabase.co/functions/v1/agenda/essai.ics` doit répondre « Lien inconnu. ». Sans cette fonction, un lien créé dans l'application n'ouvre rien. Un lien contient l'adresse du projet : après une restauration dans un projet neuf, il faut en créer de nouveaux.
 
 ### 8. Première connexion (à faire ensemble, 5 minutes)
-La page d'accueil explique l'application avant toute inscription : comment ça marche, ce qui est garanti, les étapes de l'inscription (dont l'application de codes et pourquoi) et une courte FAQ. À la première arrivée dans l'application, une **visite guidée** en 5 bulles montre le solde, le bouton +, les dépenses, les questions et les réglages ; elle peut être passée, et revue dans *Réglages*.
+La page d'accueil explique l'application avant toute inscription : comment ça marche, ce qui est garanti, les étapes de l'inscription (dont l'application de codes et pourquoi) et une courte FAQ. À la première arrivée dans l'application, une **visite guidée** en 6 bulles montre le solde, le bouton +, les dépenses, les échanges, l'agenda de garde et les réglages ; elle peut être passée, et revue dans *Réglages*.
 
 **Parent 1**
 1. Ouvre l'adresse, saisit son e-mail, entre le code reçu.
@@ -208,6 +209,7 @@ Exécutez une fois, dans l'ordre, les migrations que votre base n'a pas encore (
 - **`supabase/migrations/026_abonnement_garde.sql`** (après la 025) : liens d'abonnement vers un calendrier, et agenda de garde dans l'espace administrateur. Déployez **d'abord** la fonction serveur (« Le lien vers un calendrier ») : l'application propose les liens dès que la migration est passée. Elle fonctionne sans.
 - **`supabase/migrations/027_vacances.sql`** (après la 026) : partage des vacances scolaires dans l'agenda de garde. L'application fonctionne sans, et ne le propose pas.
 - **`supabase/migrations/028_calendrier_par_parent.sql`** (après la 027) : un calendrier abonné par parent. Redéployez aussi la fonction serveur « agenda », **avant** de publier l'application : sans elles, les nouveaux liens n'ouvrent rien. Les anciens continuent de fonctionner.
+- **`supabase/migrations/029_liens_reaffichables.sql`** (après la 028) : réafficher ses liens vers l'agenda, et cacher leur nom à l'autre parent. L'application fonctionne sans. Les liens créés avant ne peuvent pas être réaffichés.
 
 Si votre base a été créée **avant** l'arrivée des questions / tâches, exécutez une fois **`supabase/migrations/002_questions.sql`** (SQL Editor → New query → coller → Run), puis publiez le nouveau code. Tant que ce n'est pas fait, l'onglet « Questions » l'indique et le reste de l'application fonctionne normalement. Une nouvelle installation n'en a pas besoin : `schema.sql` contient déjà tout.
 
@@ -360,7 +362,7 @@ Toutes les règles sont imposées **par la base de données**, pas par l'applica
 | Lire les notifications de l'autre sur un appareil partagé | **Évité** : se déconnecter désabonne l'appareil, et un appareil n'appartient qu'à un seul compte à la fois |
 | Changer après coup l'enfant concerné par une dépense | **Impossible** : le prénom est enregistré avec la dépense, qui ne se modifie pas. Chaque parent peut compléter ou réduire la liste des prénoms proposés, mais cela ne change rien aux dépenses passées |
 | Changer seul l'agenda de garde, répondre à sa propre demande, accepter une demande devenue sans objet, ou effacer un refus | **Refusé** : seul l'autre parent répond, une seule fois ; la base compare l'agenda à ce qu'il était au moment de la demande ; demandes et réponses en ajout seul |
-| Lire l'agenda de garde avec un lien deviné ou coupé, retrouver un lien dans la base ou une sauvegarde, couper celui de l'autre | **Refusé** : le secret fait 64 caractères et seule son empreinte est gardée ; un lien ne donne accès qu'à l'agenda, en lecture seule |
+| Lire l'agenda de garde avec un lien deviné ou coupé, voir ou couper celui de l'autre | **Refusé** : le secret fait 64 caractères, seul son auteur peut le revoir, et il est effacé quand le lien est coupé. Un lien ne donne accès qu'à l'agenda, en lecture seule. Qui administre la base peut lire les liens, mais il y voit déjà l'agenda |
 | Injecter du HTML/JS via une description | **Inerte** : tout est affiché comme du texte, et une CSP interdit scripts externes et connexions hors Supabase |
 
 ## Limites à connaître honnêtement
@@ -389,9 +391,11 @@ npm run serve       # espace vide : on crée tout soi-même
 ```
 Puis ouvrir http://localhost:8765/ (dans Chrome, outils de développement → mode appareil pour voir le format téléphone). Pour tout effacer et repartir de zéro : http://localhost:8765/reset. `python3 tests/e2e/serve.py --real` sert les fichiers tels quels, donc avec la **vraie** base.
 
-**Page publique « À quoi ça ressemble »** (`apercu.html`, liée depuis la page d'accueil) : un mois raconté avec Camille et Julien, en sept étapes, sans compte et sans aucun appel à la base. Les captures de `apercu/` se refont avec `npm run apercu:captures` (nécessite `pip install playwright`), à relancer quand un de ces écrans change.
+**Page publique « À quoi ça ressemble »** (`apercu.html`, liée depuis la page d'accueil) : un mois raconté avec Camille et Julien, en huit étapes, sans compte et sans aucun appel à la base. Les captures de `apercu/` se refont avec `npm run apercu:captures` (nécessite `pip install playwright`), à relancer quand un de ces écrans change.
 
-**Image d'en-tête du README** (nécessite `pip install playwright`) : `npm run readme:image` refait `docs/apercu.png` à partir de l'application, avec le faux Supabase. À relancer quand l'accueil, l'ajout ou la liste des dépenses changent.
+**Image d'en-tête du README** (nécessite `pip install playwright`) : `npm run readme:image` refait `docs/apercu.png` à partir de l'application, avec le faux Supabase. À relancer quand l'accueil, l'ajout ou l'agenda changent.
+
+**Visuels pour les réseaux** (nécessite `pip install playwright`) : `npm run visuels` refait `visuels/` (carrousel, post, story, bannière et image d'aperçu des liens) à partir des captures de `apercu/`. Le logo et la photo de profil ne sont pas touchés.
 
 **Captures de démo en format mobile** (nécessite `pip install playwright`) : `npm run demo:shots` crée l'espace de Camille et Julien, importe les deux CSV de `demo/`, valide la plupart des écritures et écrit 10 captures (1170×2532 px) dans `demo/captures-mobile/` (ignoré par git). Il régénère aussi `demo/fake-db.json`, l'espace servi par `npm run serve:demo`.
 

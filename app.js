@@ -17,7 +17,7 @@ import { makeZip } from './zip.js';
 import { statementDocument, discussionsDocument, custodyDocument } from './releve.js';
 
 // Version de ce code : le même numéro que dans sw.js (vérifié par npm test).
-const VERSION = 26;
+const VERSION = 27;
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
 const SOURCE_URL = CONFIG.SOURCE_URL || 'https://github.com/maxauvy/lesbonscomptes';
@@ -694,8 +694,8 @@ function landing(form) {
     h('section', { class: 'card lp-hero' },
       h('div', { class: 'lp-pitch' },
         h('div', { class: 'lp-brand' }, logoMark(96), h('strong', {}, 'Les Bons Comptes')),
-        h('h1', {}, 'Les frais des enfants, notés et validés à deux.'),
-        h('p', { class: 'lp-lead' }, 'Une application pensée pour les parents séparés. Chacun note ce qu’il a payé pour les enfants, l’autre parent valide, et vous savez toujours où vous en êtes.')),
+        h('h1', {}, 'Les frais et la garde des enfants, validés à deux.'),
+        h('p', { class: 'lp-lead' }, 'Une application pensée pour les parents séparés. Chacun note ce qu’il a payé pour les enfants, l’autre valide. L’agenda de garde suit la même règle : rien ne change sans l’accord des deux.')),
       h('div', { class: 'lp-form' }, h('h2', { class: 'lp-form-title' }, 'Se connecter ou s’inscrire'), form,
         h('p', { class: 'muted small' }, 'Vous n’avez pas de mot de passe à retenir : à chaque connexion, y compris la première, vous recevez un code par e-mail.'),
         testNotice())),
@@ -704,13 +704,14 @@ function landing(form) {
       h('span', { class: 'lp-thumbs', 'aria-hidden': 'true' },
         ['1-noter', '4-solde', '2-valider'].map((n) => h('img', { src: `apercu/mini-${n}.webp`, alt: '', width: 160, height: 346 }))),
       h('span', { class: 'lp-preview-text' }, h('strong', {}, 'Voir à quoi ça ressemble'),
-        h('span', {}, 'Suivez deux parents pendant un mois, en 7 étapes illustrées.')),
+        h('span', {}, 'Suivez deux parents pendant un mois, en 8 étapes illustrées.')),
       h('span', { class: 'lp-preview-go', 'aria-hidden': 'true' }, '›')),
     h('section', { class: 'lp-block lp-how' }, h('h2', {}, 'Comment ça marche'),
       h('ol', { class: 'lp-steps' },
         step(1, 'plus', 'Chacun note ce qu’il a payé', 'Cantine, pharmacie, judo… Il suffit d’indiquer le montant et à quoi il correspond. Si vous remboursez l’autre parent, vous le notez de la même façon.'),
         step(2, 'check', 'L’autre parent valide ou répond « Pas d’accord »', 'S’il est d’accord, il valide en un clic. Sinon, il explique pourquoi, et la dépense peut être corrigée.'),
-        step(1, 'home', 'Les comptes restent à jour', 'Seules les dépenses validées sont prises en compte dans le solde. Et si vous avez une simple question sur une dépense, vous pouvez la poser sans la refuser.')),
+        step(1, 'home', 'Les comptes restent à jour', 'Seules les dépenses validées sont prises en compte dans le solde. Et si vous avez une simple question sur une dépense, vous pouvez la poser sans la refuser.'),
+        step(2, 'calendar', 'L’agenda de garde se décide aussi à deux', 'Vous fixez le rythme et le partage des vacances une fois. Ensuite, chacun peut demander un changement, que l’autre accepte ou refuse. Vous pouvez suivre l’agenda dans le calendrier de votre téléphone.')),
       h('p', { class: 'lp-tour' }, h('a', { href: 'apercu.html' }, 'Voir un exemple en images'))),
     h('section', { class: 'lp-block lp-rules' }, h('h2', {}, 'Les règles, les mêmes pour vous deux'),
       h('ul', { class: 'lp-promises' },
@@ -726,9 +727,10 @@ function landing(form) {
     h('section', { class: 'lp-block lp-faqs' }, h('h2', {}, 'Questions fréquentes'),
       faq('Et si l’autre parent ne répond pas ?', 'Les dépenses qu’il n’a pas encore validées restent « en attente », et vous le voyez tous les deux. Il reçoit un rappel par e-mail tous les 3 jours. Vous pouvez aussi convenir ensemble que les dépenses restées sans réponse seront validées automatiquement au bout de 7, 15 ou 30 jours.'),
       faq('Et s’il n’est pas d’accord ?', 'Il répond « Pas d’accord » et explique pourquoi. La dépense n’est alors pas comptée dans le solde. Vous pouvez en discuter dans l’application, puis la corriger ou l’annuler.'),
+      faq('Et si l’autre parent ne répond pas à une demande de changement de garde ?', 'Rien ne change : pour la garde, un silence ne vaut jamais accord. La demande reste visible jusqu’à ce qu’il réponde ou que vous la retiriez.'),
       faq('Et si je change de téléphone ?', 'Le plus simple est de prévoir le coup en ajoutant un second appareil dans les Réglages. Sinon, la personne qui gère l’application peut réinitialiser votre code de sécurité. Vous aurez toujours besoin du code reçu par e-mail pour vous reconnecter.'),
       faq('Qui voit mes données ?', 'Dans l’application, seuls vous et l’autre parent y avez accès. Techniquement, la personne qui gère l’application peut aussi accéder à la base de données. C’est pourquoi l’historique est protégé : s’il était modifié, cela se verrait. ', dataLink('Tout savoir sur vos données')),
-      faq('Est-ce que ça remplace un accord ou un jugement ?', 'Non. L’application garde une trace des dépenses et de leur validation, mais c’est à vous de décider de la part de chacun (50 % par défaut).')),
+      faq('Est-ce que ça remplace un accord ou un jugement ?', 'Non. L’application garde une trace de ce que vous validez, mais c’est à vous de décider de la part de chacun (50 % par défaut) et des jours de garde. Si un jugement les fixe, c’est lui qui s’applique.')),
     h('p', { class: 'lp-foot muted small' }, h('a', { href: '#top', onclick: (ev) => { ev.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); document.querySelector('input[name=email]')?.focus({ preventScroll: true }); } }, 'Commencer avec mon adresse e-mail'), ' · ', h('a', { href: 'donnees.html' }, 'Vos données'), ' · ', sourceLink()));
 }
 
@@ -2066,7 +2068,7 @@ function custodyBody(r) {
     return [patternGrid(r.pattern), h('p', { class: 'muted small' }, `Relais à ${hourFr(r.handover_time)}. ${weeks.length > 1 ? `Ces ${weeks.length} semaines se répètent.` : 'Chaque semaine est identique.'}`),
       r.reason ? h('p', { class: 'small' }, `« ${r.reason} »`) : null];
   }
-  if (r.kind === 'holidays') return holidayBody(r);
+  if (r.kind === 'holidays') return holidayBody(r, r.status === 'pending' ? r.start_on : null);   // en attente : les dates restent sous les yeux
   const n = movedNights(r);
   return [
     r.swap_start ? h('p', {}, `En échange : ${chez(3 - r.to_slot)} ${spanText(r.swap_start, r.swap_end)}.`) : null,
@@ -2335,32 +2337,60 @@ const holidayName = (p) => (p.kind === 'ete' ? 'Été' : HOLIDAYS.find(([k]) => 
 const vacances = (p) => ({ toussaint: 'Vacances de la Toussaint', noel: 'Vacances de Noël', hiver: 'Vacances d’hiver', printemps: 'Vacances de printemps', ete: 'Vacances d’été' })[p.kind];
 const ZONES = { A: 'Zone A', B: 'Zone B', C: 'Zone C', Corse: 'Corse' };
 const zonePeriods = (zone) => S.custody.periods.filter((p) => p.zone === zone);
-// Ce que la règle donne, vacances par vacances : ce sont ces dates que l'autre parent accepte.
-function holidayPreview(rules, zone, from, count = 5) {
-  const list = zonePeriods(zone).filter((p) => p.first_on >= from).slice(0, count);
-  return h('ul', { class: 'plain hol-list' }, list.map((p) => {
-    const parts = holidayParts(rules, p);
-    return h('li', {}, h('strong', {}, `${holidayName(p)} ${p.first_on.slice(0, 4)}`),
-      parts ? parts.map((x) => h('span', { class: 'hol-part' }, h('span', { class: `cal-sw n${x.slot}`, 'aria-hidden': 'true' }), `${shortDay(x.from)} au ${shortDay(x.to)} : ${chez(x.slot)}`))
-        : h('span', { class: 'hol-part muted' }, 'rythme habituel'));
-  }));
+const dayMonth = (ymd) => new Date(`${ymd}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+const holidayTitle = (p) => `${holidayName(p)} ${p.first_on.slice(0, 4)}`;
+// Ce que la règle donne pour une période : « Chez vous, du ven. 12 févr. au sam. 20 févr. »
+function holidayDates(rules, p) {
+  const parts = holidayParts(rules, p);
+  return parts ? parts.map((x) => h('span', { class: 'hol-part' }, h('span', { class: `cal-sw n${x.slot}`, 'aria-hidden': 'true' }),
+    h('span', {}, h('strong', {}, cap(chez(x.slot))), `, du ${dayMonth(x.from)} au ${dayMonth(x.to)}`)))
+    : h('span', { class: 'hol-part muted' }, 'Comme d’habitude, selon le rythme');
 }
-function holidayBody(r) {
-  return [h('p', {}, `${ZONES[r.zone]}.`),
-    h('ul', { class: 'plain small' }, describeHolidays(r.holidays, chez).map(([name, text]) => h('li', {}, h('strong', {}, `${name} : `), text))),
-    // En attente : les dates restent sous les yeux de qui doit répondre.
-    r.status === 'pending' ? holidayPreview(r.holidays, r.zone, r.start_on)
-      : h('details', { ...keepOpen(`hol:${r.id}`) }, h('summary', {}, 'Ce que ça donne'), holidayPreview(r.holidays, r.zone, r.start_on)),
+// Vacances par vacances : ce sont ces dates que l'autre parent accepte.
+const holidayPreview = (rules, zone, from) => h('ul', { class: 'plain hol-list' }, zonePeriods(zone).filter((p) => p.back_on > from).slice(0, 5)
+  .map((p) => h('li', {}, h('strong', {}, holidayTitle(p)), holidayDates(rules, p))));
+// from : les vacances à montrer, à partir de ce jour ; rien : seulement sur demande.
+function holidayBody(r, from = null) {
+  const turns = r.holidays.split(' ').some((x) => x !== 'R');
+  const rule = h('ul', { class: 'plain small' }, describeHolidays(r.holidays, chez).map(([name, text]) => h('li', {}, h('strong', {}, `${name} : `), text)));
+  return [h('p', {}, `${ZONES[r.zone]}. ${turns ? 'Ce partage vaut chaque année, en inversant les rôles d’une année à l’autre.' : 'Le rythme habituel continue pendant les vacances.'}`),
+    from ? holidayPreview(r.holidays, r.zone, from) : null,
+    h('details', { ...keepOpen(`hol:${r.id}`) }, h('summary', {}, from ? 'La règle, année par année' : 'Voir le détail'), rule, from ? null : holidayPreview(r.holidays, r.zone, r.start_on)),
     r.reason ? h('p', { class: 'small' }, `« ${r.reason} »`) : null];
 }
+// Dans la base, une règle dit qui commence les années paires. À l'écran, on ne parle que de
+// vraies dates : qui commence cette fois-ci. Le même calcul sert dans les deux sens.
+const evenOdd = (slot, year) => (Number(year) % 2 === 0 ? Number(slot) : 3 - slot);
 function holidayForm() {
   const o = other();
   const cur = S.custody.holidays[0];
   const today = todayLocal();
-  const f = S.holidayForm ||= { zone: cur?.zone || '', rules: (cur?.holidays || HOLIDAYS.map(() => `H${S.me.slot}`).join(' ')).split(' '), from: '', reason: '' };
-  const choices = f.zone ? zonePeriods(f.zone).filter((p) => p.first_on >= today) : [];
-  if (!choices.some((p) => p.first_on === f.from)) f.from = choices[0]?.first_on || '';
-  const set = (i, rule) => { f.rules[i] = rule; render(); };
+  const f = S.holidayForm ||= { zone: cur?.zone || '', rules: cur ? cur.holidays.split(' ') : null, from: '', reason: '', edit: '' };
+  const periods = f.zone ? zonePeriods(f.zone).filter((p) => p.first_on >= today) : [];
+  if (!periods.some((p) => p.first_on === f.from)) f.from = periods[0]?.first_on || '';
+  const year = (f.from || today).slice(0, 4);
+  if (f.from) f.rules ||= HOLIDAYS.map(() => `H${evenOdd(S.me.slot, year)}`);             // au départ : la moitié chacun
+  const rules = f.rules || [];
+  const set = (fn) => { f.rules = rules.map(fn); render(); };
+  const firsts = new Set(rules.filter((r) => r !== 'R').map((r) => evenOdd(r[1], year)));
+  const summer = rules[4]?.[0];
+  // Les prochaines vacances de chaque sorte, dans l'ordre du calendrier ; à la fin, celles sans date connue.
+  const list = HOLIDAYS.map(([kind, name], i) => ({ kind, name, i, p: periods.find((p) => p.kind === kind && p.first_on >= f.from) }))
+    .sort((a, b) => (a.p?.first_on || '9').localeCompare(b.p?.first_on || '9'));
+  const names = [[S.me.slot, 'Vous'], [o.slot, o.display_name]];
+  const row = ({ kind, name, i, p }) => {
+    const [mode, digit] = rules[i]; const y = p ? p.first_on.slice(0, 4) : year; const open = f.edit === kind;
+    const title = p ? holidayTitle(p) : name;
+    return h('li', {}, h('div', { class: 'hol-head' }, h('strong', {}, title),
+      h('button', { type: 'button', class: 'link-btn', 'data-keep': `ho-e${kind}`, 'aria-expanded': String(open), 'aria-label': `${open ? 'Fermer' : 'Changer'} : ${title}`, onclick: () => { f.edit = open ? '' : kind; render(); } }, open ? 'Fermer' : 'Changer')),
+    p ? holidayDates(rules.join(' '), p) : h('span', { class: 'hol-part muted' }, `Dates pas encore connues. ${cap(describeHolidays(rules.join(' '), chez)[i][1])}.`),
+    open ? h('div', { class: 'hol-edit' },
+      h('fieldset', { class: 'picks' }, h('legend', {}, 'Partage'), h('div', { class: 'chips-row' },
+        [['H', 'La moitié chacun'], ...(kind === 'ete' ? [['Q', 'Par quinzaine']] : []), ['W', 'En entier chez l’un'], ['R', 'Comme d’habitude']].map(([v, label]) =>
+          pick(`mode-${kind}`, v, label, mode === v, { 'data-keep': `ho-m${kind}${v}`, onchange: () => set((r, k) => (k !== i ? r : v === 'R' ? 'R' : `${v}${digit || evenOdd([...firsts][0] || S.me.slot, year)}`)) })))),
+      mode === 'R' ? null : h('fieldset', { class: 'picks' }, h('legend', {}, mode === 'W' ? `En ${y}, chez qui ?` : `En ${y}, qui commence ?`), h('div', { class: 'chips-row' },
+        names.map(([slot, label]) => pick(`first-${kind}`, slot, mode === 'W' ? cap(chez(slot)) : label, evenOdd(digit, y) === slot, { 'data-keep': `ho-f${kind}${slot}`, onchange: () => set((r, k) => (k === i ? `${mode}${evenOdd(slot, y)}` : r)) }))))) : null);
+  };
   return h('form', {
     class: 'stack',
     onsubmit: (ev) => {
@@ -2368,7 +2398,7 @@ function holidayForm() {
       busy(async () => {
         const { error } = await S.sb.rpc('propose_holidays', { p_zone: f.zone, p_from: f.from, p_rules: f.rules.join(' '), p_reason: f.reason.trim() || null });
         if (error) return flash('err', errText(error));
-        S.holidayForm = null; S.openChart.delete('#holidays');
+        S.holidayForm = null; S.openChart.delete('#holidays'); S.openChart.delete('#holidays-more');
         await refreshData();
         flash('ok', `Proposition envoyée à ${o.display_name}.`);
       });
@@ -2376,21 +2406,21 @@ function holidayForm() {
   },
   field('Zone de l’école', h('select', { name: 'zone', 'data-keep': 'ho-zone', required: true, onchange: (ev) => { f.zone = ev.target.value; render(); } },
     f.zone ? null : h('option', { value: '', selected: true }, 'Choisir…'), Object.entries(ZONES).map(([k, label]) => h('option', { value: k, selected: k === f.zone }, label))),
-  'A : Besançon, Bordeaux, Clermont-Ferrand, Dijon, Grenoble, Limoges, Lyon, Poitiers. C : Créteil, Montpellier, Paris, Toulouse, Versailles. B : les autres académies de métropole.'),
-  f.zone ? [
-    choices.length ? field('À partir des vacances', h('select', { name: 'from', 'data-keep': 'ho-from', onchange: (ev) => { f.from = ev.target.value; render(); } },
-      choices.map((p) => h('option', { value: p.first_on, selected: p.first_on === f.from }, `${holidayName(p)} ${p.first_on.slice(0, 4)} (${shortDay(p.first_on)})`))))
-      : h('p', { class: 'warn' }, 'Les prochaines dates officielles de cette zone ne sont pas encore connues.'),
-    HOLIDAYS.map(([k, name], i) => h('fieldset', { class: 'hol-rule' }, h('legend', {}, name),
-      h('select', { name: `mode-${k}`, 'data-keep': `ho-m${i}`, 'aria-label': `${name} : partage`, onchange: (ev) => set(i, ev.target.value === 'R' ? 'R' : `${ev.target.value}${f.rules[i][1] || S.me.slot}`) },
-        [['H', 'Par moitié'], ['W', 'En entier'], ...(k === 'ete' ? [['Q', 'Par quinzaine']] : []), ['R', 'Rythme habituel']].map(([v, label]) => h('option', { value: v, selected: f.rules[i][0] === v }, label))),
-      f.rules[i] === 'R' ? null : h('select', { name: `first-${k}`, 'data-keep': `ho-f${i}`, 'aria-label': `${name} : qui commence les années paires`, onchange: (ev) => set(i, `${f.rules[i][0]}${ev.target.value}`) },
-        [S.me.slot, o.slot].map((s) => h('option', { value: s, selected: String(s) === f.rules[i][1] }, `Années paires : ${f.rules[i][0] === 'W' ? '' : 'd’abord '}${chez(s)}`))))),
-    h('p', { class: 'hint' }, 'Les années impaires, c’est l’inverse. À Noël, l’année est celle de décembre.'),
-    f.from ? h('div', {}, h('p', { class: 'lbl' }, 'Ce que ça donne'), holidayPreview(f.rules.join(' '), f.zone, f.from)) : null,
-    h('p', { class: 'hint' }, 'Les vacances commencent le dernier jour de classe et finissent la veille de la reprise, à l’heure habituelle du relais.'),
-    field('Message (facultatif)', h('input', { name: 'reason', 'data-keep': 'ho-reason', maxlength: 500, value: f.reason, oninput: (ev) => { f.reason = ev.target.value; } })),
-    h('button', { class: 'btn primary', disabled: S.busy || !f.from }, `Proposer à ${o.display_name}`)] : null);
+  f.zone ? null : 'A : Besançon, Bordeaux, Clermont-Ferrand, Dijon, Grenoble, Limoges, Lyon, Poitiers. C : Créteil, Montpellier, Paris, Toulouse, Versailles. B : les autres académies de métropole.'),
+  !f.zone ? null : !f.from ? h('p', { class: 'warn' }, 'Les prochaines dates officielles de cette zone ne sont pas encore connues.') : [
+    h('fieldset', { class: 'picks' }, h('legend', {}, `En ${year}, qui commence les vacances ?`), h('div', { class: 'chips-row' },
+      names.map(([slot, label]) => pick('first', slot, label, firsts.size === 1 && firsts.has(slot), { 'data-keep': `ho-first${slot}`, onchange: () => set((r) => (r === 'R' ? r : `${r[0]}${evenOdd(slot, year)}`)) }))),
+    h('p', { class: 'hint' }, `La première partie chez l’un, la suite chez l’autre. En ${Number(year) + 1}, ce sera l’inverse, et ainsi de suite.`)),
+    h('fieldset', { class: 'picks' }, h('legend', {}, 'L’été'), h('div', { class: 'chips-row' },
+      [['H', 'La moitié chacun'], ['Q', 'Par quinzaine']].map(([v, label]) => pick('summer', v, label, summer === v, { 'data-keep': `ho-summer${v}`,
+        onchange: () => set((r, k) => (k === 4 ? `${v}${r[1] || evenOdd([...firsts][0] || S.me.slot, year)}` : r)) })))),
+    h('div', {}, h('p', { class: 'lbl' }, 'Ce que ça donne'), h('ul', { class: 'plain hol-list' }, list.map(row)),
+      h('p', { class: 'hint' }, 'Du dernier jour de classe à la veille de la reprise, à l’heure habituelle du relais.')),
+    h('details', { ...keepOpen('#holidays-more') }, h('summary', {}, 'Commencer plus tard, ajouter un message'), h('div', { class: 'stack' },
+      field('À partir des vacances', h('select', { name: 'from', 'data-keep': 'ho-from', onchange: (ev) => { f.from = ev.target.value; render(); } },
+        periods.map((p) => h('option', { value: p.first_on, selected: p.first_on === f.from }, `${holidayTitle(p)} (${dayMonth(p.first_on)})`)))),
+      field('Message (facultatif)', h('input', { name: 'reason', 'data-keep': 'ho-reason', maxlength: 500, value: f.reason, oninput: (ev) => { f.reason = ev.target.value; } })))),
+    h('button', { class: 'btn primary', disabled: S.busy }, `Proposer à ${o.display_name}`)]);
 }
 function holidaysPanel() {
   const c = S.custody;
@@ -2400,12 +2430,12 @@ function holidaysPanel() {
   const zone = (next || cur)?.zone;
   const until = zone && zonePeriods(zone).at(-1);
   return h('section', { class: 'panel custody-holidays' }, h('h2', {}, 'Vacances scolaires'),
-    cur ? holidayBody(cur) : null,
-    next ? [h('p', {}, h('strong', {}, `À partir du ${longDay(next.start_on, true)} :`)), holidayBody(next)] : null,
-    !cur && !next ? h('p', { class: 'muted small' }, 'Pour l’instant, le rythme habituel continue pendant les vacances. Vous pouvez convenir d’un partage, valable d’une année sur l’autre.') : null,
+    cur ? holidayBody(cur, next ? null : todayLocal()) : null,
+    next ? [h('p', {}, h('strong', {}, `À partir du ${longDay(next.start_on, true)} :`)), holidayBody(next, next.start_on)] : null,
+    !cur && !next ? h('p', { class: 'muted small' }, 'Pour l’instant, le rythme habituel continue pendant les vacances. Convenez d’un partage une fois : il vaut ensuite chaque année.') : null,
     until ? h('p', { class: 'hint' }, `Dates officielles connues jusqu’aux vacances ${{ toussaint: 'de la Toussaint', noel: 'de Noël', hiver: 'd’hiver', printemps: 'de printemps', ete: 'd’été' }[until.kind]} ${until.first_on.slice(0, 4)}. Ensuite, le rythme habituel s’applique tant que les suivantes ne sont pas ajoutées.`) : null,
     locked() ? null : c.pending.some((r) => r.kind === 'holidays') ? h('p', { class: 'muted small' }, 'Une proposition attend une réponse.')
-      : h('details', { ...keepOpen('#holidays') }, h('summary', {}, cur || next ? 'Proposer un autre partage' : 'Proposer un partage des vacances'), holidayForm()));
+      : h('details', { ...keepOpen('#holidays') }, h('summary', {}, cur || next ? 'Proposer un autre partage' : 'Partager les vacances'), holidayForm()));
 }
 // Repères du mois : jours fériés, et vacances de la zone convenue.
 const ferie = (d) => publicHolidays(Number(d.slice(0, 4))).get(d);
@@ -2450,14 +2480,16 @@ function viewCustody() {
 }
 
 // -- l'agenda dans un calendrier (migration 026) : un lien d'abonnement par personne, en lecture seule.
+const linkUrl = (token) => `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/agenda/${token}.ics`;
 function linksPanel() {
   if (!S.custodyLinks) return null;
   return h('section', { class: 'panel custody-links' }, h('h2', {}, 'Dans votre calendrier'),
     h('p', { class: 'muted small' }, 'Suivez l’agenda depuis le calendrier de votre téléphone, ou partagez-le en lecture seule avec un proche ou une nounou. Il se met à jour tout seul.'),
     S.custodyLinks.length ? h('ul', { class: 'plain' }, S.custodyLinks.map((l) => h('li', {},
-      h('div', {}, h('strong', {}, l.label),
-        h('p', { class: 'muted small' }, `Créé par ${whoIs(l.author)} le ${fmtStamp(l.created_at)}. ${l.last_used_at ? `Dernière lecture le ${fmtStamp(l.last_used_at)}.` : 'Pas encore utilisé.'}`)),
-      l.author === S.user.id ? h('button', { type: 'button', class: 'btn', disabled: S.busy, 'aria-label': `Couper le lien « ${l.label} »`, onclick: () => {
+      // Le lien de l'autre parent : on sait qu'il existe, pas pour qui (migration 029).
+      l.author !== S.user.id ? h('p', { class: 'muted small' }, `Un lien créé par ${nameOf(l.author)} le ${fmtStamp(l.created_at)}.`) : h('div', {}, h('strong', {}, l.label),
+        h('p', { class: 'muted small' }, `Créé le ${fmtStamp(l.created_at)}. ${l.last_used_at ? `Dernière lecture le ${fmtStamp(l.last_used_at)}.` : 'Pas encore utilisé.'}`)),
+      l.author === S.user.id ? h('div', { class: 'link-acts' }, l.token ? h('button', { type: 'button', class: 'btn', 'aria-label': `Afficher le lien « ${l.label} »`, onclick: () => { S.sheet = { type: 'custody-link', label: l.label, url: linkUrl(l.token) }; render(); } }, 'Afficher') : null, h('button', { type: 'button', class: 'btn', disabled: S.busy, 'aria-label': `Couper le lien « ${l.label} »`, onclick: () => {
         if (!confirm(`Couper le lien « ${l.label} » ? Les calendriers qui l’utilisent ne seront plus mis à jour.`)) return;
         busy(async () => {
           const { error } = await S.sb.rpc('revoke_custody_link', { p_link: l.id });
@@ -2465,20 +2497,20 @@ function linksPanel() {
           if (error) return flash('err', errText(error));
           flash('ok', 'Lien coupé.');
         });
-      } }, 'Couper') : null))) : null,
+      } }, 'Couper')) : null))) : null,
     locked() ? null : btn('Créer un lien', () => { S.sheet = { type: 'custody-link', label: '', url: null }; render(); }, 'btn'));
 }
 function custodyLinkSheet() {
   const f = S.sheet;
   if (!f.url) {
     return sheetWrap(h('h2', {}, 'Créer un lien vers l’agenda'),
-      h('p', {}, `Toute personne qui a ce lien voit les jours de garde et vos deux prénoms, sans se connecter. Elle ne voit ni les demandes, ni leurs motifs, ni les dépenses, et ne peut rien modifier. ${other().display_name} verra que ce lien existe.`),
+      h('p', {}, `Toute personne qui a ce lien voit les jours de garde et vos deux prénoms, sans se connecter. Elle ne voit ni les demandes, ni leurs motifs, ni les dépenses, et ne peut rien modifier. ${other().display_name} verra que ce lien existe, mais pas son nom.`),
       h('form', { class: 'stack', onsubmit: (ev) => {
         ev.preventDefault();
         busy(async () => {
           const { data, error } = await S.sb.rpc('create_custody_link', { p_label: f.label });
           if (error) return flash('err', errText(error));
-          f.url = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/agenda/${data}.ics`;
+          f.url = linkUrl(data);
           await refreshData();
         });
       } },
@@ -2491,7 +2523,8 @@ function custodyLinkSheet() {
     : [S.me, other()].map((m) => ({ slot: m.slot, name: `Garde · chez ${m.display_name}`, url: f.url.replace(/\.ics$/, `-${m.slot}.ics`) }));
   const webcal = (url) => url.replace(/^https:/, 'webcal:');
   return sheetWrap(h('h2', {}, `Lien pour « ${f.label.trim()} »`),
-    h('p', { class: 'warn' }, 'Copiez-le ou ajoutez-le maintenant : il ne sera plus affiché.'),
+    // Avant la migration 029, la base ne garde pas le lien.
+    S.custodyLinks?.some((l) => l.token && linkUrl(l.token) === f.url) ? null : h('p', { class: 'warn' }, 'Copiez-le ou ajoutez-le maintenant : il ne sera plus affiché.'),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Nombre de calendriers' }, [[false, 'Deux couleurs'], [true, 'Un seul calendrier']].map(([k, label]) =>
       h('button', { type: 'button', class: !!f.single === k ? 'on' : '', 'aria-pressed': String(!!f.single === k), onclick: () => { f.single = k; render(); } }, label))),
     f.single ? null : h('p', { class: 'muted small' }, 'Un calendrier abonné n’a qu’une couleur : ajoutez les deux.'),
@@ -3924,10 +3957,11 @@ function tourSteps() {
     { sel: '.tab-add', title: 'Noter une dépense', text: `Appuyez sur +, puis indiquez le montant et à quoi il correspond. ${o.display_name} n’aura plus qu’à valider. C’est aussi là que vous notez un remboursement.` },
     { sel: '.tabbar [data-tab=journal]', title: 'Les dépenses', text: `Vous retrouvez ici tout ce qui a été noté. Quand ${o.display_name} ajoute quelque chose, c’est à vous de valider ou de répondre « Pas d’accord ». Vous le retrouvez aussi sur l’accueil.` },
     { sel: '.tabbar [data-tab=questions]', title: 'Les échanges', text: 'Vous pouvez demander une précision sans refuser une dépense (« La mutuelle l’a remboursée ? »), confier une tâche (« Peux-tu prendre rendez-vous ? ») ou demander un accord avant une grosse dépense, puis suivre la réponse.' },
+    custodyOn() ? { sel: isWide() ? '.tabbar [data-tab=custody]' : '.tabbar [data-tab=home]', title: 'L’agenda de garde', text: `${pending ? `Dès que ${o.display_name} vous aura rejoint, fixez` : 'Fixez'} à deux chez qui sont les enfants, vacances comprises. Un changement se demande, et ne compte que si l’autre l’accepte.${isWide() ? '' : ' L’agenda s’ouvre depuis l’accueil.'}` } : null,
     { sel: '.tabbar [data-tab=settings]', title: 'Réglages', text: pending
       ? `Vous pouvez y télécharger une sauvegarde chaque mois. Pour inviter ou relancer ${o.display_name}, le bouton est sur l’accueil.`
       : 'Vous pouvez y télécharger une sauvegarde chaque mois et revoir cette visite.' },
-  ].filter((s) => s.sel !== '.tab-add' || !locked());
+  ].filter((s) => s && (s.sel !== '.tab-add' || !locked()));
 }
 // ---------------------------------------------------------------- installation sur l'écran d'accueil
 // Chrome, Edge, Samsung Internet (Android et ordinateur) : le navigateur propose l'installation ;

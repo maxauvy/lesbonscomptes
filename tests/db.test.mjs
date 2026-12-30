@@ -457,7 +457,7 @@ test('migration 002 : identique à la section 9 du schéma de l’époque et app
   await old.close();
 });
 
-test('migrations 003 à 028 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
+test('migrations 003 à 029 : une base existante migrée est identique à schema.sql (fonctions, colonnes, droits)', async () => {
   const fixture = readFileSync(new URL('./fixtures/schema-avant-003.sql', import.meta.url), 'utf8');
   const mig = readFileSync(new URL('../supabase/migrations/003_demarrer_seul.sql', import.meta.url), 'utf8');
   const mig4 = readFileSync(new URL('../supabase/migrations/004_validation_sans_reponse.sql', import.meta.url), 'utf8');
@@ -518,6 +518,7 @@ test('migrations 003 à 028 : une base existante migrée est identique à schema
   await old.exec(mig26);
   await old.exec(readFileSync(new URL('../supabase/migrations/027_vacances.sql', import.meta.url), 'utf8'));
   await old.exec(readFileSync(new URL('../supabase/migrations/028_calendrier_par_parent.sql', import.meta.url), 'utf8'));
+  await old.exec(readFileSync(new URL('../supabase/migrations/029_liens_reaffichables.sql', import.meta.url), 'utf8'));
   const snapshot = async (pg) => ({
     functions: (await pg.query(`select p.proname, pg_get_function_identity_arguments(p.oid) as args, pg_get_functiondef(p.oid) as def, coalesce(p.proacl::text, '') as acl
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') order by 1, 2, n.nspname`)).rows,
@@ -1861,21 +1862,25 @@ test('abonnement : un lien par personne, visible des deux, coupé par son auteur
   const t1 = await create(L1, ' Mamie '); const t2 = await create(L2, 'Mon téléphone');
   assert.match(t1, /^[0-9a-f]{64}$/); assert.notEqual(t1, t2);
 
-  // Le secret n'est gardé nulle part, et personne d'autre que la fonction serveur ne lit par un lien.
+  // Chacun retrouve ses liens, jamais ceux de l'autre ; personne d'autre que la fonction serveur ne lit par un lien.
   const kept = (await q(`select to_jsonb(l)::text as j from private.custody_links l where household_id = $1`, [h])).rows.map((r) => r.j).join();
-  assert.ok(!kept.includes(t1) && !kept.includes(t2));
+  assert.ok(kept.includes(t1) && kept.includes(t2));
+  for (const [who, mine, theirs, name] of [[L1, t1, t2, 'Mon téléphone'], [L2, t2, t1, 'Mamie']]) {
+    const seen = await links(who); assert.deepEqual(seen.map((l) => l.token).filter(Boolean), [mine]);
+    assert.ok(!JSON.stringify(seen).includes(theirs) && !JSON.stringify(seen).includes(name));
+  }
   await rejects(as(L1, () => q(`select public.custody_feed($1)`, [t1])), /permission denied/);
   await q('set role anon'); try { await rejects(q(`select public.custody_feed($1)`, [t1]), /permission denied/); await rejects(q(`select * from public.custody_links()`), /permission denied/); } finally { await q('reset role'); }
   await rejects(as(L1, () => q(`select * from private.custody_links`)), /permission denied/);
 
-  // Les deux parents voient les deux liens ; un autre espace, aucun des leurs.
-  assert.deepEqual((await links(L1)).map((l) => [l.label, l.author, l.last_used_at]), [['Mamie', L1, null], ['Mon téléphone', L2, null]]);
+  // Les deux parents savent que les deux liens existent ; un autre espace, aucun des leurs.
+  assert.deepEqual((await links(L1)).map((l) => [l.label, l.author, l.last_used_at]), [['Mamie', L1, null], [null, L2, null]]);
   assert.equal((await links(L2)).length, 2); assert.equal((await links(C)).length, 0); await rejects(links(L1, { aal: 'aal1' }), /mfa_required/);
 
   // Vide sans rythme, puis exactement l'agenda de l'application, changement compris.
   assert.deepEqual((await feed(t1)).stays, []);
-  const seen = (await links(L2))[0].last_used_at; assert.ok(seen);
-  await feed(t1); assert.deepEqual((await links(L2))[0].last_used_at, seen);                      // une écriture par heure
+  const seen = (await links(L1))[0].last_used_at; assert.ok(seen); assert.equal((await links(L2))[0].last_used_at, null);
+  await feed(t1); assert.deepEqual((await links(L1))[0].last_used_at, seen);                      // une écriture par heure
   const d = async (n) => (await q(`select to_char(date_trunc('week', current_date)::date + $1::int, 'YYYY-MM-DD') as d`, [n])).rows[0].d;
   const yes = (r) => as(L2, () => q(`select public.answer_custody($1, 'accepted')`, [r]));
   const ask = (sql, p) => as(L1, () => q(sql, p)).then((r) => r.rows[0].id);
@@ -1908,6 +1913,7 @@ test('abonnement : un lien par personne, visible des deux, coupé par son auteur
   await q(`update public.households set ended_at = now(), ended_net = 0 where id = $1`, [h]);
   await rejects(create(L1, 'Fermé'), /space_ended/);
   await revoke(L1, mamie.id); await rejects(revoke(L1, mamie.id), /unknown_custody_link/);
+  assert.equal((await q(`select token from private.custody_links where id = $1`, [mamie.id])).rows[0].token, null);        // coupé : plus de secret
   assert.equal(await feed(t1), null); assert.ok(await feed(t2)); assert.equal(await feed(null), null); assert.equal(await feed('0'.repeat(64)), null);
   assert.equal((await links(L1)).length, 1);
   await q(`update public.households set ended_at = null, ended_net = null where id = $1`, [h]);

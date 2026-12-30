@@ -275,11 +275,11 @@
       }
       if (fn === 'custody_links') {
         if (window.__NO_LINKS) return { data: null, error: { code: 'PGRST202', message: 'introuvable' } };
-        return ok(db.custody_links.filter((l) => l.household_id === myHh(db) && !l.revoked).map(({ id, author, label, created_at, last_used_at }) => ({ id, author, label, created_at, last_used_at })));
+        return ok(db.custody_links.filter((l) => l.household_id === myHh(db) && !l.revoked).map(({ id, author, label, created_at, last_used_at, token }) => (author === me.uid ? { id, author, label, created_at, last_used_at, token } : { id, author, label: null, created_at, last_used_at: null, token: null })));
       }
       if (fn === 'create_custody_link') {
         if (!a.p_label?.trim()) return err('bad_link_label');
-        db.custody_links.push({ id: uid(), household_id: myHh(db), author: me.uid, label: a.p_label.trim(), created_at: nowIso(db), last_used_at: null }); save(db); return ok('a1'.repeat(32));
+        db.custody_links.push({ id: uid(), household_id: myHh(db), author: me.uid, label: a.p_label.trim(), created_at: nowIso(db), last_used_at: null, token: window.__OLD_LINK ? null : 'a1'.repeat(32) }); save(db); return ok((window.__OLD_LINK ? 'b2' : 'a1').repeat(32));
       }
       if (fn === 'revoke_custody_link') {
         const l = db.custody_links.find((x) => x.id === a.p_link && x.author === me.uid && !x.revoked); if (!l) return err('unknown_custody_link');
