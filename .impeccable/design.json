@@ -1,0 +1,818 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2027-01-01T20:42:08Z",
+  "title": "Design System: Les Bons Comptes",
+  "extensions": {
+    "colorMeta": {
+      "lagon": {
+        "role": "primary",
+        "displayName": "Lagon",
+        "canonical": "#13777a",
+        "tonalRamp": [
+          "oklch(15% 0.038 198)",
+          "oklch(26% 0.059 198)",
+          "oklch(38% 0.075 198)",
+          "oklch(49% 0.084 198)",
+          "oklch(61% 0.084 198)",
+          "oklch(72% 0.067 198)",
+          "oklch(84% 0.042 198)",
+          "oklch(95% 0.021 198)"
+        ]
+      },
+      "lagon-encre": {
+        "role": "primary",
+        "displayName": "Lagon encre",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(49% 0.000 90)",
+          "oklch(61% 0.000 90)",
+          "oklch(72% 0.000 90)",
+          "oklch(84% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "lagon-doux": {
+        "role": "primary",
+        "displayName": "Lagon doux",
+        "canonical": "#dcefee",
+        "tonalRamp": [
+          "oklch(15% 0.009 193)",
+          "oklch(26% 0.014 193)",
+          "oklch(38% 0.018 193)",
+          "oklch(49% 0.020 193)",
+          "oklch(61% 0.020 193)",
+          "oklch(72% 0.016 193)",
+          "oklch(84% 0.010 193)",
+          "oklch(95% 0.005 193)"
+        ]
+      },
+      "lagon-texte": {
+        "role": "primary",
+        "displayName": "Lagon texte",
+        "canonical": "#0f6466",
+        "tonalRamp": [
+          "oklch(15% 0.033 197)",
+          "oklch(26% 0.052 197)",
+          "oklch(38% 0.066 197)",
+          "oklch(49% 0.074 197)",
+          "oklch(61% 0.074 197)",
+          "oklch(72% 0.059 197)",
+          "oklch(84% 0.037 197)",
+          "oklch(95% 0.018 197)"
+        ]
+      },
+      "mimosa": {
+        "role": "secondary",
+        "displayName": "Mimosa",
+        "canonical": "#e2a21f",
+        "tonalRamp": [
+          "oklch(15% 0.067 79)",
+          "oklch(26% 0.105 79)",
+          "oklch(38% 0.135 79)",
+          "oklch(49% 0.150 79)",
+          "oklch(61% 0.150 79)",
+          "oklch(72% 0.120 79)",
+          "oklch(84% 0.075 79)",
+          "oklch(95% 0.037 79)"
+        ]
+      },
+      "mimosa-encre": {
+        "role": "secondary",
+        "displayName": "Mimosa encre",
+        "canonical": "#2b1f00",
+        "tonalRamp": [
+          "oklch(15% 0.023 88)",
+          "oklch(26% 0.035 88)",
+          "oklch(38% 0.045 88)",
+          "oklch(49% 0.050 88)",
+          "oklch(61% 0.050 88)",
+          "oklch(72% 0.040 88)",
+          "oklch(84% 0.025 88)",
+          "oklch(95% 0.013 88)"
+        ]
+      },
+      "mimosa-doux": {
+        "role": "secondary",
+        "displayName": "Mimosa doux",
+        "canonical": "#fbefd3",
+        "tonalRamp": [
+          "oklch(15% 0.018 88)",
+          "oklch(26% 0.027 88)",
+          "oklch(38% 0.035 88)",
+          "oklch(49% 0.039 88)",
+          "oklch(61% 0.039 88)",
+          "oklch(72% 0.031 88)",
+          "oklch(84% 0.019 88)",
+          "oklch(95% 0.010 88)"
+        ]
+      },
+      "mimosa-texte": {
+        "role": "secondary",
+        "displayName": "Mimosa texte",
+        "canonical": "#855a00",
+        "tonalRamp": [
+          "oklch(15% 0.047 77)",
+          "oklch(26% 0.074 77)",
+          "oklch(38% 0.095 77)",
+          "oklch(49% 0.105 77)",
+          "oklch(61% 0.105 77)",
+          "oklch(72% 0.084 77)",
+          "oklch(84% 0.053 77)",
+          "oklch(95% 0.026 77)"
+        ]
+      },
+      "papier": {
+        "role": "neutral",
+        "displayName": "Papier",
+        "canonical": "#faf7f1",
+        "tonalRamp": [
+          "oklch(15% 0.004 85)",
+          "oklch(26% 0.006 85)",
+          "oklch(38% 0.008 85)",
+          "oklch(49% 0.009 85)",
+          "oklch(61% 0.009 85)",
+          "oklch(72% 0.007 85)",
+          "oklch(84% 0.004 85)",
+          "oklch(95% 0.002 85)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(49% 0.000 90)",
+          "oklch(61% 0.000 90)",
+          "oklch(72% 0.000 90)",
+          "oklch(84% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "encre": {
+        "role": "neutral",
+        "displayName": "Encre",
+        "canonical": "#1f2a30",
+        "tonalRamp": [
+          "oklch(15% 0.008 232)",
+          "oklch(26% 0.013 232)",
+          "oklch(38% 0.017 232)",
+          "oklch(49% 0.019 232)",
+          "oklch(61% 0.019 232)",
+          "oklch(72% 0.015 232)",
+          "oklch(84% 0.009 232)",
+          "oklch(95% 0.005 232)"
+        ]
+      },
+      "encre-douce": {
+        "role": "neutral",
+        "displayName": "Encre douce",
+        "canonical": "#5d6870",
+        "tonalRamp": [
+          "oklch(15% 0.008 239)",
+          "oklch(26% 0.013 239)",
+          "oklch(38% 0.017 239)",
+          "oklch(49% 0.019 239)",
+          "oklch(61% 0.019 239)",
+          "oklch(72% 0.015 239)",
+          "oklch(84% 0.009 239)",
+          "oklch(95% 0.005 239)"
+        ]
+      },
+      "trait": {
+        "role": "neutral",
+        "displayName": "Trait",
+        "canonical": "#e8e2d6",
+        "tonalRamp": [
+          "oklch(15% 0.008 85)",
+          "oklch(26% 0.012 85)",
+          "oklch(38% 0.016 85)",
+          "oklch(49% 0.017 85)",
+          "oklch(61% 0.017 85)",
+          "oklch(72% 0.014 85)",
+          "oklch(84% 0.009 85)",
+          "oklch(95% 0.004 85)"
+        ]
+      },
+      "accord": {
+        "role": "tertiary",
+        "displayName": "Accord",
+        "canonical": "#1b6f55",
+        "tonalRamp": [
+          "oklch(15% 0.040 168)",
+          "oklch(26% 0.062 168)",
+          "oklch(38% 0.080 168)",
+          "oklch(49% 0.089 168)",
+          "oklch(61% 0.089 168)",
+          "oklch(72% 0.071 168)",
+          "oklch(84% 0.044 168)",
+          "oklch(95% 0.022 168)"
+        ]
+      },
+      "accord-fond": {
+        "role": "tertiary",
+        "displayName": "Accord fond",
+        "canonical": "#dcefe7",
+        "tonalRamp": [
+          "oklch(15% 0.010 169)",
+          "oklch(26% 0.016 169)",
+          "oklch(38% 0.020 169)",
+          "oklch(49% 0.023 169)",
+          "oklch(61% 0.023 169)",
+          "oklch(72% 0.018 169)",
+          "oklch(84% 0.011 169)",
+          "oklch(95% 0.006 169)"
+        ]
+      },
+      "desaccord": {
+        "role": "tertiary",
+        "displayName": "Désaccord",
+        "canonical": "#b3261e",
+        "tonalRamp": [
+          "oklch(15% 0.080 29)",
+          "oklch(26% 0.125 29)",
+          "oklch(38% 0.160 29)",
+          "oklch(49% 0.178 29)",
+          "oklch(61% 0.178 29)",
+          "oklch(72% 0.143 29)",
+          "oklch(84% 0.089 29)",
+          "oklch(95% 0.045 29)"
+        ]
+      },
+      "desaccord-fond": {
+        "role": "tertiary",
+        "displayName": "Désaccord fond",
+        "canonical": "#fbe5e2",
+        "tonalRamp": [
+          "oklch(15% 0.011 27)",
+          "oklch(26% 0.017 27)",
+          "oklch(38% 0.022 27)",
+          "oklch(49% 0.025 27)",
+          "oklch(61% 0.025 27)",
+          "oklch(72% 0.020 27)",
+          "oklch(84% 0.012 27)",
+          "oklch(95% 0.006 27)"
+        ]
+      },
+      "attente": {
+        "role": "tertiary",
+        "displayName": "Attente",
+        "canonical": "#6b5200",
+        "tonalRamp": [
+          "oklch(15% 0.042 88)",
+          "oklch(26% 0.065 88)",
+          "oklch(38% 0.083 88)",
+          "oklch(49% 0.092 88)",
+          "oklch(61% 0.092 88)",
+          "oklch(72% 0.074 88)",
+          "oklch(84% 0.046 88)",
+          "oklch(95% 0.023 88)"
+        ]
+      },
+      "attente-fond": {
+        "role": "tertiary",
+        "displayName": "Attente fond",
+        "canonical": "#f8edc9",
+        "tonalRamp": [
+          "oklch(15% 0.022 93)",
+          "oklch(26% 0.034 93)",
+          "oklch(38% 0.044 93)",
+          "oklch(49% 0.048 93)",
+          "oklch(61% 0.048 93)",
+          "oklch(72% 0.039 93)",
+          "oklch(84% 0.024 93)",
+          "oklch(95% 0.012 93)"
+        ]
+      },
+      "lagon-nuit": {
+        "role": "primary",
+        "displayName": "Lagon nuit",
+        "canonical": "#3bb5b0",
+        "tonalRamp": [
+          "oklch(15% 0.047 191)",
+          "oklch(26% 0.074 191)",
+          "oklch(38% 0.095 191)",
+          "oklch(49% 0.106 191)",
+          "oklch(61% 0.106 191)",
+          "oklch(72% 0.084 191)",
+          "oklch(84% 0.053 191)",
+          "oklch(95% 0.026 191)"
+        ]
+      },
+      "lagon-encre-nuit": {
+        "role": "primary",
+        "displayName": "Lagon encre nuit",
+        "canonical": "#04201f",
+        "tonalRamp": [
+          "oklch(15% 0.015 192)",
+          "oklch(26% 0.024 192)",
+          "oklch(38% 0.030 192)",
+          "oklch(49% 0.034 192)",
+          "oklch(61% 0.034 192)",
+          "oklch(72% 0.027 192)",
+          "oklch(84% 0.017 192)",
+          "oklch(95% 0.008 192)"
+        ]
+      },
+      "lagon-doux-nuit": {
+        "role": "primary",
+        "displayName": "Lagon doux nuit",
+        "canonical": "#15393a",
+        "tonalRamp": [
+          "oklch(15% 0.018 198)",
+          "oklch(26% 0.029 198)",
+          "oklch(38% 0.037 198)",
+          "oklch(49% 0.041 198)",
+          "oklch(61% 0.041 198)",
+          "oklch(72% 0.033 198)",
+          "oklch(84% 0.021 198)",
+          "oklch(95% 0.010 198)"
+        ]
+      },
+      "lagon-texte-nuit": {
+        "role": "primary",
+        "displayName": "Lagon texte nuit",
+        "canonical": "#7fd6d1",
+        "tonalRamp": [
+          "oklch(15% 0.038 191)",
+          "oklch(26% 0.059 191)",
+          "oklch(38% 0.076 191)",
+          "oklch(49% 0.085 191)",
+          "oklch(61% 0.085 191)",
+          "oklch(72% 0.068 191)",
+          "oklch(84% 0.042 191)",
+          "oklch(95% 0.021 191)"
+        ]
+      },
+      "mimosa-nuit": {
+        "role": "secondary",
+        "displayName": "Mimosa nuit",
+        "canonical": "#f0b941",
+        "tonalRamp": [
+          "oklch(15% 0.065 83)",
+          "oklch(26% 0.102 83)",
+          "oklch(38% 0.131 83)",
+          "oklch(49% 0.146 83)",
+          "oklch(61% 0.146 83)",
+          "oklch(72% 0.116 83)",
+          "oklch(84% 0.073 83)",
+          "oklch(95% 0.036 83)"
+        ]
+      },
+      "mimosa-encre-nuit": {
+        "role": "secondary",
+        "displayName": "Mimosa encre nuit",
+        "canonical": "#261b00",
+        "tonalRamp": [
+          "oklch(15% 0.021 88)",
+          "oklch(26% 0.033 88)",
+          "oklch(38% 0.042 88)",
+          "oklch(49% 0.047 88)",
+          "oklch(61% 0.047 88)",
+          "oklch(72% 0.038 88)",
+          "oklch(84% 0.023 88)",
+          "oklch(95% 0.012 88)"
+        ]
+      },
+      "mimosa-doux-nuit": {
+        "role": "secondary",
+        "displayName": "Mimosa doux nuit",
+        "canonical": "#3a2e10",
+        "tonalRamp": [
+          "oklch(15% 0.022 87)",
+          "oklch(26% 0.034 87)",
+          "oklch(38% 0.043 87)",
+          "oklch(49% 0.048 87)",
+          "oklch(61% 0.048 87)",
+          "oklch(72% 0.039 87)",
+          "oklch(84% 0.024 87)",
+          "oklch(95% 0.012 87)"
+        ]
+      },
+      "mimosa-texte-nuit": {
+        "role": "secondary",
+        "displayName": "Mimosa texte nuit",
+        "canonical": "#f3cd74",
+        "tonalRamp": [
+          "oklch(15% 0.052 87)",
+          "oklch(26% 0.081 87)",
+          "oklch(38% 0.105 87)",
+          "oklch(49% 0.116 87)",
+          "oklch(61% 0.116 87)",
+          "oklch(72% 0.093 87)",
+          "oklch(84% 0.058 87)",
+          "oklch(95% 0.029 87)"
+        ]
+      },
+      "papier-nuit": {
+        "role": "neutral",
+        "displayName": "Papier nuit",
+        "canonical": "#111719",
+        "tonalRamp": [
+          "oklch(15% 0.004 220)",
+          "oklch(26% 0.007 220)",
+          "oklch(38% 0.009 220)",
+          "oklch(49% 0.010 220)",
+          "oklch(61% 0.010 220)",
+          "oklch(72% 0.008 220)",
+          "oklch(84% 0.005 220)",
+          "oklch(95% 0.002 220)"
+        ]
+      },
+      "surface-nuit": {
+        "role": "neutral",
+        "displayName": "Surface nuit",
+        "canonical": "#1a2225",
+        "tonalRamp": [
+          "oklch(15% 0.006 223)",
+          "oklch(26% 0.009 223)",
+          "oklch(38% 0.012 223)",
+          "oklch(49% 0.013 223)",
+          "oklch(61% 0.013 223)",
+          "oklch(72% 0.010 223)",
+          "oklch(84% 0.006 223)",
+          "oklch(95% 0.003 223)"
+        ]
+      },
+      "encre-nuit": {
+        "role": "neutral",
+        "displayName": "Encre nuit",
+        "canonical": "#e9efed",
+        "tonalRamp": [
+          "oklch(15% 0.003 174)",
+          "oklch(26% 0.005 174)",
+          "oklch(38% 0.006 174)",
+          "oklch(49% 0.007 174)",
+          "oklch(61% 0.007 174)",
+          "oklch(72% 0.006 174)",
+          "oklch(84% 0.003 174)",
+          "oklch(95% 0.002 174)"
+        ]
+      },
+      "encre-douce-nuit": {
+        "role": "neutral",
+        "displayName": "Encre douce nuit",
+        "canonical": "#9aaaa8",
+        "tonalRamp": [
+          "oklch(15% 0.008 188)",
+          "oklch(26% 0.013 188)",
+          "oklch(38% 0.016 188)",
+          "oklch(49% 0.018 188)",
+          "oklch(61% 0.018 188)",
+          "oklch(72% 0.015 188)",
+          "oklch(84% 0.009 188)",
+          "oklch(95% 0.005 188)"
+        ]
+      },
+      "trait-nuit": {
+        "role": "neutral",
+        "displayName": "Trait nuit",
+        "canonical": "#2a3437",
+        "tonalRamp": [
+          "oklch(15% 0.007 218)",
+          "oklch(26% 0.010 218)",
+          "oklch(38% 0.013 218)",
+          "oklch(49% 0.015 218)",
+          "oklch(61% 0.015 218)",
+          "oklch(72% 0.012 218)",
+          "oklch(84% 0.007 218)",
+          "oklch(95% 0.004 218)"
+        ]
+      },
+      "accord-nuit": {
+        "role": "tertiary",
+        "displayName": "Accord nuit",
+        "canonical": "#7fd3b4",
+        "tonalRamp": [
+          "oklch(15% 0.042 168)",
+          "oklch(26% 0.066 168)",
+          "oklch(38% 0.085 168)",
+          "oklch(49% 0.094 168)",
+          "oklch(61% 0.094 168)",
+          "oklch(72% 0.075 168)",
+          "oklch(84% 0.047 168)",
+          "oklch(95% 0.023 168)"
+        ]
+      },
+      "accord-fond-nuit": {
+        "role": "tertiary",
+        "displayName": "Accord fond nuit",
+        "canonical": "#14342b",
+        "tonalRamp": [
+          "oklch(15% 0.019 173)",
+          "oklch(26% 0.029 173)",
+          "oklch(38% 0.037 173)",
+          "oklch(49% 0.042 173)",
+          "oklch(61% 0.042 173)",
+          "oklch(72% 0.033 173)",
+          "oklch(84% 0.021 173)",
+          "oklch(95% 0.010 173)"
+        ]
+      },
+      "desaccord-nuit": {
+        "role": "tertiary",
+        "displayName": "Désaccord nuit",
+        "canonical": "#f6a59c",
+        "tonalRamp": [
+          "oklch(15% 0.044 26)",
+          "oklch(26% 0.068 26)",
+          "oklch(38% 0.088 26)",
+          "oklch(49% 0.098 26)",
+          "oklch(61% 0.098 26)",
+          "oklch(72% 0.078 26)",
+          "oklch(84% 0.049 26)",
+          "oklch(95% 0.024 26)"
+        ]
+      },
+      "desaccord-fond-nuit": {
+        "role": "tertiary",
+        "displayName": "Désaccord fond nuit",
+        "canonical": "#3b1916",
+        "tonalRamp": [
+          "oklch(15% 0.024 27)",
+          "oklch(26% 0.038 27)",
+          "oklch(38% 0.049 27)",
+          "oklch(49% 0.054 27)",
+          "oklch(61% 0.054 27)",
+          "oklch(72% 0.044 27)",
+          "oklch(84% 0.027 27)",
+          "oklch(95% 0.014 27)"
+        ]
+      },
+      "attente-nuit": {
+        "role": "tertiary",
+        "displayName": "Attente nuit",
+        "canonical": "#f1d27a",
+        "tonalRamp": [
+          "oklch(15% 0.051 91)",
+          "oklch(26% 0.079 91)",
+          "oklch(38% 0.102 91)",
+          "oklch(49% 0.113 91)",
+          "oklch(61% 0.113 91)",
+          "oklch(72% 0.091 91)",
+          "oklch(84% 0.057 91)",
+          "oklch(95% 0.028 91)"
+        ]
+      },
+      "attente-fond-nuit": {
+        "role": "tertiary",
+        "displayName": "Attente fond nuit",
+        "canonical": "#352b0e",
+        "tonalRamp": [
+          "oklch(15% 0.021 90)",
+          "oklch(26% 0.032 90)",
+          "oklch(38% 0.042 90)",
+          "oklch(49% 0.046 90)",
+          "oklch(61% 0.046 90)",
+          "oklch(72% 0.037 90)",
+          "oklch(84% 0.023 90)",
+          "oklch(95% 0.012 90)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Le solde, un seul par écran."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Titre de page."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Titre de section ou de panneau."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Texte courant."
+      },
+      "amount": {
+        "displayName": "Amount",
+        "purpose": "Montants dans les listes, chiffres tabulaires."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Intitulé de champ."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Aide, date, détail secondaire."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Clés et codes techniques."
+      }
+    },
+    "shadows": [
+      {
+        "name": "lift",
+        "value": "0 1px 0 rgba(31, 42, 48, .04), 0 8px 24px -12px rgba(31, 42, 48, .18)",
+        "purpose": "Cartes et panneaux, thème clair seulement."
+      },
+      {
+        "name": "barre-flottante",
+        "value": "0 12px 32px -14px rgba(31, 42, 48, .4)",
+        "purpose": "Navigation du téléphone."
+      },
+      {
+        "name": "curseur",
+        "value": "0 1px 3px rgba(31, 42, 48, .15)",
+        "purpose": "Option active d'un sélecteur."
+      },
+      {
+        "name": "bulle",
+        "value": "0 1px 1px rgba(31, 42, 48, .08)",
+        "purpose": "Messages."
+      }
+    ],
+    "motion": [
+      {
+        "name": "couleur",
+        "value": ".15s",
+        "purpose": "Changement de couleur des boutons et des lignes."
+      },
+      {
+        "name": "montee-feuille",
+        "value": ".22s ease-out",
+        "purpose": "Ouverture d'une feuille, coupée si prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "etroit-max",
+        "value": "359px"
+      },
+      {
+        "name": "feuille-centree",
+        "value": "700px"
+      },
+      {
+        "name": "accueil-deux-colonnes",
+        "value": "900px"
+      },
+      {
+        "name": "ordinateur",
+        "value": "1080px"
+      },
+      {
+        "name": "volet-large",
+        "value": "1360px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Bouton principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "L'action principale, dans la couleur de la personne connectée.",
+      "html": "<button class=\"ds-btn-primary\">Valider</button>",
+      "css": ".ds-btn-primary { font: inherit; font-weight: 650; min-height: 3.1rem; padding: .65rem 1.1rem; border-radius: 999px; cursor: pointer; width: 100%; transition: background-color .15s, color .15s; background: var(--me); color: var(--me-ink); border: 1.5px solid var(--me); } .ds-btn-primary:focus-visible { outline: 3px solid var(--me); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: .55; cursor: progress; }"
+    },
+    {
+      "name": "Bouton ordinaire",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Une réponse ou une action secondaire, dont « Pas d'accord ».",
+      "html": "<button class=\"ds-btn\">Pas d’accord</button>",
+      "css": ".ds-btn { font: inherit; font-weight: 650; min-height: 3.1rem; padding: .65rem 1.1rem; border-radius: 999px; cursor: pointer; width: 100%; transition: background-color .15s, color .15s; background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); } .ds-btn:focus-visible { outline: 3px solid var(--me); outline-offset: 2px; } .ds-btn:disabled { opacity: .55; cursor: progress; }"
+    },
+    {
+      "name": "Bouton de suppression",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Annulation ou action destructrice.",
+      "html": "<button class=\"ds-btn-danger\">Annuler cette dépense</button>",
+      "css": ".ds-btn-danger { font: inherit; font-weight: 650; min-height: 3.1rem; padding: .65rem 1.1rem; border-radius: 999px; cursor: pointer; width: 100%; transition: background-color .15s, color .15s; background: transparent; color: var(--bad); border: 1.5px solid currentColor; } .ds-btn-danger:focus-visible { outline: 3px solid var(--me); outline-offset: 2px; } .ds-btn-danger:disabled { opacity: .55; cursor: progress; }"
+    },
+    {
+      "name": "Champ",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Saisie de texte, intitulé au-dessus.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-lbl\">Pour quoi ?</span><input class=\"ds-input\" placeholder=\"ex. Cantine novembre\"></label>",
+      "css": ".ds-field { display: block; } .ds-lbl { display: block; font-weight: 600; font-size: .92rem; margin-bottom: .3rem; } .ds-input { box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--surface); border: 1.5px solid var(--line); border-radius: 14px; padding: .7rem .85rem; min-height: 3rem; } .ds-input:focus { border-color: var(--me); } .ds-input:focus-visible { outline: 3px solid var(--me); outline-offset: 2px; }"
+    },
+    {
+      "name": "Sélecteur",
+      "kind": "custom",
+      "description": "Bascule entre deux ou trois vues.",
+      "html": "<div class=\"ds-seg\"><button class=\"ds-on\" aria-pressed=\"true\">Liste</button><button aria-pressed=\"false\">Bilan</button></div>",
+      "css": ".ds-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--line); padding: 4px; border-radius: 999px; } .ds-seg button { font: inherit; border: 0; background: transparent; color: var(--ink); padding: .55rem; border-radius: 999px; min-height: 2.6rem; cursor: pointer; } .ds-seg .ds-on { background: var(--surface); font-weight: 700; box-shadow: 0 1px 3px rgba(31, 42, 48, .15); } .ds-seg button:focus-visible { outline: 3px solid var(--me); outline-offset: 2px; }"
+    },
+    {
+      "name": "Statut",
+      "kind": "chip",
+      "refersTo": "chip-ok",
+      "description": "Une icône et un mot, jamais la couleur seule.",
+      "html": "<span class=\"ds-chip\"><svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Validé</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: .2rem; font-size: .75rem; font-weight: 700; padding: .12rem .6rem; border-radius: 99px; background: var(--ok-bg); color: var(--ok); white-space: nowrap; }"
+    },
+    {
+      "name": "Solde",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Une phrase, un grand montant, une ligne d'état.",
+      "html": "<section class=\"ds-balance\"><p class=\"ds-bal-label\">Julien vous doit</p><p class=\"ds-bal-amount\">70,38 €</p><p class=\"ds-bal-cap\"><svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Validé par vous deux</p></section>",
+      "css": ".ds-balance { background: var(--surface); border-radius: 22px; box-shadow: var(--lift); padding: 1.2rem 1.25rem 1.1rem; } .ds-bal-label { margin: 0; font-weight: 700; color: var(--muted); } .ds-bal-amount { margin: 0; font-family: var(--round); font-size: 2.75rem; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; color: var(--me-text); font-variant-numeric: tabular-nums; } .ds-bal-cap { display: flex; align-items: center; gap: .3rem; margin: .45rem 0 0; font-size: .85rem; font-weight: 600; color: var(--ok); }"
+    },
+    {
+      "name": "Pastilles de personne",
+      "kind": "custom",
+      "refersTo": "avatar-parent-1",
+      "description": "L'initiale de chaque parent, dans sa couleur.",
+      "html": "<span class=\"ds-av ds-p1\">C</span> <span class=\"ds-av ds-p2\">J</span>",
+      "css": ".ds-av { width: 2.1rem; height: 2.1rem; border-radius: 50%; display: inline-grid; place-items: center; font-family: var(--round); font-weight: 700; font-size: .95rem; flex-shrink: 0; } .ds-p1 { background: var(--p1); color: var(--p1-ink); } .ds-p2 { background: var(--p2); color: var(--p2-ink); }"
+    },
+    {
+      "name": "Barre du téléphone",
+      "kind": "nav",
+      "refersTo": "tab-add",
+      "description": "Barre flottante, « + » plein au centre.",
+      "html": "<nav class=\"ds-tabbar\" aria-label=\"Navigation\"><button class=\"ds-on\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 11 12 4l9 7v8a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z\"/></svg>Accueil</button><button><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/></svg>Dépenses</button><button class=\"ds-add\" aria-label=\"Ajouter\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg></button><button><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z\"/></svg>Échanges</button><button><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z\"/><path d=\"M4 10h16M8 3v4M16 3v4\"/></svg>Agenda</button></nav>",
+      "css": ".ds-tabbar { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; padding: .35rem .3rem; max-width: 30rem; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 12px 32px -14px rgba(31, 42, 48, .4); } .ds-tabbar button { font: inherit; font-size: .72rem; font-weight: 600; background: none; border: 0; color: var(--muted); border-radius: 16px; min-height: 3.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; cursor: pointer; } .ds-tabbar .ds-on { color: var(--me-text); font-weight: 800; } .ds-tabbar .ds-add { justify-self: center; width: 3.3rem; height: 3.3rem; border-radius: 18px; background: var(--me); color: var(--me-ink); } .ds-tabbar button:focus-visible { outline: 3px solid var(--me); outline-offset: 2px; }"
+    },
+    {
+      "name": "Jour de relais",
+      "kind": "custom",
+      "description": "Une case de l'agenda : d'un parent à l'autre, avec l'initiale du soir.",
+      "html": "<button class=\"ds-day\" aria-label=\"Vendredi 15, relais, chez Julien le soir\"><span>15</span><strong>J</strong></button>",
+      "css": ".ds-day { font: inherit; width: 3.4rem; min-height: 3.3rem; padding: .2rem .35rem; display: flex; flex-direction: column; justify-content: space-between; border: 1.5px solid transparent; border-radius: 10px; color: var(--ink); background: linear-gradient(to bottom right, var(--p1-soft) 50%, var(--p2-soft) 50%) border-box; cursor: pointer; } .ds-day span { font-size: .82rem; text-align: left; } .ds-day strong { font-family: var(--round); font-weight: 800; text-align: right; color: var(--p2-text); } .ds-day:hover { border-color: var(--me); } .ds-day:focus-visible { outline: 3px solid var(--me); outline-offset: 1px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Les deux points, d'accord",
+    "overview": "Le logo contient tout le système : deux cercles de même taille, un par parent, et une zone commune cochée. L'interface répond sans cesse à deux questions, « qui ? » et « est-ce validé par vous deux ? ». La couleur répond à la première. Une icône et un mot répondent à la seconde.\n\nLe caractère est doux et net. Doux par le papier crème, les formes rondes et les ombres à peine visibles. Net par l'encre très contrastée, les montants gras et une seule action principale par bloc. Le ton visuel reste égal dans l'accord comme dans le désaccord.\n\nL'application refuse quatre ressemblances : une banque ou un logiciel de comptabilité, un outil juridique, une application enfantine, une application de couple ou de médiation.",
+    "keyCharacteristics": [
+      "Deux couleurs de parent, à égalité, et un fond neutre chaud.",
+      "L'interface prend la couleur de la personne connectée.",
+      "Cartes blanches très arrondies sur papier crème.",
+      "Un grand montant par écran, en chiffres gras alignés.",
+      "Statuts toujours écrits, jamais portés par la couleur seule.",
+      "Thèmes clair et sombre traités à égalité."
+    ],
+    "rules": [
+      {
+        "name": "The Une couleur, une personne Rule",
+        "body": "Lagon et mimosa désignent un parent, ou la personne connectée. Ils ne servent jamais à opposer bien et mal, ni à décorer une catégorie.",
+        "section": "colors"
+      },
+      {
+        "name": "The Parité Rule",
+        "body": "Tout ce qui existe pour un parent existe pour l'autre, à la même taille et au même contraste. Test : connecté avec l'autre compte, l'écran doit être aussi lisible et aussi fini.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dégradé commun Rule",
+        "body": "Le dégradé lagon doux vers mimosa doux représente les deux parents ensemble. Il est réservé à l'accueil public, à la connexion et aux conseils ; il n'habille jamais des comptes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Chiffres alignés Rule",
+        "body": "Tout montant est gras et en chiffres tabulaires. Aligné à droite dans les listes et les tableaux, il ne se coupe jamais en deux lignes.",
+        "section": "typography"
+      },
+      {
+        "name": "The Champ à 16 px Rule",
+        "body": "Le texte d'un champ ne descend jamais sous 16px, sinon l'iPhone zoome à la saisie.",
+        "section": "typography"
+      },
+      {
+        "name": "The Pas d'ombre dans une ombre Rule",
+        "body": "À l'intérieur d'une feuille ou du volet, un panneau perd son ombre et prend un trait de 1px.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do utiliser `--me` et ses variantes pour les actions, et `--p1` ou `--p2` seulement pour nommer un parent précis.",
+      "Do vérifier chaque écran avec les deux comptes, en clair et en sombre.",
+      "Do doubler toute couleur d'un mot, d'une icône ou d'une initiale.",
+      "Do utiliser `--me-text`, `--p1-text` ou `--p2-text` pour du texte coloré sur fond clair.",
+      "Do garder une seule action principale par bloc.",
+      "Do donner au moins 2.6rem de haut à ce qui se touche ; quelques petits contrôles actuels (2 à 2.4rem) sont en dessous et ne servent pas de modèle.",
+      "Do dessiner les nouvelles icônes sur la même grille de 24, au trait de 2.2."
+    ],
+    "donts": [
+      "Don't écrire en mimosa (#e2a21f) sur papier ou surface : le contraste n'est que de 2,1 à 2,2.",
+      "Don't poser du blanc sur le désaccord du thème sombre (#f6a59c) : le contraste n'est que de 1,95.",
+      "Don't mettre « Valider » en vert et « Pas d'accord » en rouge : aucune des deux réponses n'est la bonne.",
+      "Don't donner à l'application l'air d'une banque ou d'un logiciel de comptabilité : bleu institutionnel, tableaux denses, graphiques partout.",
+      "Don't reprendre les signes d'un outil juridique : balances, tampons, atmosphère de procédure.",
+      "Don't infantiliser : mascottes, couleurs bonbon, confettis.",
+      "Don't mettre en scène la relation : cœurs, familles souriantes, encouragements.",
+      "Don't charger une police, une icône ou une image depuis un tiers.",
+      "Don't ajouter une ombre à un panneau déjà posé dans une feuille."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "43b93e9c2ad117702a263fa87b2e529cc537de8e4f5c60bd7ea842d3f5ca4a0e"
+  }
+}
