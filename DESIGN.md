@@ -269,7 +269,7 @@ Doux et net : une gélule pleine largeur sur téléphone.
 - **Default:** surface, encre, trait de 1.5px. « Pas d'accord » utilise ce style : une réponse normale, pas un danger.
 - **Danger:** contour et texte désaccord, fond transparent.
 - **Link:** texte encre douce souligné, sans cadre.
-- **Focus:** contour de 3px dans la couleur de la personne, décalé de 2px.
+- **Focus:** contour de 3px dans la teinte de texte de la personne (`--me-text`), décalé de 2px.
 - **Disabled:** opacité 0.55, curseur d'attente. Pas d'effet de survol sur les boutons ordinaires.
 
 ### Chips
@@ -286,7 +286,7 @@ Doux et net : une gélule pleine largeur sur téléphone.
 
 ### Inputs / Fields
 - **Style:** surface, trait de 1.5px, 14px de rayon, 3rem de haut, intitulé au-dessus.
-- **Focus:** bordure et contour de 3px dans la couleur de la personne.
+- **Focus:** bordure et contour de 3px dans la teinte de texte de la personne (`--me-text`).
 - **Montant à l'ajout:** un grand nombre centré, souligné d'un tireté, sans cadre.
 - **Sélecteur (`.seg`):** rail en trait, option active en surface légèrement soulevée.
 
@@ -319,7 +319,8 @@ Un document à part : fond blanc, police du système, filets fins, lagon pour le
 
 ### Don't:
 - **Don't** écrire en mimosa (#e2a21f) sur papier ou surface : le contraste n'est que de 2,1 à 2,2.
-- **Don't** poser du blanc sur le désaccord du thème sombre (#f6a59c) : le contraste n'est que de 1,95.
+- **Don't** tracer un contour de focus avec `--me` : en clair, le mimosa se voit mal. Utiliser `--me-text`.
+- **Don't** poser du blanc sur le désaccord du thème sombre (#f6a59c) : le contraste n'est que de 1,95. Écrire en `--surface`, comme le compteur de la navigation.
 - **Don't** mettre « Valider » en vert et « Pas d'accord » en rouge : aucune des deux réponses n'est la bonne.
 - **Don't** donner à l'application l'air d'une banque ou d'un logiciel de comptabilité : bleu institutionnel, tableaux denses, graphiques partout.
 - **Don't** reprendre les signes d'un outil juridique : balances, tampons, atmosphère de procédure.
