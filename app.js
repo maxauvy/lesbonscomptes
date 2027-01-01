@@ -17,7 +17,7 @@ import { makeZip } from './zip.js';
 import { statementDocument, discussionsDocument, custodyDocument } from './releve.js';
 
 // Version de ce code : le même numéro que dans sw.js (vérifié par npm test).
-const VERSION = 28;
+const VERSION = 29;
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = CONFIG;
 const VAPID_KEY = CONFIG.VAPID_PUBLIC_KEY || '';        // absente d'un config.js plus ancien : pas de notifications
 const SOURCE_URL = CONFIG.SOURCE_URL || 'https://github.com/maxauvy/lesbonscomptes';
